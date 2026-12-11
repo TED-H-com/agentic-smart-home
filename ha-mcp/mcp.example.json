@@ -1,8 +1,8 @@
 {
-  "comment": "Example only. Replace the URL on the guest. Do not put tokens in this file.",
+  "comment": "Legacy VM example only. Enable Read-only on the Main URL in the disposable HAOS fixture before use. Do not put tokens in this file.",
   "mcpServers": {
     "home-assistant-test": {
-      "url": "http://HAOS-TEST-IP/api/mcp/assist"
+      "url": "http://HAOS-TEST-IP/api/mcp"
     }
   }
 }
