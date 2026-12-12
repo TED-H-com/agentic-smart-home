@@ -110,6 +110,14 @@ try {
     assert(response?.result !== "error", "Supervisor returned error");
     return response?.data ?? response;
   };
+  phase = "record actual stock guest versions";
+  const envReceipt = {};
+  for (const name of ["os", "core", "supervisor"]) {
+    const info = await supervisor("/" + name + "/info");
+    const version = info?.version;
+    envReceipt[name] = typeof version === "string" && /^[A-Za-z0-9.-]{1,40}$/.test(version) ? version : "unavailable";
+  }
+  console.log("Guest version receipt:", {...envReceipt, preview:expected});
   phase = "add exact preview repository and discover app";
   await supervisor("/store/repositories", "post", {repository: source + "#" + branch}, 90000);
   const store = await until(() => supervisor("/store"), (s) => s?.addons?.some((a) => a.name === "Agentic Smart Home"));
