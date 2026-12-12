@@ -1,0 +1,71 @@
+name: Disposable HAOS boot probe
+on:
+  push:
+    branches:
+      - ci-haos-disposable-boot-184
+permissions:
+  contents: read
+concurrency:
+  group: haos-disposable-boot-probe
+  cancel-in-progress: true
+jobs:
+  stock-haos:
+    if: github.repository == 'TED-H-com/agentic-smart-home'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      HAOS_IMAGE: https://github.com/home-assistant/operating-system/releases/download/18.4/haos_ova-18.4.qcow2.xz
+      HAOS_SHA256: 756ec485b1b153099ca53e88a5eebd63a801d56b791afe5c6d63ef94a35dc02d
+    steps:
+      - name: Check runner capacity
+        run: |
+          df -h "$RUNNER_TEMP"
+          free -m
+          test "$(df --output=avail -B1 "$RUNNER_TEMP" | tail -1)" -ge 4294967296
+          test -c /dev/kvm
+          sudo chown "$(id -u):$(id -g)" /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+      - name: Install QEMU and UEFI
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 ovmf
+      - name: Boot pinned stock HAOS on loopback
+        run: |
+          cd "$RUNNER_TEMP"
+          curl --proto '=https' --fail --silent --show-error --location --retry 2 --max-time 180 "$HAOS_IMAGE" --output haos.qcow2.xz
+          printf '%s  haos.qcow2.xz\n' "$HAOS_SHA256" | sha256sum --check -
+          xz -d haos.qcow2.xz
+          if test -r /usr/share/ovmf/OVMF.fd; then
+            firmware=(-bios /usr/share/ovmf/OVMF.fd)
+          else
+            cp /usr/share/OVMF/OVMF_VARS_4M.fd ovmf-vars.fd
+            firmware=(-drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd -drive if=pflash,format=raw,file=ovmf-vars.fd)
+          fi
+          qemu-system-x86_64 -machine q35,accel=kvm -cpu host -smp 2 -m 3072 \
+            "${firmware[@]}" -drive file=haos.qcow2,if=virtio,format=qcow2,snapshot=on \
+            -netdev user,id=ha,hostfwd=tcp:127.0.0.1:18123-:8123 -device virtio-net-pci,netdev=ha \
+            -display none -monitor none -serial file:haos-serial.log -daemonize -pidfile haos-qemu.pid
+      - name: Wait for fresh Core onboarding, not just a reachable port
+        run: |
+          cd "$RUNNER_TEMP"
+          for attempt in $(seq 1 72); do
+            if curl --noproxy '*' --fail --silent --max-time 3 http://127.0.0.1:18123/api/onboarding -o onboarding.json &&
+              jq -e 'type == "array" and any(.[]; .step == "user" and .done == false)' onboarding.json >/dev/null; then
+              echo 'Stock amd64 HAOS reached unconfigured Core onboarding. No app install or ingress access tested.'
+              exit 0
+            fi
+            kill -0 "$(cat haos-qemu.pid)"
+            sleep 8
+          done
+          echo 'Core onboarding did not become ready before the deadline.' >&2
+          exit 1
+      - name: Show bounded guest boot diagnostics on failure
+        if: failure()
+        run: |
+          test ! -s "$RUNNER_TEMP/haos-serial.log" || tail -n 50 "$RUNNER_TEMP/haos-serial.log"
+      - name: Stop the disposable guest
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/haos-qemu.pid"; then
+            kill "$(cat "$RUNNER_TEMP/haos-qemu.pid")" 2>/dev/null || true
+          fi
