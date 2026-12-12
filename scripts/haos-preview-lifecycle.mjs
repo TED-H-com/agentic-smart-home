@@ -139,8 +139,7 @@ try {
   await supervisor("/addons/" + slug + "/start", "post", undefined, 90000);
   await until(() => supervisor("/addons/" + slug + "/info"), (row) => row?.state === "started");
   console.log("PASS: Supervisor installed and started the public preview branch.");
-  phase = "enable administrator panel and check native ingress";
-  await supervisor("/addons/" + slug + "/options", "post", {ingress_panel:true});
+  phase = "check native ingress without enabling a sidebar shortcut";
   const info = await until(() => call({type:"supervisor/ingress/info",slug}), (row) => typeof row?.ingress_url === "string");
   const ingressPath = info.ingress_url.replace(/\/?$/, "/");
   assert(ingressPath.startsWith("/api/hassio_ingress/"), "unexpected ingress path");
@@ -186,12 +185,31 @@ try {
   }
   const label = "Agentic Smart Home";
   const adminPage = await login(username, password, {width:1280,height:800});
-  const item = (page) => page.locator("ha-sidebar").getByText(label, {exact:true});
-  phase = "administrator browser: click actual sidebar entry";
-  await item(adminPage).click();
+  const appInfo = base + "/config/app/" + slug + "/info";
+  const item = (page) => page.locator("ha-sidebar").locator("ha-list-item-button").filter({hasText:label});
   const rawFrame = (page) => page.frameLocator('iframe[src*="/api/hassio_ingress/"]');
-  phase = "administrator browser: wait for real ingress iframe";
-  await rawFrame(adminPage).getByRole("heading", {name: label, exact:true}).waitFor({state:"visible"});
+  const assertFrame = (page) => rawFrame(page).getByRole("heading", {name:label,exact:true}).waitFor({state:"visible"});
+
+  phase = "administrator browser: open installed App info page";
+  await adminPage.goto(appInfo, {waitUntil:"domcontentloaded"});
+  const openWeb = adminPage.getByText("Open Web UI", {exact:true});
+  await openWeb.waitFor({state:"visible",timeout:30000});
+  phase = "administrator browser: click Open Web UI";
+  await openWeb.click();
+  await assertFrame(adminPage);
+  console.log("PASS: Open Web UI showed the read-only page without enabling a sidebar shortcut.");
+
+  phase = "administrator browser: enable Show in sidebar using App page";
+  await adminPage.goto(appInfo, {waitUntil:"domcontentloaded"});
+  const toggle = adminPage.locator("ha-list-item-switch").filter({hasText:"Show in sidebar"});
+  await toggle.getByText("Show in sidebar", {exact:true}).click();
+  await until(() => supervisor("/addons/" + slug + "/info"), (app) => app?.ingress_panel === true, 8);
+  // Reload so this verifies the actual persisted sidebar, not only a live panel notification.
+  await adminPage.reload({waitUntil:"domcontentloaded"});
+  phase = "administrator browser: click persisted sidebar entry";
+  await item(adminPage).click();
+  phase = "administrator browser: wait for real sidebar ingress iframe";
+  await assertFrame(adminPage);
   phase = "administrator browser: verify 390px content layout";
   await adminPage.setViewportSize({width:390,height:844});
   const narrow = rawFrame(adminPage);
