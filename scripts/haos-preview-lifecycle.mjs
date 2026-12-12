@@ -5,8 +5,8 @@ import { pathToFileURL } from "node:url";
 
 const base = "http://127.0.0.1:18123";
 const source = "https://github.com/TED-H-com/agentic-smart-home";
-const branch = "haos-native-ingress-preview";
-const expected = "fe57bf8daac5a47598967f7e33cfbc2719f941ef";
+const branch = "main";
+const expected = "cbad4a0fa4051e757dc58ac7baaec462a685ad92";
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let phase = "preview revision check";
 let ws;
@@ -129,7 +129,7 @@ try {
   const before = await until(automation, (a) => Boolean(a?.attributes?.last_triggered), 8);
 
   phase = "add exact preview repository and discover app";
-  await supervisor("/store/repositories", "post", {repository: source + "#" + branch}, 90000);
+  await supervisor("/store/repositories", "post", {repository: source}, 90000);
   const store = await until(() => supervisor("/store"), (s) => s?.addons?.some((a) => a.name === "Agentic Smart Home"));
   const slug = store.addons.find((a) => a.name === "Agentic Smart Home").slug;
   assert(/^[0-9a-f]{8}_agentic_smart_home$/.test(slug), "unexpected store app slug");
@@ -138,7 +138,7 @@ try {
   await supervisor("/addons/" + slug + "/install", "post", undefined, 240000);
   await supervisor("/addons/" + slug + "/start", "post", undefined, 90000);
   await until(() => supervisor("/addons/" + slug + "/info"), (row) => row?.state === "started");
-  console.log("PASS: Supervisor installed and started the public preview branch.");
+  console.log("PASS: Supervisor installed and started from the unqualified repository URL.");
   phase = "check native ingress without enabling a sidebar shortcut";
   const info = await until(() => call({type:"supervisor/ingress/info",slug}), (row) => typeof row?.ingress_url === "string");
   const ingressPath = info.ingress_url.replace(/\/?$/, "/");

@@ -1,12 +1,12 @@
-name: Disposable HAOS boot probe
+name: Default HAOS source smoke test
 on:
   push:
     branches:
-      - ci-haos-disposable-boot-184
+      - ci-haos-default-source
 permissions:
   contents: read
 concurrency:
-  group: haos-disposable-boot-probe
+  group: haos-default-source
   cancel-in-progress: true
 jobs:
   stock-haos:
