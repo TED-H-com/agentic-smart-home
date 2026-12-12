@@ -162,16 +162,20 @@ try {
   function api(page, method, path, data) {
     return page.evaluate(async ({method,path,data}) => {
       const hass = document.querySelector("home-assistant").hass;
-      try {
-        return {ok:true, data:await hass.callApi(method, path.slice(5), data)};
-      } catch (error) {
-        return {ok:false, status:error?.status ?? 0};
-      }
+      const response = await hass.callApiRaw(method, path.slice(5), data);
+      const json = response.headers.get("content-type")?.includes("application/json");
+      return {ok:response.ok, status:response.status, data:response.ok && json ? await response.json() : null};
     }, {method,path,data});
   }
   const denied = (result) => !result.ok && [401,403].includes(result.status);
+  phase = "verify both signed-in sessions against the basic API";
+  for (const page of [adminPage, standardPage]) {
+    assert((await api(page,"GET","/api/")).ok, "authenticated API control failed");
+  }
   phase = "standard account denied starting native consent";
-  assert(denied(await api(standardPage,"POST",flowPath,{handler})), "standard setup was not denied");
+  const deniedSetup = await api(standardPage,"POST",flowPath,{handler});
+  console.log("Standard setup HTTP status:", deniedSetup.status);
+  assert(denied(deniedSetup), "standard setup was not denied");
   phase = "non-owner administrator completes native consent";
   const setup = await api(adminPage,"POST",flowPath,{handler});
   assert(setup.ok && setup.data.type === "form", "native consent form missing");
@@ -179,7 +183,9 @@ try {
   assert(active.ok && active.data.type === "create_entry", "admin could not save consent");
   const entryPath = "/api/config/config_entries/entry/" + active.data.result.entry_id;
   phase = "standard account denied removing consent; non-owner admin removes";
-  assert(denied(await api(standardPage,"DELETE",entryPath)), "standard removal was not denied");
+  const deniedRemoval = await api(standardPage,"DELETE",entryPath);
+  console.log("Standard removal HTTP status:", deniedRemoval.status);
+  assert(denied(deniedRemoval), "standard removal was not denied");
   assert((await api(adminPage,"DELETE",entryPath)).ok, "admin could not remove consent");
   const listed = await api(adminPage,"GET","/api/config/config_entries/entry");
   assert(listed.ok && Array.isArray(listed.data) && !listed.data.some((e)=>e.domain === handler), "fixture entry remained");
