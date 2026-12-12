@@ -1,0 +1,88 @@
+name: Disposable HAOS arm64 lifecycle
+on:
+  push:
+    branches:
+      - ci-haos-disposable-arm64-184
+permissions:
+  contents: read
+concurrency:
+  group: haos-disposable-arm64
+  cancel-in-progress: true
+jobs:
+  stock-haos-arm64:
+    if: github.repository == 'TED-H-com/agentic-smart-home'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 42
+    env:
+      HAOS_IMAGE: https://github.com/home-assistant/operating-system/releases/download/18.4/haos_generic-aarch64-18.4.qcow2.xz
+      HAOS_SHA256: 1616dd368542591f7b144fc4b21fae51c8d1d23b4545a5b3904011d11ed724a3
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify amd64-independent native arm64 container
+        run: |
+          test "$(uname -m)" = aarch64
+          test "$(df --output=avail -B1 "$RUNNER_TEMP" | tail -1)" -ge 5368709120
+          python3 -m unittest discover -s tests -p 'test_haos_preview.py' -v
+          docker build --tag agentic-smart-home:arm-ci agentic_smart_home
+          test "$(docker image inspect --format '{{.Architecture}}' agentic-smart-home:arm-ci)" = arm64
+          test "$(docker run --rm --entrypoint id agentic-smart-home:arm-ci -u)" = 65532
+      - name: Install QEMU and arm64 UEFI
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-system-arm qemu-efi-aarch64
+      - name: Boot pinned stock arm64 HAOS using CPU emulation
+        run: |
+          cd "$RUNNER_TEMP"
+          curl --proto '=https' --fail --silent --show-error --location --retry 2 --max-time 240 "$HAOS_IMAGE" --output haos.qcow2.xz
+          printf '%s  haos.qcow2.xz\n' "$HAOS_SHA256" | sha256sum --check -
+          xz -d haos.qcow2.xz
+          if test -r /usr/share/AAVMF/AAVMF_CODE.fd; then
+            cp /usr/share/AAVMF/AAVMF_VARS.fd ovmf-vars.fd
+            firmware=(-drive if=pflash,format=raw,readonly=on,file=/usr/share/AAVMF/AAVMF_CODE.fd -drive if=pflash,format=raw,file=ovmf-vars.fd)
+          else
+            test -r /usr/share/qemu-efi-aarch64/QEMU_EFI.fd
+            firmware=(-bios /usr/share/qemu-efi-aarch64/QEMU_EFI.fd)
+          fi
+          qemu-system-aarch64 -machine virt,accel=tcg,gic-version=3 -cpu cortex-a72 -smp 3 -m 3584 \
+            "${firmware[@]}" -drive file=haos.qcow2,if=none,format=qcow2,id=haosdisk,snapshot=on \
+            -device virtio-blk-pci,drive=haosdisk \
+            -netdev user,id=ha,hostfwd=tcp:127.0.0.1:18123-:80 -device virtio-net-pci,netdev=ha \
+            -display none -monitor none -serial file:haos-serial.log -daemonize -pidfile haos-qemu.pid
+      - name: Wait for fresh Core onboarding, not just a listening port
+        timeout-minutes: 19
+        run: |
+          cd "$RUNNER_TEMP"
+          last=''
+          for attempt in $(seq 1 100); do
+            code=$(curl --noproxy '*' --silent --max-time 3 -w '%{http_code}' -o onboarding.json http://127.0.0.1:18123/api/onboarding) || code=000
+            if [ "$code" = 200 ] &&
+              jq -e 'type == "array" and any(.[]; .step == "user" and .done == false)' onboarding.json >/dev/null 2>&1; then
+              echo 'Stock aarch64 HAOS reached unconfigured Core onboarding.'
+              exit 0
+            fi
+            if [ "$code" != "$last" ] || [ "$((attempt % 12))" -eq 0 ]; then
+              printf 'Onboarding attempt %s: HTTP %s\n' "$attempt" "$code"
+              last=$code
+            fi
+            kill -0 "$(cat haos-qemu.pid)"
+            sleep 9
+          done
+          echo 'Fresh aarch64 Core onboarding did not become ready before deadline.' >&2
+          exit 1
+      - name: Test Supervisor install, native ingress, restart and uninstall
+        timeout-minutes: 15
+        run: |
+          node --check scripts/haos-preview-lifecycle.mjs
+          node scripts/haos-preview-lifecycle.mjs
+      - name: Show limited boot output on failure
+        if: failure()
+        run: |
+          test ! -s "$RUNNER_TEMP/haos-serial.log" || grep -Ei 'UEFI|login:|kernel panic|emergency mode' "$RUNNER_TEMP/haos-serial.log" | tail -n 12
+      - name: Stop disposable guest
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/haos-qemu.pid"; then
+            kill "$(cat "$RUNNER_TEMP/haos-qemu.pid")" 2>/dev/null || true
+          fi
