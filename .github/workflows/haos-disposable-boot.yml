@@ -44,13 +44,29 @@ jobs:
           qemu-system-x86_64 -machine q35,accel=kvm -cpu host -smp 2 -m 3072 \
             "${firmware[@]}" -drive file=haos.qcow2,if=virtio,format=qcow2,snapshot=on \
             -netdev user,id=ha,hostfwd=tcp:127.0.0.1:18123-:8123 -device virtio-net-pci,netdev=ha \
-            -display none -monitor none -serial file:haos-serial.log -daemonize -pidfile haos-qemu.pid
+            -display none -monitor none -chardev socket,id=serial0,path=haos-serial.sock,server=on,wait=off,logfile=haos-serial.log \
+            -serial chardev:serial0 -daemonize -pidfile haos-qemu.pid
       - name: Wait for fresh Core onboarding, not just a reachable port
         run: |
           cd "$RUNNER_TEMP"
+          last=''
           for attempt in $(seq 1 72); do
-            if curl --noproxy '*' --fail --silent --max-time 3 http://127.0.0.1:18123/api/onboarding -o onboarding.json &&
-              jq -e 'type == "array" and any(.[]; .step == "user" and .done == false)' onboarding.json >/dev/null; then
+            response=$(curl --noproxy '*' --silent --max-time 3 --max-filesize 131072 \
+              -w '%{http_code} %{content_type}' -o onboarding.json http://127.0.0.1:18123/api/onboarding) || response='000 transport-unavailable'
+            status=${response%% *}
+            case "$response" in
+              *application/json*) kind=json ;;
+              *text/html*) kind=html ;;
+              *text/plain*) kind=plain ;;
+              *) kind=other ;;
+            esac
+            classification="$status/$kind"
+            if [ "$classification" != "$last" ] || [ "$((attempt % 12))" -eq 0 ]; then
+              printf 'Onboarding attempt %s: %s\n' "$attempt" "$classification"
+              last=$classification
+            fi
+            if [ "$status" = 200 ] && [ "$kind" = json ] &&
+              jq -e 'type == "array" and any(.[]; .step == "user" and .done == false)' onboarding.json >/dev/null 2>&1; then
               echo 'Stock amd64 HAOS reached unconfigured Core onboarding. No app install or ingress access tested.'
               exit 0
             fi
@@ -59,10 +75,80 @@ jobs:
           done
           echo 'Core onboarding did not become ready before the deadline.' >&2
           exit 1
-      - name: Show bounded guest boot diagnostics on failure
+      - name: Classify guest provisioning state without printing raw logs
         if: failure()
         run: |
-          test ! -s "$RUNNER_TEMP/haos-serial.log" || tail -n 50 "$RUNNER_TEMP/haos-serial.log"
+          cd "$RUNNER_TEMP"
+          test -S haos-serial.sock || exit 0
+          timeout 45s python3 -u - <<'PY' || true
+          import json
+          import re
+          import socket
+          import time
+
+          def collect(sock, seconds):
+              data = bytearray()
+              end = time.monotonic() + seconds
+              while time.monotonic() < end and len(data) < 100000:
+                  try:
+                      block = sock.recv(4096)
+                  except TimeoutError:
+                      continue
+                  if not block:
+                      break
+                  data.extend(block)
+              return data.decode("utf-8", "replace")
+
+          def send(sock, line, timeout):
+              sock.sendall((line + "\n").encode())
+              return collect(sock, timeout)
+
+          def json_data(output):
+              for line in output.splitlines():
+                  if line.lstrip().startswith("{"):
+                      try:
+                          payload = json.loads(line.strip())
+                      except ValueError:
+                          continue
+                      if isinstance(payload, dict) and isinstance(payload.get("data"), dict):
+                          return payload["data"]
+              return {}
+
+          with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+              sock.settimeout(0.4)
+              sock.connect("haos-serial.sock")
+              prompt = send(sock, "", 2)
+              if "login:" in prompt:
+                  prompt = send(sock, "root", 4)
+              if "ha >" in prompt or "ha>" in prompt:
+                  prompt = send(sock, "login", 4)
+              if re.search(r"#\s*$", prompt) is None:
+                  print("Guest admin console did not reach its local shell; no guest output published.")
+                  raise SystemExit(0)
+
+              core = json_data(send(sock, "ha core info --raw-json --no-progress", 7))
+              jobs = json_data(send(sock, "ha jobs info --raw-json --no-progress", 7))
+              logs = send(sock, "ha supervisor logs --no-progress | tail -n 30", 7).lower()
+              version = core.get("version")
+              print("Core version:", version if isinstance(version, str) and re.fullmatch(r"landingpage|[0-9][0-9A-Za-z.\\-]{0,31}", version) else "unavailable")
+              entries = jobs.get("jobs")
+              if isinstance(entries, list):
+                  active = any(isinstance(j, dict) and j.get("name") == "home_assistant_core_install" and j.get("done") is False for j in entries)
+                  print("Active Core install job:", active)
+              else:
+                  print("Active Core install job: unavailable")
+              signposts = {
+                  "download_activity": ("pulling", "downloading"),
+                  "registry_error": ("ghcr.io", "registry"),
+                  "connectivity_error": ("timeout", "temporary failure", "no such host", "connection refused"),
+                  "install_failure": ("failed to install", "can't install", "installation failed"),
+              }
+              # Report categories only. Do not dump logs, settings, tokens or URLs.
+              print("Supervisor log category matches:", {
+                  key: sum(any(term in line for term in terms) for line in logs.splitlines())
+                  for key, terms in signposts.items()
+              })
+          PY
       - name: Stop the disposable guest
         if: always()
         run: |
