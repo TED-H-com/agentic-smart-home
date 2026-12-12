@@ -155,21 +155,31 @@ try {
   const noAuth = await request(ingressPath);
   assert(noAuth.status === 401 || noAuth.status === 403, "signed-out ingress did not deny access");
   console.log("PASS: native ingress served status to admin session and denied a signed-out request.");
-  phase = "render administrator sidebar on desktop and narrow viewport";
+  phase = "launch Chromium";
   const {chromium} = await import(pathToFileURL(process.env.HAOS_PLAYWRIGHT).href);
   browser = await chromium.launch({headless:true});
   async function login(user, pass, viewport) {
-    const context = await browser.newContext({viewport});
+    const role = user === username ? "administrator" : "standard";
+    phase = role + " browser: open stock Home Assistant";
+    const context = await browser.newContext({viewport, locale:"en-US"});
     const page = await context.newPage();
     page.setDefaultTimeout(18000);
     await page.goto(base + "/", {waitUntil:"domcontentloaded"});
-    const userControl = page.getByLabel("Username", {exact:true}).or(page.locator("input[name=username]")).first();
-    const passwordControl = page.getByLabel("Password", {exact:true}).or(page.locator("input[type=password]")).first();
-    await userControl.fill(user === username ? username : user);
+
+    phase = role + " browser: locate username and password fields";
+    const authFlow = page.locator("ha-auth-flow");
+    const userControl = authFlow.locator('input[autocomplete="username"],input[name="username"]').first();
+    const passwordControl = authFlow.locator('input[autocomplete="current-password"],input[type="password"]').first();
+    await userControl.waitFor({state:"visible"});
+    await passwordControl.waitFor({state:"visible"});
+    await userControl.fill(user);
     await passwordControl.fill(pass);
-    const submit = page.getByRole("button", {name:/log in|sign in/i}).first();
-    if (await submit.count()) await submit.click();
-    else await passwordControl.press("Enter");
+
+    phase = role + " browser: submit Home Assistant login";
+    const submit = authFlow.locator("form .action ha-button").first();
+    await submit.click();
+
+    phase = role + " browser: wait for the authenticated shell";
     await page.locator("ha-sidebar").waitFor({state:"attached",timeout:30000});
     await page.waitForFunction(() => Boolean(document.querySelector("home-assistant")?.hass?.user));
     return page;
@@ -177,9 +187,12 @@ try {
   const label = "Agentic Smart Home";
   const adminPage = await login(username, password, {width:1280,height:800});
   const item = (page) => page.locator("ha-sidebar").getByText(label, {exact:true});
+  phase = "administrator browser: click actual sidebar entry";
   await item(adminPage).click();
   const rawFrame = (page) => page.frameLocator('iframe[src*="/api/hassio_ingress/"]');
+  phase = "administrator browser: wait for real ingress iframe";
   await rawFrame(adminPage).getByRole("heading", {name: label, exact:true}).waitFor({state:"visible"});
+  phase = "administrator browser: verify 390px content layout";
   await adminPage.setViewportSize({width:390,height:844});
   const narrow = rawFrame(adminPage);
   await narrow.getByRole("heading", {name: label, exact:true}).waitFor({state:"visible"});
@@ -194,6 +207,7 @@ try {
   assert(standard?.user?.id, "standard user creation failed");
   await call({type:"config/auth_provider/homeassistant/create",user_id:standard.user.id,username:standardName,password:standardSecret});
   const standardPage = await login(standardName, standardSecret, {width:1280,height:800});
+  phase = "standard browser: verify sidebar visibility and ingress authorization";
   const visibility = await standardPage.evaluate(() => document.querySelector("home-assistant")?.hass?.user?.is_admin);
   assert(visibility === false, "fixture account is not a standard user");
   assert(await item(standardPage).count() === 0, "standard account sees the admin sidebar item");
@@ -226,7 +240,7 @@ try {
   const message = String(error?.message ?? "");
   // Errors may embed application data. Print only the narrow forms this fixture generates.
   const safe = /^(HTTP \d{3}|WebSocket [\w ]+|preview head differs from pinned revision|state did not converge|not a fresh guest|missing (auth code|access token)|Supervisor returned error|unexpected (store app slug|ingress path|ingress session format)|signed-out ingress did not deny access|narrow page overflows horizontally|fixture account is not a standard user|standard user creation failed|standard account sees the admin sidebar item|standard-account ingress result (allowed|unexpected|unavailable))$/.test(message) ? message : "see the named phase";
-  console.error("FAIL [" + phase + "]: " + safe);
+  console.error("FAIL [" + phase + "]: " + (error?.name === "TimeoutError" ? "operation timed out" : safe));
   process.exitCode = 1;
 } finally {
   ws?.close();
