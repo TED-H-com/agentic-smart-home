@@ -2,7 +2,7 @@
 
 僅在可拋棄的原版 Home Assistant OS 測試機上驗證。請勿當成正式版本安裝。
 
-1. 在 **設定 → Apps → App 商店** 新增測試分支的儲存庫：`https://github.com/TED-H-com/agentic-smart-home#haos-native-ingress-preview`。
+1. 在 **設定 → Apps → App 商店** 新增自訂儲存庫：`https://github.com/TED-H-com/agentic-smart-home`（網址後面不用加分支）。
 2. 找到 Agentic Smart Home，按「安裝」再「啟動」。如果商店沒看到，先確認儲存庫已成功新增；不要為了安裝改動權限或保護模式。
 3. 用管理員帳號在 App 資訊頁按 **Open Web UI（開啟 Web UI）**。這是最快的方式，不需要先更改設定。想固定放在側邊欄時，再開啟 **Show in sidebar（顯示在側邊欄）**。
 4. 畫面應顯示「App 已啟動」，而非「已連接設備」。如失敗，先在 App 資訊頁查看日誌。不需設定權杖、公開連接埠或啟用主機權限。
@@ -10,9 +10,11 @@
 
 This experimental app only serves a read-only setup/status screen through Home Assistant Ingress. There is no account setup, device access, external agent connection, persistent state, or VM to configure.
 
-此測試分支的網址會建立獨立的 App 安裝，不能當成未來正式來源的原地升級路徑。
+[原版 amd64 HAOS 18.4 已驗證上述網址與瀏覽器流程](https://github.com/TED-H-com/agentic-smart-home/actions/runs/49011745412/job/150752434751)。曾用帶 `#分支` 網址安裝的測試版會被 HAOS 視為另一個 App，不是原地升級；如需切換，請只在隔離測試機移除舊測試版，再用上述網址安裝。這個版本沒有裝置設定需要移轉。
 
-## 合併前驗收 / Before merge
+**English quick start:** In **Settings → Apps → App store**, add `https://github.com/TED-H-com/agentic-smart-home` as a custom repository. Install and start Agentic Smart Home, then choose **Open Web UI** on the App info page. The sidebar shortcut is optional.
+
+## 開發驗收 / Developer acceptance
 
 在隔離的測試機操作。不要連到日常使用的 HAOS 或其設備。請記錄測試日期、HAOS／Supervisor／Core 版本、架構、這個 PR 的 commit，以及每項的通過／失敗／未測；不要保存 Ingress URL、cookie 或權杖。
 
