@@ -1,0 +1,25 @@
+name: Disposable Core read-consent fixture
+on:
+  pull_request:
+    paths:
+      - 'prototypes/haos_core_fixture/**'
+      - '.github/workflows/core-read-fixture.yml'
+permissions:
+  contents: read
+jobs:
+  core-read-fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify the fixture in official Core, with no runtime network
+        env:
+          CORE_IMAGE: ghcr.io/home-assistant/home-assistant:2026.12.2
+        run: |
+          docker pull "$CORE_IMAGE"
+          docker image inspect --format '{{json .RepoDigests}}' "$CORE_IMAGE"
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --mount "type=bind,src=$PWD/prototypes/haos_core_fixture,dst=/fixture,readonly" \
+            --entrypoint python3 "$CORE_IMAGE" /fixture/verify.py

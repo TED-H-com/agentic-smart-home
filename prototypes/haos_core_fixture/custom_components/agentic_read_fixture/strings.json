@@ -1,0 +1,11 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Select one test sensor",
+        "data": {"entity": "Test sensor"}
+      }
+    },
+    "error": {"not_available": "This test sensor is not available."}
+  }
+}
