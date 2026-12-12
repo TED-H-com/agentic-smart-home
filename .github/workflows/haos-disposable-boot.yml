@@ -41,9 +41,10 @@ jobs:
             cp /usr/share/OVMF/OVMF_VARS_4M.fd ovmf-vars.fd
             firmware=(-drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd -drive if=pflash,format=raw,file=ovmf-vars.fd)
           fi
+          # Current stock HAOS serves onboarding on guest port 80; 8123 is a temporary redirect.
           qemu-system-x86_64 -machine q35,accel=kvm -cpu host -smp 2 -m 3072 \
             "${firmware[@]}" -drive file=haos.qcow2,if=virtio,format=qcow2,snapshot=on \
-            -netdev user,id=ha,hostfwd=tcp:127.0.0.1:18123-:8123 -device virtio-net-pci,netdev=ha \
+            -netdev user,id=ha,hostfwd=tcp:127.0.0.1:18123-:80 -device virtio-net-pci,netdev=ha \
             -display none -monitor none -chardev socket,id=serial0,path=haos-serial.sock,server=on,wait=off,logfile=haos-serial.log \
             -serial chardev:serial0 -daemonize -pidfile haos-qemu.pid
       - name: Wait for fresh Core onboarding, not just a reachable port
