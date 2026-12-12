@@ -1,0 +1,106 @@
+"""Stage ONLY the checked-in synthetic files in this run's stock QEMU guest."""
+
+import base64
+import io
+import os
+from pathlib import Path
+import re
+import socket
+import tarfile
+import time
+
+ROOT = Path("prototypes/haos_core_fixture/custom_components/agentic_read_fixture")
+DOMAIN = "agentic_read_fixture"
+FILES = ("__init__.py", "config_flow.py", "manifest.json", "translations/en.json",
+         "translations/zh-Hant.json")
+SEED = '''
+
+async def async_setup(hass, config):
+    if DOMAIN in config:
+        for name, label, value in (
+            ("fixture_temperature", "Hallway test thermometer", "23"),
+            ("fixture_canary", "Spare test sensor", "99"),
+        ):
+            entry = er.async_get(hass).async_get_or_create(
+                "sensor", PLATFORM, name, suggested_object_id=name
+            )
+            hass.states.async_set(entry.entity_id, value, {"friendly_name": label})
+    return True
+'''
+
+
+def payload():
+    target = io.BytesIO()
+    with tarfile.open(fileobj=target, mode="w:gz") as archive:
+        for file in FILES:
+            data = (ROOT / file).read_bytes()
+            if file == "__init__.py":
+                data += SEED.encode()
+            item = tarfile.TarInfo(f"{DOMAIN}/{file}")
+            item.mode = 0o644
+            item.size = len(data)
+            archive.addfile(item, io.BytesIO(data))
+    return base64.b64encode(target.getvalue()).decode("ascii")
+
+
+def read_until(sock, pattern, limit=18):
+    end = time.monotonic() + limit
+    data = b""
+    while time.monotonic() < end:
+        try:
+            block = sock.recv(4096)
+        except TimeoutError:
+            continue
+        if not block:
+            raise RuntimeError("guest console closed")
+        data = (data + block)[-16384:]
+        if match := re.search(pattern, data):
+            return match
+    raise RuntimeError("expected disposable-console checkpoint not reached")
+
+
+def main():
+    if (os.getenv("GITHUB_ACTIONS"), os.getenv("GITHUB_REPOSITORY"), os.getenv("GITHUB_REF")) != (
+        "true", "TED-H-com/agentic-smart-home", "refs/heads/ci-haos-native-consent"
+    ):
+        raise SystemExit("Refusing to run outside this disposable GitHub Actions branch")
+    target = Path(os.environ["RUNNER_TEMP"])
+    pid = int((target / "haos-qemu.pid").read_text())
+    os.kill(pid, 0)
+    if (target / "haos-serial.sock").is_symlink() or not (target / "haos-serial.sock").is_socket():
+        raise RuntimeError("not an owned QEMU serial socket")
+    with socket.socket(socket.AF_UNIX) as console:
+        console.settimeout(0.4)
+        console.connect(str(target / "haos-serial.sock"))
+        console.sendall(b"\n")
+        prompt = read_until(console, rb"(?P<login>login:)|(?P<ha>ha\s*>)|(?P<root>#\s*$)")
+        if prompt["login"]:
+            console.sendall(b"root\n")
+            prompt = read_until(console, rb"(?P<ha>ha\s*>)|(?P<root>#\s*$)")
+        if prompt["ha"]:
+            console.sendall(b"login\n")
+            read_until(console, rb"#\s*$")
+
+        def checked(command, limit=18):
+            console.sendall((command + r"""; printf '\n%s:%s\n' CONSENT_FIXTURE_RC "$?" """ + "\n").encode())
+            result = read_until(console, rb"\r?\nCONSENT_FIXTURE_RC:([0-9]+)\r?\n", limit)
+            if result[1] != b"0":
+                raise RuntimeError("fixture command failed in the disposable guest")
+
+        checked("docker exec homeassistant python3 -c 'from homeassistant.const import __version__; assert __version__ == \"2026.12.2\"'")
+        checked("docker exec homeassistant test ! -e /config/custom_components/agentic_read_fixture")
+        encoded = payload()
+        checked("umask 077; : > /tmp/agentic-consent-fixture.b64")
+        for i in range(0, len(encoded), 400):
+            checked(f"printf '%s' '{encoded[i:i+400]}' >> /tmp/agentic-consent-fixture.b64")
+        checked("docker exec homeassistant mkdir -p /config/custom_components && "
+                "base64 -d /tmp/agentic-consent-fixture.b64 | "
+                "docker exec -i homeassistant tar -xzf - -C /config/custom_components")
+        checked("rm -f /tmp/agentic-consent-fixture.b64 && docker exec homeassistant sh -c "
+                "'printf \"\\nagentic_read_fixture: {}\\n\" >> /config/configuration.yaml'")
+        checked("ha core restart --no-progress", 100)
+    print("Staged only synthetic sensors and consent code in the pinned disposable Core guest.")
+
+
+if __name__ == "__main__":
+    main()
