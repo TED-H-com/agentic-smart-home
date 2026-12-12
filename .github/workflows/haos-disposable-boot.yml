@@ -12,11 +12,15 @@ jobs:
   stock-haos:
     if: github.repository == 'TED-H-com/agentic-smart-home'
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 30
     env:
       HAOS_IMAGE: https://github.com/home-assistant/operating-system/releases/download/18.4/haos_ova-18.4.qcow2.xz
       HAOS_SHA256: 756ec485b1b153099ca53e88a5eebd63a801d56b791afe5c6d63ef94a35dc02d
     steps:
+      - name: Check out the isolated fixture
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
       - name: Check runner capacity
         run: |
           df -h "$RUNNER_TEMP"
@@ -76,6 +80,11 @@ jobs:
           done
           echo 'Core onboarding did not become ready before the deadline.' >&2
           exit 1
+      - name: Validate app install, ingress, restart and uninstall on stock HAOS
+        timeout-minutes: 12
+        run: |
+          node --check scripts/haos-preview-lifecycle.mjs
+          node scripts/haos-preview-lifecycle.mjs
       - name: Classify guest provisioning state without printing raw logs
         if: failure()
         run: |
