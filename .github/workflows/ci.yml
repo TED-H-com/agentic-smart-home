@@ -14,8 +14,8 @@ jobs:
         run: bash scripts/check-no-secrets.sh
       - name: Required layout
         run: bash scripts/check-layout.sh
-      - name: HAOS preview HTTP tests
-        run: python3 -m unittest discover -s tests -p 'test_haos_preview.py' -v
+      - name: HAOS preview HTTP and synthetic consent tests
+        run: python3 -m unittest discover -s tests -v
       - name: Build the HAOS preview container (amd64)
         run: docker build --tag agentic-smart-home:ci agentic_smart_home
       - name: Verify the preview container does not run as root
