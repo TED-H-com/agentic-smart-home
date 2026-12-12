@@ -1,0 +1,16 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Choose a test sensor",
+        "description": "Only the selected sensor’s current value will be read, and no devices will be controlled.",
+        "data": {
+          "entity": "Test sensor"
+        }
+      }
+    },
+    "error": {
+      "not_available": "That sensor is no longer available; choose another."
+    }
+  }
+}
