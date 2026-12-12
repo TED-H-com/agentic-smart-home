@@ -45,10 +45,11 @@ jobs:
             test -r /usr/share/qemu-efi-aarch64/QEMU_EFI.fd
             firmware=(-bios /usr/share/qemu-efi-aarch64/QEMU_EFI.fd)
           fi
+          # Boot from the verified disk, not the NIC's optional PXE ROM.
           qemu-system-aarch64 -machine virt,accel=tcg,gic-version=3 -cpu cortex-a72 -smp 3 -m 3584 \
             "${firmware[@]}" -drive file=haos.qcow2,if=none,format=qcow2,id=haosdisk,snapshot=on \
             -device virtio-blk-pci,drive=haosdisk \
-            -netdev user,id=ha,hostfwd=tcp:127.0.0.1:18123-:80 -device virtio-net-pci,netdev=ha \
+            -netdev user,id=ha,hostfwd=tcp:127.0.0.1:18123-:80 -device virtio-net-pci,netdev=ha,romfile= \
             -display none -monitor none -serial file:haos-serial.log -daemonize -pidfile haos-qemu.pid
       - name: Wait for fresh Core onboarding, not just a listening port
         timeout-minutes: 19
