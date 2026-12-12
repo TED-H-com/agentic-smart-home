@@ -80,9 +80,15 @@ jobs:
           done
           echo 'Core onboarding did not become ready before the deadline.' >&2
           exit 1
-      - name: Validate app install, ingress, restart and uninstall on stock HAOS
+      - name: Prepare pinned Chromium test driver
+        timeout-minutes: 5
+        run: |
+          npm install --prefix "$RUNNER_TEMP/haos-ui" --no-audit --no-fund --ignore-scripts playwright@1.66.0
+          "$RUNNER_TEMP/haos-ui/node_modules/.bin/playwright" install chromium
+      - name: Validate app install, browser sidebar, ingress and removal on stock HAOS
         timeout-minutes: 12
         run: |
+          export HAOS_PLAYWRIGHT="$RUNNER_TEMP/haos-ui/node_modules/playwright/index.mjs"
           node --check scripts/haos-preview-lifecycle.mjs
           node scripts/haos-preview-lifecycle.mjs
       - name: Classify guest provisioning state without printing raw logs

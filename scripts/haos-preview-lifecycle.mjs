@@ -1,6 +1,7 @@
 // This fixture touches only the throwaway GitHub runner's loopback HAOS guest.
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { pathToFileURL } from "node:url";
 
 const base = "http://127.0.0.1:18123";
 const source = "https://github.com/TED-H-com/agentic-smart-home";
@@ -9,6 +10,7 @@ const expected = "fe57bf8daac5a47598967f7e33cfbc2719f941ef";
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let phase = "preview revision check";
 let ws;
+let browser;
 
 function assert(ok, code) {
   if (!ok) throw new Error(code);
@@ -89,8 +91,10 @@ try {
   const steps = await json("/api/onboarding");
   assert(steps.some((step) => step.step === "user" && step.done === false), "not a fresh guest");
   const client_id = base + "/";
+  const username = "preview_ci";
+  const password = randomBytes(24).toString("hex");
   const owner = await json("/api/onboarding/users", { data: {
-    name: "Preview CI", username: "preview_ci", password: randomBytes(24).toString("hex"), language: "en", client_id,
+    name: "Preview CI", username, password, language: "en", client_id,
   } });
   assert(typeof owner.auth_code === "string", "missing auth code");
   const tokenResponse = await json("/auth/token", {fields:{grant_type:"authorization_code",code:owner.auth_code,client_id}});
@@ -110,6 +114,20 @@ try {
     assert(response?.result !== "error", "Supervisor returned error");
     return response?.data ?? response;
   };
+  phase = "create unrelated synthetic automation before app install";
+  const automationId = "preview_ci_unrelated";
+  await json("/api/config/automation/config/" + automationId, {token, data:{
+    alias: "Preview CI Unrelated",
+    triggers: [{trigger:"event",event_type:"preview_ci_baseline_input"}],
+    actions: [{event:"preview_ci_baseline_result"}],
+  }});
+  const statePath = "/api/states/automation." + automationId;
+  const automation = () => json(statePath, {token});
+  const trigger = () => call({type:"call_service",domain:"automation",service:"trigger",target:{entity_id:"automation."+automationId}});
+  await until(automation, (a) => a?.state === "on", 12);
+  await trigger();
+  const before = await until(automation, (a) => Boolean(a?.attributes?.last_triggered), 8);
+
   phase = "add exact preview repository and discover app";
   await supervisor("/store/repositories", "post", {repository: source + "#" + branch}, 90000);
   const store = await until(() => supervisor("/store"), (s) => s?.addons?.some((a) => a.name === "Agentic Smart Home"));
@@ -137,20 +155,80 @@ try {
   const noAuth = await request(ingressPath);
   assert(noAuth.status === 401 || noAuth.status === 403, "signed-out ingress did not deny access");
   console.log("PASS: native ingress served status to admin session and denied a signed-out request.");
+  phase = "render administrator sidebar on desktop and narrow viewport";
+  const {chromium} = await import(pathToFileURL(process.env.HAOS_PLAYWRIGHT).href);
+  browser = await chromium.launch({headless:true});
+  async function login(user, pass, viewport) {
+    const context = await browser.newContext({viewport});
+    const page = await context.newPage();
+    page.setDefaultTimeout(18000);
+    await page.goto(base + "/", {waitUntil:"domcontentloaded"});
+    const userControl = page.getByLabel("Username", {exact:true}).or(page.locator("input[name=username]")).first();
+    const passwordControl = page.getByLabel("Password", {exact:true}).or(page.locator("input[type=password]")).first();
+    await userControl.fill(user === username ? username : user);
+    await passwordControl.fill(pass);
+    const submit = page.getByRole("button", {name:/log in|sign in/i}).first();
+    if (await submit.count()) await submit.click();
+    else await passwordControl.press("Enter");
+    await page.locator("ha-sidebar").waitFor({state:"attached",timeout:30000});
+    await page.waitForFunction(() => Boolean(document.querySelector("home-assistant")?.hass?.user));
+    return page;
+  }
+  const label = "Agentic Smart Home";
+  const adminPage = await login(username, password, {width:1280,height:800});
+  const item = (page) => page.locator("ha-sidebar").getByText(label, {exact:true});
+  await item(adminPage).click();
+  const rawFrame = (page) => page.frameLocator('iframe[src*="/api/hassio_ingress/"]');
+  await rawFrame(adminPage).getByRole("heading", {name: label, exact:true}).waitFor({state:"visible"});
+  await adminPage.setViewportSize({width:390,height:844});
+  const narrow = rawFrame(adminPage);
+  await narrow.getByRole("heading", {name: label, exact:true}).waitFor({state:"visible"});
+  const noOverflow = await narrow.locator("html").evaluate((el) => el.scrollWidth <= el.clientWidth + 2);
+  assert(noOverflow, "narrow page overflows horizontally");
+  console.log("PASS: the actual desktop sidebar opened the page and the narrow frame fits without horizontal scroll.");
+
+  phase = "verify standard-account sidebar and actual ingress separately";
+  const standardName = "preview_standard";
+  const standardSecret = randomBytes(24).toString("hex");
+  const standard = await call({type:"config/auth/create",name:"Preview Standard",group_ids:["system-users"]});
+  assert(standard?.user?.id, "standard user creation failed");
+  await call({type:"config/auth_provider/homeassistant/create",user_id:standard.user.id,username:standardName,password:standardSecret});
+  const standardPage = await login(standardName, standardSecret, {width:1280,height:800});
+  const visibility = await standardPage.evaluate(() => document.querySelector("home-assistant")?.hass?.user?.is_admin);
+  assert(visibility === false, "fixture account is not a standard user");
+  assert(await item(standardPage).count() === 0, "standard account sees the admin sidebar item");
+  const roleResult = await standardPage.evaluate(async (slug) => {
+    const hass = document.querySelector("home-assistant")?.hass;
+    if (!hass) return "unavailable";
+    try {
+      const value = await hass.callWS({type:"supervisor/ingress/session",slug});
+      return value?.session ? "allowed" : "unexpected";
+    } catch (error) {
+      return /unauthorized|forbidden|permission/i.test(String(error?.code ?? "") + " " + String(error?.message ?? "")) ? "denied" : "unexpected";
+    }
+  }, slug);
+  assert(roleResult === "denied", "standard-account ingress result " + roleResult);
+  console.log("PASS: standard account did not see the sidebar item and its ingress-session request was denied.");
+
   phase = "restart and uninstall";
   await supervisor("/addons/" + slug + "/restart", "post", undefined, 90000);
   await until(checkPage, Boolean);
   await supervisor("/addons/" + slug + "/uninstall", "post", {remove_config:true}, 90000);
   await until(() => supervisor("/addons"), (row) => Array.isArray(row?.addons) && !row.addons.some((a) => a.slug === slug));
+  phase = "verify unrelated automation still runs after app removal";
+  await trigger();
+  await until(automation, (a) => a?.state === "on" && a?.attributes?.last_triggered > before.attributes.last_triggered, 8);
   verifyRevision();
+  console.log("PASS: unrelated synthetic automation still ran after app removal.");
   console.log("PASS: the status page recovered after restart, and Supervisor removed the app.");
-  console.log("Not tested: rendered sidebar, non-admin account, existing automations, or aarch64.");
+  console.log("Not tested: browser sidebar opening at narrow width (render only), or aarch64.");
 } catch (error) {
   const message = String(error?.message ?? "");
   // Errors may embed application data. Print only the narrow forms this fixture generates.
-  const safe = /^(HTTP \d{3}|WebSocket [\w ]+|preview head differs from pinned revision|state did not converge|not a fresh guest|missing (auth code|access token)|Supervisor returned error|unexpected (store app slug|ingress path|ingress session format)|signed-out ingress did not deny access)$/.test(message) ? message : "see the named phase";
+  const safe = /^(HTTP \d{3}|WebSocket [\w ]+|preview head differs from pinned revision|state did not converge|not a fresh guest|missing (auth code|access token)|Supervisor returned error|unexpected (store app slug|ingress path|ingress session format)|signed-out ingress did not deny access|narrow page overflows horizontally|fixture account is not a standard user|standard user creation failed|standard account sees the admin sidebar item|standard-account ingress result (allowed|unexpected|unavailable))$/.test(message) ? message : "see the named phase";
   console.error("FAIL [" + phase + "]: " + safe);
   process.exitCode = 1;
 } finally {
   ws?.close();
+  await browser?.close();
 }
