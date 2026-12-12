@@ -47,28 +47,76 @@ class ConsentPrototypeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await app.read(CANARY), Reading("not_selected"))
         self.assertEqual(self.calls, [])
 
-    async def test_revoke_cancels_in_flight_lookup_and_discards_late_result(self):
+    async def test_revoke_settles_request_before_cancel_resistant_reader_finishes(self):
         started = asyncio.Event()
         cancelled = asyncio.Event()
+        release = asyncio.Event()
+        finished = asyncio.Event()
 
         async def slow(key):
             self.calls.append(key)
             started.set()
             try:
-                await asyncio.Future()
+                await release.wait()
             except asyncio.CancelledError:
-                # An upstream can finish after cancellation; it still must not return data to the caller.
                 cancelled.set()
-                return 23
+                await release.wait()
+            finally:
+                finished.set()
+            return 23
 
         app = FixtureConsent(slow)
         app.select(SELECTED)
         request = asyncio.create_task(app.read(SELECTED))
-        await asyncio.wait_for(started.wait(), timeout=1)
-        app.revoke()
-        self.assertEqual(await asyncio.wait_for(request, timeout=1), Reading("revoked"))
-        self.assertTrue(cancelled.is_set())
-        self.assertEqual(await app.read(SELECTED), Reading("not_selected"))
+        try:
+            await asyncio.wait_for(started.wait(), timeout=1)
+            app.revoke()
+            self.assertEqual(
+                await asyncio.wait_for(asyncio.shield(request), timeout=1), Reading("revoked")
+            )
+            await asyncio.wait_for(cancelled.wait(), timeout=1)
+            self.assertFalse(finished.is_set())
+            self.assertEqual(await app.read(SELECTED), Reading("not_selected"))
+            self.assertEqual(await app.read(CANARY), Reading("not_selected"))
+            self.assertEqual(self.calls, [SELECTED])
+        finally:
+            release.set()
+            await asyncio.wait_for(finished.wait(), timeout=1)
+            await asyncio.wait_for(asyncio.shield(request), timeout=1)
+        self.assertEqual(request.result(), Reading("revoked"))
+
+    async def test_caller_cancellation_propagates_without_waiting_for_reader(self):
+        started = asyncio.Event()
+        cancelled = asyncio.Event()
+        release = asyncio.Event()
+        finished = asyncio.Event()
+
+        async def slow(key):
+            self.calls.append(key)
+            started.set()
+            try:
+                await release.wait()
+            except asyncio.CancelledError:
+                cancelled.set()
+                await release.wait()
+            finally:
+                finished.set()
+            return 23
+
+        app = FixtureConsent(slow)
+        app.select(SELECTED)
+        request = asyncio.create_task(app.read(SELECTED))
+        try:
+            await asyncio.wait_for(started.wait(), timeout=1)
+            request.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await asyncio.wait_for(asyncio.shield(request), timeout=1)
+            await asyncio.wait_for(cancelled.wait(), timeout=1)
+            self.assertFalse(finished.is_set())
+        finally:
+            release.set()
+            await asyncio.wait_for(finished.wait(), timeout=1)
+        self.assertTrue(request.cancelled())
         self.assertEqual(self.calls, [SELECTED])
 
     async def test_source_error_stays_unavailable_without_another_lookup(self):

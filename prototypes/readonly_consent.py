@@ -23,7 +23,8 @@ class FixtureConsent:
         self._connected = True
         self._selected: str | None = None
         self._generation = 0
-        self._pending: set[asyncio.Task[State | None]] = set()
+        self._waiters: dict[asyncio.Future[None], asyncio.Task[State | None]] = {}
+        self._readers: set[asyncio.Task[State | None]] = set()
 
     def select(self, entity_id: str) -> None:
         if not self._connected or entity_id not in FIXTURE_CATALOG:
@@ -35,8 +36,10 @@ class FixtureConsent:
     def _invalidate(self) -> None:
         self._generation += 1
         self._selected = None
-        for pending in tuple(self._pending):
-            pending.cancel()
+        for revoked, reader in self._waiters.items():
+            if not revoked.done():
+                revoked.set_result(None)
+                reader.cancel()
 
     def revoke(self) -> None:
         self._invalidate()
@@ -47,6 +50,12 @@ class FixtureConsent:
 
     def reconnect(self) -> None:
         self._connected = True
+
+    def _reader_done(self, reader: asyncio.Task[State | None]) -> None:
+        self._readers.discard(reader)
+        if not reader.cancelled():
+            # Observe errors even when the request already returned on revocation.
+            reader.exception()
 
     async def read(self, entity_id: str) -> Reading:
         if not self._connected:
@@ -60,20 +69,24 @@ class FixtureConsent:
                 return None
             return await self._reader(entity_id)
 
-        pending = asyncio.create_task(read_if_current())
-        self._pending.add(pending)
+        revoked = asyncio.get_running_loop().create_future()
+        reader = asyncio.create_task(read_if_current())
+        self._readers.add(reader)
+        reader.add_done_callback(self._reader_done)
+        self._waiters[revoked] = reader
         try:
-            value = await pending
-        except asyncio.CancelledError:
-            # A caller's own cancellation still propagates.
-            caller = asyncio.current_task()
-            if (caller is not None and caller.cancelling()) or generation == self._generation:
-                raise
-            return Reading("revoked")
-        except OSError:
-            return Reading("revoked" if generation != self._generation else "unavailable")
+            # Consent changes wake the caller independently of reader cancellation.
+            await asyncio.wait((reader, revoked), return_when=asyncio.FIRST_COMPLETED)
+            if generation != self._generation:
+                return Reading("revoked")
+            try:
+                value = reader.result()
+            except OSError:
+                return Reading("unavailable")
+            return Reading("unavailable") if value is None else Reading("ok", value)
         finally:
-            self._pending.discard(pending)
-        if generation != self._generation:
-            return Reading("revoked")
-        return Reading("unavailable") if value is None else Reading("ok", value)
+            self._waiters.pop(revoked)
+            if not revoked.done():
+                revoked.cancel()
+                if not reader.done():
+                    reader.cancel()
