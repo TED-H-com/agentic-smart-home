@@ -1,38 +1,16 @@
-# 家用管家（Home butler）
+# Agentic Smart Home
 
-這個 repo 的主線已經改了。Home Assistant 用官方原版 HAOS，旁邊另開一台小 VM 跑 Hermes，透過 [Home Assistant 官方 MCP](https://www.home-assistant.io/integrations/mcp_server/) 讀狀態、控制設備。兩邊互不干擾：HA 升級不會弄壞管家，管家出問題也拖不垮 HA。
+想在原版 Home Assistant OS 裡用 AI 管理家裡，不必先架第二台 VM。Agentic Smart Home 正朝這個方向開發：從 Home Assistant 開啟，先看懂連線狀態，再由你決定哪些設備可以讀取或操作。
 
-舊的「自製 Linux 主機 OS + 內嵌 HAOS VM」那一條線沒有刪，收在：
+**目前是開發預覽，尚未發佈正式版。** [HAOS 原生預覽 PR #150](https://github.com/TED-H-com/agentic-smart-home/pull/150) 只有安裝與唯讀狀態頁，不連設備、不接模型、不改設定。已在隔離的原版 HAOS 18.4 驗證 [amd64 瀏覽器流程](https://github.com/TED-H-com/agentic-smart-home/actions/runs/48982570925/job/150658625523) 及 [arm64 安裝、入口、重啟與移除](https://github.com/TED-H-com/agentic-smart-home/actions/runs/49007619516/job/150738825753)。驗證使用測試分支，並不代表正式發佈或預設來源已驗證。
 
-- 分支 [`archive/agentic-host-os`](https://github.com/TED-H-com/agentic-smart-home/tree/archive/agentic-host-os)
-- 標籤 [`archive/os-appliance-v0.11.1`](https://github.com/TED-H-com/agentic-smart-home/releases/tag/archive/os-appliance-v0.11.1)
+### 我該從哪裡開始？
 
-詳見 [docs/ARCHIVE.md](docs/ARCHIVE.md)。
+- **第一次看到這個專案：** 不用建 VM 或設定 MCP。等正式預覽發佈後，再從這裡取得安裝方式。
+- **想協助測試：** 看 [開發預覽操作與驗收](agentic_smart_home/DOCS.md)，只在隔離的 HAOS 測試機操作。
+- **已經在跑 Hermes VM：** [舊版部署指南](docs/DEPLOY.md) 和 [MCP 權限說明](ha-mcp/README.md) 仍保留。這不是新版的安裝前提，也不需要為了新版先遷移。
+- **找更早的自製 Host OS：** 見[封存說明](docs/ARCHIVE.md)。
 
-## 現況（castle 叢集，2026-11-14）
+## English
 
-| 項目 | 內容 |
-|---|---|
-| 管家 VM | **butler**，VMID **102**，在 **pve2** |
-| 規格 | 4 核、8 GB（無 balloon）、64 GB 碟、Ubuntu 26.04 |
-| 區網 IP | `192.168.103.105/23`，閘道 `192.168.103.1` |
-| 正式 HAOS | VM **100**，在 **pve3**，`http://192.168.103.103`。主線腳本不會動它 |
-| 複製 / HA | 每 15 分鐘複製到 pve1、pve4；優先 pve2，備援 pve1（pve4 記憶體可能不夠同時跑 mgmt 8G + butler 8G） |
-| Hermes | v0.22.7 + 官方 `agy` CLI + `agy-openai-shim`（127.0.0.1:18795） |
-| 還沒做 | 管家尚未加入 Tailscale；尚未接正式 HA（沒有把權杖或 OAuth 寫進 git） |
-
-## 目錄
-
-- [`deploy/butler-vm/`](deploy/butler-vm/)：建立管家 VM 的 cloud-init、qm 腳本、複製與 HA、hosts、SSH 別名
-- [`hermes/`](hermes/)：技能、提示詞、SOUL、最小設定樣板（不含密鑰）
-- [`ha-mcp/`](ha-mcp/)：官方 MCP 的連線與權限說明（權杖與 OAuth 不進 git）
-- [`deploy/haos-test/`](deploy/haos-test/)：可拋棄的乾淨 HAOS 測試機（不要放 pve3，不要碰 VM 100）
-- [`docs/`](docs/)：部署 → 測試機 → 再接到家裡正式 HA
-
-## 建議順序
-
-1. 部署或還原管家 VM（已開好的話只需維持快照與複製）
-2. 先在測試用 HAOS 上開官方 MCP，讓 Hermes 連測試機
-3. 確認沒問題，再由主人用安全方式把正式 HA 的授權交給管家（不要貼在聊天或 commit）
-
-細節見 [docs/DEPLOY.md](docs/DEPLOY.md)、[docs/TEST-HA.md](docs/TEST-HA.md)、[docs/CONNECT-REAL-HA.md](docs/CONNECT-REAL-HA.md)。
+Agentic Smart Home is being redesigned as an app for stock Home Assistant OS, without a companion VM. The [developer preview](https://github.com/TED-H-com/agentic-smart-home/pull/150) opens a read-only status screen in Home Assistant. It does not connect to devices or AI providers and is not a production release. For existing Hermes VM deployments, see the [legacy deployment docs](docs/DEPLOY.md).
