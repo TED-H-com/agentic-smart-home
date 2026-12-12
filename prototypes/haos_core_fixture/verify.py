@@ -9,8 +9,8 @@ from unittest.mock import patch
 from homeassistant.bootstrap import async_setup_hass
 from homeassistant.config_entries import SOURCE_USER, ConfigEntryState
 from homeassistant.const import __version__
-from homeassistant.data_entry_flow import FlowResultType
-from homeassistant.helpers import entity_registry as er
+from homeassistant.data_entry_flow import FlowResultType, UnknownFlow
+from homeassistant.helpers import entity_registry as er, translation
 from homeassistant.runner import RuntimeConfig, create_event_loop
 
 DOMAIN = "agentic_read_fixture"
@@ -37,12 +37,30 @@ async def verify(config_dir):
         form = await flow.async_init(DOMAIN, context={"source": SOURCE_USER})
         assert form["type"] is FlowResultType.FORM
         assert not hass.config_entries.async_entries(DOMAIN)
+        pending = await flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+        assert pending["type"] is FlowResultType.FORM
+        for locale, title, error in (
+            ("en", "Choose a test sensor", "That sensor is no longer available; choose another."),
+            ("zh-Hant", "選擇測試感測器", "這個感測器已無法使用，請重新選擇。"),
+        ):
+            labels = await translation.async_get_translations(hass, locale, "config", {DOMAIN})
+            prefix = f"component.{DOMAIN}.config"
+            assert labels[f"{prefix}.step.user.title"] == title
+            assert labels[f"{prefix}.error.not_available"] == error
         result = await flow.async_configure(form["flow_id"], {"entity": selected.entity_id})
         assert result["type"] is FlowResultType.CREATE_ENTRY
         entry = result["result"]
         await hass.async_block_till_done()
         assert entry.state is ConfigEntryState.LOADED
         assert entry.data == {"registry_id": selected.id}
+        try:
+            await flow.async_configure(pending["flow_id"], {"entity": canary.entity_id})
+        except UnknownFlow:
+            pass  # Finishing the first form aborts the pending one.
+        else:
+            raise AssertionError("Another pending form survived the first grant")
+        assert hass.config_entries.async_entries(DOMAIN) == [entry]
+        assert (await flow.async_init(DOMAIN, context={"source": SOURCE_USER}))["type"] is FlowResultType.ABORT
         probe = entry.runtime_data
 
         with patch.object(type(hass.states), "get", autospec=True,
@@ -78,7 +96,7 @@ async def verify(config_dir):
             assert probe.read() is None
             lookup.assert_not_called()
 
-        print(f"Core {__version__}: native config flow, exact lookup, identity loss, and removal passed")
+        print(f"Core {__version__}: localized config flow, single grant, exact lookup, identity loss, and removal passed")
     finally:
         await hass.async_stop(force=True)
 
