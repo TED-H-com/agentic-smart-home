@@ -19,7 +19,7 @@ function verifyRevision() {
   });
   assert(result.split(/\s/)[0] === expected, "preview head differs from pinned revision");
 }
-async function request(path, { token, data, fields, cookie } = {}) {
+async function request(path, { token, data, fields, cookie, deadline = 20000 } = {}) {
   assert(path.startsWith("/") && !path.startsWith("//"), "refusing non-loopback path");
   const headers = {};
   if (token) headers.Authorization = "Bearer " + token;
@@ -28,7 +28,7 @@ async function request(path, { token, data, fields, cookie } = {}) {
   if (fields) body = new URLSearchParams(fields);
   if (data) { body = JSON.stringify(data); headers["Content-Type"] = "application/json"; }
   return fetch(base + path, { headers, body, method: body !== undefined ? "POST" : "GET",
-    redirect: "manual", signal: AbortSignal.timeout(20000) });
+    redirect: "manual", signal: AbortSignal.timeout(deadline) });
 }
 async function json(path, options) {
   const result = await request(path, options);
@@ -85,26 +85,61 @@ async function until(get, match, attempts = 20) {
 
 try {
   verifyRevision();
-  phase = "stock HAOS test-owner onboarding";
-  const steps = await json("/api/onboarding");
-  assert(steps.some((step) => step.step === "user" && step.done === false), "not a fresh guest");
+  const stage = async (label, fn) => {
+    phase = label;
+    const start = performance.now();
+    console.log("BEGIN [" + label + "]");
+    try {
+      const value = await fn();
+      console.log("PASS [" + label + "] elapsed_ms=" + Math.round(performance.now() - start));
+      return value;
+    } catch (error) {
+      console.error("STOP [" + label + "] elapsed_ms=" + Math.round(performance.now() - start));
+      throw error;
+    }
+  };
+  const steps = await stage("fresh stock onboarding status", async () => {
+    const result = await json("/api/onboarding");
+    assert(result.some((step) => step.step === "user" && step.done === false), "not a fresh guest");
+    return result;
+  });
   const client_id = base + "/";
-  const owner = await json("/api/onboarding/users", { data: {
-    name: "Preview CI", username: "preview_ci", password: randomBytes(24).toString("hex"), language: "en", client_id,
-  } });
-  assert(typeof owner.auth_code === "string", "missing auth code");
-  const tokenResponse = await json("/auth/token", {fields:{grant_type:"authorization_code",code:owner.auth_code,client_id}});
-  const token = tokenResponse.access_token;
-  assert(typeof token === "string", "missing access token");
-  await json("/api/onboarding/core_config", {token, data:{}});
-  for (const step of ["analytics", "integration"]) {
+  const owner = await stage("create synthetic owner once", async () => {
+    try {
+      return await json("/api/onboarding/users", { deadline:60000, data: {
+        name: "Preview CI", username: "preview_ci", password: randomBytes(24).toString("hex"), language: "en", client_id,
+      } });
+    } catch (error) {
+      if (error?.name === "TimeoutError") {
+        let state = "unavailable";
+        try {
+          const next = await json("/api/onboarding", {deadline:10000});
+          const user = next.find((row) => row.step === "user");
+          state = user?.done === true ? "done" : user?.done === false ? "pending" : "unknown";
+        } catch { /* No retry of the owner mutation. */ }
+        console.error("Owner-write timeout; read-only state=" + state + "; no mutation replayed.");
+      }
+      throw error;
+    }
+  });
+  const token = await stage("exchange one-time owner code", async () => {
+    assert(typeof owner.auth_code === "string", "missing auth code");
+    const response = await json("/auth/token", { deadline:60000, fields:{
+      grant_type:"authorization_code",code:owner.auth_code,client_id,
+    }});
+    assert(typeof response.access_token === "string", "missing access token");
+    return response.access_token;
+  });
+  await stage("complete Core configuration", () =>
+    json("/api/onboarding/core_config", {token, data:{}, deadline:60000}));
+  for (const [step,label] of [["analytics","complete analytics onboarding"],["integration","complete integration onboarding"]]) {
     if (!steps.some((s) => s.step === step && !s.done)) continue;
-    await json("/api/onboarding/" + step, {
-      token, data: step === "integration" ? {client_id,redirect_uri:base + "/"} : {},
-    });
+    await stage(label, () => json("/api/onboarding/" + step, {
+      token, deadline:60000, data: step === "integration" ? {client_id,redirect_uri:base + "/"} : {},
+    }));
   }
   console.log("PASS: synthetic owner completed onboarding in a fresh guest.");
-  const call = await connect(token);
+  const call = await stage("open authenticated Core WebSocket", () => connect(token));
   const supervisor = async (endpoint, method = "get", data, wait = 30000) => {
     const response = await call({type:"supervisor/api",endpoint,method, ...data && {data}, timeout:null}, wait);
     assert(response?.result !== "error", "Supervisor returned error");
@@ -157,7 +192,7 @@ try {
   const message = String(error?.message ?? "");
   // Errors may embed application data. Print only the narrow forms this fixture generates.
   const safe = /^(HTTP \d{3}|WebSocket [\w ]+|preview head differs from pinned revision|state did not converge|not a fresh guest|missing (auth code|access token)|Supervisor returned error|unexpected (store app slug|ingress path|ingress session format)|signed-out ingress did not deny access)$/.test(message) ? message : "see the named phase";
-  console.error("FAIL [" + phase + "]: " + safe);
+  console.error("FAIL [" + phase + "]: " + (error?.name === "TimeoutError" ? "operation timed out without replay" : safe));
   process.exitCode = 1;
 } finally {
   ws?.close();
