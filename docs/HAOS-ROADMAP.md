@@ -20,3 +20,5 @@
 保留現有的不帶分支片段的 GitHub 來源與 App slug。[Supervisor 的更新會拉取現有副本正在使用的分支](https://github.com/home-assistant/supervisor/blob/2026.12.2/supervisor/store/git.py#L246-L265)；切換 GitHub 預設分支可能讓新、舊安裝使用不同來源。帶分支片段的 URL 也會改變 [App 的儲存庫身分](https://contributors.home-assistant.io/apps/how-apps-work/#names-and-ids)，不是原地升級。
 
 若最終選擇以 App 發佈，先發佈固定版本的 amd64／aarch64 多架構映像，確認無須登入即可拉取，再讓對應的 manifest 可見。用兩個隔離環境分別驗證從空白安裝，以及從既有預覽原地更新，確認身分不變、能啟動與移除，並記錄失敗時的回復方式。這不是已發佈承諾；整合或 App 的正式安裝方式仍要分別驗證。
+
+單一整合的候選發佈路徑另見 [HAOS 單一安裝驗收](HAOS-INSTALL-ACCEPTANCE.md)。
