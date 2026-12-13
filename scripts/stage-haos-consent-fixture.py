@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import socket
+import sys
 import tarfile
 import time
 
@@ -86,6 +87,24 @@ def main():
             result = read_until(console, rb"\r?\nCONSENT_FIXTURE_RC:([0-9]+)\r?\n", limit)
             if result[1] != b"0":
                 raise RuntimeError("fixture command failed in the disposable guest")
+
+        if sys.argv[1:] == ["--counts"]:
+            command = r"docker logs homeassistant 2>&1 | grep '^AGENTIC_FIXTURE_METRIC ' | tail -n 30; printf '\n%s\n' CONSENT_COUNTS_DONE"
+            console.sendall((command + "\n").encode())
+            output = read_until(console, rb"\r?\nCONSENT_COUNTS_DONE\r?\n").string
+            points = re.findall(
+                rb"(?m)^AGENTIC_FIXTURE_METRIC ([a-f0-9]{32}) (boot|loaded|selected|canary)\r?$",
+                output,
+            )
+            boots = [key for key, event in points if event == b"boot"]
+            if not boots:
+                raise RuntimeError("no fixture startup marker")
+            current = boots[-1]
+            counts = [event for key, event in points if key == current]
+            print(current.decode(), counts.count(b"loaded"), counts.count(b"selected"), counts.count(b"canary"))
+            return
+        if sys.argv[1:]:
+            raise RuntimeError("unknown fixture operation")
 
         checked("docker exec homeassistant python3 -c 'from homeassistant.const import __version__; assert __version__ == \"2026.12.2\"'")
         checked("docker exec homeassistant test ! -e /config/custom_components/agentic_read_fixture")

@@ -1,4 +1,5 @@
 // This fixture touches only the throwaway GitHub runner's loopback HAOS guest.
+import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { pathToFileURL } from "node:url";
 
@@ -141,13 +142,13 @@ try {
     return page;
   }
 
-  async function account(label, group) {
+  async function account(label, group, send = call) {
     phase = "create synthetic role " + label;
     const name = "consent_ci_" + label;
     const secret = randomBytes(24).toString("hex");
-    const result = await call({type:"config/auth/create",name,group_ids:[group]});
+    const result = await send({type:"config/auth/create",name,group_ids:[group]});
     assert(result?.user?.id, "account creation failed");
-    await call({type:"config/auth_provider/homeassistant/create",user_id:result.user.id,username:name,password:secret});
+    await send({type:"config/auth_provider/homeassistant/create",user_id:result.user.id,username:name,password:secret});
     return login(name, secret, {width:1440,height:900}, label);
   }
 
@@ -331,6 +332,17 @@ try {
   assert((await fixtureEntries()).length === 0, "ordinary restart brought back removed consent");
   console.log("PASS: removing consent and restarting normally left zero fixture entries.");
 
+  function counts() {
+    const output = execFileSync("python3",["scripts/stage-haos-consent-fixture.py","--counts"],
+      {encoding:"utf8",timeout:25000,stdio:["ignore","pipe","ignore"]}).trim();
+    const match = /^([a-f0-9]{32}) (\d+) (\d+) (\d+)$/.exec(output);
+    assert(match, "fixture metric result missing");
+    return {boot:match[1],loaded:Number(match[2]),selected:Number(match[3]),canary:Number(match[4])};
+  }
+  phase = "verify idle adapter counts before restoring";
+  const beforeRestore = counts();
+  assert(beforeRestore.selected === 0 && beforeRestore.canary === 0, "unexpected idle lookup");
+
   phase = "restore only Core settings and wait for both services";
   const closed = nextClose();
   const restore = await supervisor("/backups/" + backup.slug + "/restore/partial","post",{
@@ -344,11 +356,58 @@ try {
   const entries = await api(fresh,"GET","/api/config/config_entries/entry");
   assert(entries.ok && Array.isArray(entries.data), "could not inspect restored settings");
   const restored = entries.data.filter((entry)=>entry.domain === handler);
-  assert(restored.length <= 1 && restored.every((entry)=>entry.entry_id === savedId),
-    "unexpected fixture identity after restore");
-  console.log("OBSERVED: older Core backup " + (restored.length === 1 ?
-    "restored the previously removed consent entry." : "did not restore the previously removed consent entry."));
-  console.log("Not tested: lookup on restore, Marketplace installation, automatic reads or providers.");
+  assert(restored.length === 1 && restored[0].entry_id === savedId && restored[0].state === "loaded",
+    "expected the original restored entry to be loaded");
+  phase = "assert zero adapter source calls in the restored Core process";
+  const baseline = counts();
+  assert(baseline.boot !== beforeRestore.boot && baseline.loaded === 1 &&
+    baseline.selected === 0 && baseline.canary === 0, "invalid restored probe baseline");
+
+  phase = "standard user cannot open the native Options flow";
+  const freshStandard = await account("after_restore", "system-users", live);
+  assert(denied(await api(freshStandard,"POST","/api/config/config_entries/options/flow",{handler:savedId})),
+    "standard user could open read options");
+
+  phase = "open the native Options form without reading";
+  await fresh.goto(base + "/config/integrations/integration/" + handler,{waitUntil:"domcontentloaded"});
+  const configure = fresh.locator("ha-config-entry-row").getByRole("button",{name:"Configure",exact:true});
+  const readerDialog = fresh.locator("dialog-data-entry-flow");
+  const read = readerDialog.getByText("Read once",{exact:true});
+  const close = readerDialog.getByRole("button",{name:"Close",exact:true}).first();
+  const promptText = "Confirm to read Hallway test thermometer once.";
+  await configure.click();
+  await readerDialog.getByText(promptText,{exact:true}).waitFor({state:"visible"});
+  assert(counts().selected === 0 && counts().canary === 0,"opening Options caused a lookup");
+  await close.click();
+  await readerDialog.waitFor({state:"hidden"});
+  assert(counts().selected === 0 && counts().canary === 0,"cancelling Options caused a lookup");
+
+  phase = "read once using the actual named native button";
+  await configure.click();
+  await read.click();
+  await readerDialog.getByText("Value in Home Assistant: 23.",{exact:true}).waitFor({state:"visible"});
+  const afterRead = counts();
+  assert(afterRead.boot === baseline.boot && afterRead.selected === 1 && afterRead.canary === 0,
+    "browser confirmation did not produce exactly one selected lookup");
+  await close.click();
+  await readerDialog.waitFor({state:"hidden"});
+  console.log("PASS: restored, loaded consent was idle; opening/cancelling was idle; the native Read once button looked up only the selected source.");
+
+  phase = "show no-value copy instead of the unavailable sentinel";
+  await json("/api/states/sensor.fixture_temperature",{token,data:{
+    state:"unavailable",attributes:{friendly_name:"Hallway test thermometer"},
+  }});
+  await configure.click();
+  await read.click();
+  await readerDialog.getByText("No value is available. Try again later.",{exact:true}).waitFor({state:"visible"});
+  const afterUnavailable = counts();
+  assert(afterUnavailable.boot === baseline.boot && afterUnavailable.selected === 2 &&
+    afterUnavailable.canary === 0, "no-value read widened or retried the lookup");
+  await close.click();
+  const afterEntry = await fixtureEntries();
+  assert(afterEntry.length === 1 && afterEntry[0].entry_id === savedId,"no-value result changed the grant");
+  console.log("PASS: no-value copy displayed; there was no automatic retry, new grant, or canary lookup.");
+  console.log("Not tested: Marketplace installation, real values, literal rendering for hostile inputs, or providers.");
 
 } catch (error) {
   const msg = String(error?.message ?? "");
