@@ -19,8 +19,16 @@
 ## 隔離 HAOS 已驗證的行為
 
 - [HAOS 18.4／Core 2026.12.2（amd64）](https://github.com/TED-H-com/agentic-smart-home/actions/runs/49044304165/job/150857836292)：非擁有者的 Home Assistant 管理員能設定和移除測試授權，一般帳號不能。同一個原生設定表單在 1440 px 英文與 390 px 繁體中文畫面，都可以依感測器名稱選取並儲存。
-- [重啟與還原測試](https://github.com/TED-H-com/agentic-smart-home/actions/runs/49049272807/job/150874130306)：撤銷後正常重啟，不會恢復測試授權。還原撤銷前的 Core 設定備份，會恢復舊的設定項目。這只證明設定回來了，沒有測量還原時是否發生裝置讀取。
+- [重啟與還原測試](https://github.com/TED-H-com/agentic-smart-home/actions/runs/49049272807/job/150874130306)：撤銷後正常重啟，不會恢復測試授權。還原撤銷前的 Core 設定備份，會恢復舊的設定項目。這一輪只觀察設定是否回來。
+
+- [還原後實際按鈕測試](https://github.com/TED-H-com/agentic-smart-home/actions/runs/49094202880/job/151017323351)：同一個舊授權在新的 Core 程序載入；從啟動到開啟、取消表單，測試程式都沒有讀取。按下英文介面的「Read once」才查詢所選感測器一次，未查詢另一個測試感測器。暫時沒有數值時顯示提醒，不重新授權或自動重試。這一輪未驗證繁中讀取結果畫面。
 
 ## 接上真實裝置前
 
-第一版只在管理員明確發起時讀取當下選定的裝置。不因啟動、重啟或還原而自動讀取，也不傳送給模型。還原帶回的選擇不能算成新的讀取指示。先用隔離 HAOS 驗證：沒有新操作就零次查詢，明確確認後只查一次選定裝置，之前未選的裝置仍是零次。現有預覽不含裝置讀取、Marketplace 安裝或模型連線。
+第一版只在管理員明確發起時讀取當下選定的裝置。不因啟動、重啟或還原而自動讀取，也不傳送給模型。還原帶回的選擇不能算成新的讀取指示。隔離測試已驗證這個流程。接上真實來源前，還要驗證名稱和數值只顯示為純文字，不產生連結或媒體，並檢查瀏覽器是否嘗試對外連線。現有預覽不含裝置讀取、Marketplace 安裝或模型連線。
+
+## 安裝路徑
+
+目前的 [HAOS App 預覽安裝路徑](../README.md) 不變。[Marketplace 不接受包含 HAOS App 的儲存庫](https://contributors.home-assistant.io/marketplace/reference/repository-structure/#types-the-marketplace-does-not-install)，因此同一個 GitHub URL 不能同時作為這個 App 和 Marketplace 整合的受支援安裝來源；新增 Marketplace 描述檔也不能解決。
+
+先把一次原生整合安裝當成候選流程，不預設使用者需要再裝一個 App。不變更目前的來源、不新增發佈來源，直到在乾淨 HAOS 驗證首次設定、更新和移除，再決定發佈方式。

@@ -17,7 +17,8 @@
     "step": {
       "init": {
         "title": "讀取一次測試感測器",
-        "description": "確認後，只讀取「{sensor}」一次。"
+        "description": "確認後，只讀取「{sensor}」一次。",
+        "submit": "讀取一次"
       }
     },
     "abort": {
