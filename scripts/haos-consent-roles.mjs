@@ -113,9 +113,20 @@ try {
   phase = "launch Chromium";
   const {chromium} = await import(pathToFileURL(process.env.HAOS_PLAYWRIGHT).href);
   browser = await chromium.launch({headless:true});
-  async function login(user, pass, viewport, role, locale = "en-US") {
+  async function login(user, pass, viewport, role, locale = "en-US", tracker = null) {
     phase = role + " browser: open stock Home Assistant";
-    const context = await browser.newContext({viewport, locale});
+    const context = await browser.newContext({viewport, locale, serviceWorkers:"block"});
+    if (tracker) {
+      await context.route("**/*", async (route) => {
+        if (new URL(route.request().url()).origin !== base) {
+          // Track attempted requests rather than treating an abort as no attempt.
+          tracker[tracker.phase] += 1;
+          await route.abort();
+        } else {
+          await route.continue();
+        }
+      });
+    }
     await context.addInitScript((locale) => {
       localStorage.setItem("selectedLanguage", JSON.stringify(locale));
     }, locale);;
@@ -407,7 +418,49 @@ try {
   const afterEntry = await fixtureEntries();
   assert(afterEntry.length === 1 && afterEntry[0].entry_id === savedId,"no-value result changed the grant");
   console.log("PASS: no-value copy displayed; there was no automatic retry, new grant, or canary lookup.");
-  console.log("Not tested: Marketplace installation, real values, literal rendering for hostile inputs, or providers.");
+  phase = "prepare literal Traditional Chinese read with harmless punctuation";
+  const name = "Hallway [north] *test* thermometer";
+  const sample = "23.5 °C (test)";
+  await live({type:"config/entity_registry/update",entity_id:"sensor.fixture_temperature",name});
+  await json("/api/states/sensor.fixture_temperature",{token,data:{
+    state:sample,attributes:{friendly_name:name},
+  }});
+  const tracker = {phase:"setup",setup:0,idle:0,dialog:0};
+  const narrow = await login(username,password,{width:390,height:844},"literal-owner","zh-TW",tracker);
+  await narrow.waitForFunction(() =>
+    document.querySelector("home-assistant")?.hass?.locale?.language === "zh-Hant");
+  await narrow.goto(base + "/config/integrations/integration/" + handler,{waitUntil:"domcontentloaded"});
+  const optionsButton = narrow.locator("ha-config-entry-row ha-icon-button").filter({
+    has:narrow.locator("ha-svg-icon"),
+  }).first();
+  // The loaded fixture entry has one Configure cog before the entry menu.
+  await optionsButton.waitFor({state:"visible"});
+  tracker.phase = "idle";
+  await pause(450);
+  tracker.phase = "dialog";
+  phase = "render the named narrow Traditional Chinese consent";
+  await optionsButton.click();
+  const dialog = narrow.locator("dialog-data-entry-flow");
+  const prompt = dialog.getByText("確認後，只讀取「" + name + "」一次。",{exact:true});
+  await prompt.waitFor({state:"visible"});
+  const fields = dialog.locator("ha-markdown");
+  await fields.first().waitFor({state:"visible"});
+  assert(await fields.locator("a,img,video,audio,iframe,object,embed,em,strong").count() === 0,
+    "confirmation did not render as literal text");
+  const act = dialog.getByText("讀取一次",{exact:true});
+  phase = "read and display literal text in the narrow result";
+  await act.click();
+  await dialog.getByText("Home Assistant 中的數值：" + sample + "。",{exact:true}).waitFor({state:"visible"});
+  assert(await fields.locator("a,img,video,audio,iframe,object,embed,em,strong").count() === 0,
+    "result did not render as literal text");
+  await pause(450);
+  console.log("Browser off-origin attempts: setup",tracker.setup,"idle",tracker.idle,"dialog",tracker.dialog);
+  assert(tracker.dialog === 0, "read dialog attempted an off-origin request");
+  const afterLiteral = counts();
+  assert(afterLiteral.boot === baseline.boot && afterLiteral.selected === 3 && afterLiteral.canary === 0,
+    "Traditional Chinese gesture did not produce exactly one selected lookup");
+  console.log("PASS: 390px Traditional Chinese named confirmation and result rendered literally with zero observed dialog off-origin attempts.");
+  console.log("Not tested: Marketplace installation, real values, other browsers or providers.");
 
 } catch (error) {
   const msg = String(error?.message ?? "");
