@@ -2,12 +2,16 @@
 
 from dataclasses import dataclass
 from decimal import Decimal
+from enum import StrEnum
 import re
 
 from uuid import uuid4
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import ATTR_DEVICE_CLASS, ATTR_UNIT_OF_MEASUREMENT, UnitOfTemperature
+from homeassistant.const import (
+    ATTR_DEVICE_CLASS, ATTR_UNIT_OF_MEASUREMENT, STATE_UNAVAILABLE, STATE_UNKNOWN,
+    UnitOfTemperature,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
@@ -25,6 +29,12 @@ class Temperature:
 
     def display(self) -> str:
         return f"{self.value:f} {self.unit.value}"
+
+
+class ReadFailure(StrEnum):
+    NEW_CONFIRMATION = "new_confirmation"
+    UNAVAILABLE = "read_unavailable"
+    UNSUPPORTED = "read_unsupported"
 
 
 _BOOT = uuid4().hex
@@ -60,23 +70,25 @@ class Probe:
     def revoke(self) -> None:
         self.selected = None
 
-    def read(self) -> Temperature | None:
+    def read(self) -> Temperature | ReadFailure:
         if self.selected is None:
-            return None
+            return ReadFailure.NEW_CONFIRMATION
         entry = fixture_entry(self.hass, self.selected)
         if entry is None:
-            return None
+            return ReadFailure.NEW_CONFIRMATION
         # Synchronous on the Core event loop: no await between check and lookup.
         _metric("selected" if entry.entity_id == ENTITY_IDS[0] else "canary")
         state = self.hass.states.get(entry.entity_id)
-        if state is None or state.attributes.get(ATTR_DEVICE_CLASS) != "temperature":
-            return None
+        if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+            # Core can restore an unavailable state before metadata is known.
+            return ReadFailure.UNAVAILABLE
+        if state.attributes.get(ATTR_DEVICE_CLASS) != "temperature":
+            return ReadFailure.UNSUPPORTED
         if not _DECIMAL.fullmatch(state.state):
-            # Missing, unknown, unavailable, non-finite, or out of fixture bounds.
-            return None
+            return ReadFailure.UNSUPPORTED
         reported = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT)
         if not isinstance(reported, str) or reported not in UnitOfTemperature:
-            return None
+            return ReadFailure.UNSUPPORTED
         return Temperature(Decimal(state.state), UnitOfTemperature(reported))
 
 

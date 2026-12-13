@@ -334,6 +334,25 @@ try {
   const afterEntry = await fixtureEntries();
   assert(afterEntry.length === 1 && afterEntry[0].entry_id === savedId,"no-value result changed the grant");
   console.log("PASS: no-value copy displayed; there was no automatic retry, new grant, or canary lookup.");
+  phase = "unavailable while starting, before any metadata";
+  await readerDialog.waitFor({state:"hidden"});
+  await json("/api/states/sensor.fixture_temperature",{token,data:{
+    state:"unavailable",attributes:{friendly_name:"Hallway test thermometer"},
+  }});
+  const restoredPlaceholder = await json("/api/states/sensor.fixture_temperature",{token});
+  assert(restoredPlaceholder.state === "unavailable" &&
+    !restoredPlaceholder.attributes.device_class && !restoredPlaceholder.attributes.unit_of_measurement,
+    "startup-style placeholder gained metadata");
+  await configure.click();
+  await read.click();
+  await readerDialog.getByText("No value is available. Try again later.",{exact:true}).waitFor({state:"visible"});
+  const afterPlaceholder = counts();
+  assert(afterPlaceholder.selected === 3 && afterPlaceholder.canary === 0,
+    "metadata-free unavailable state retried or widened the lookup");
+  await close.click();
+  await readerDialog.waitFor({state:"hidden"});
+  console.log("PASS: a startup-style unavailable placeholder without class or unit still says try later.");
+
   phase = "prepare literal Traditional Chinese read with harmless punctuation";
   const name = "Hallway [north] *test* thermometer";
   const sample = "74.125";
@@ -373,9 +392,27 @@ try {
   console.log("Browser off-origin attempts: setup",tracker.setup,"idle",tracker.idle,"dialog",tracker.dialog);
   assert(tracker.dialog === 0, "read dialog attempted an off-origin request");
   const afterLiteral = counts();
-  assert(afterLiteral.boot === baseline.boot && afterLiteral.selected === 3 && afterLiteral.canary === 0,
+  assert(afterLiteral.boot === baseline.boot && afterLiteral.selected === 4 && afterLiteral.canary === 0,
     "Traditional Chinese gesture did not produce exactly one selected lookup");
   console.log("PASS: 390px Traditional Chinese named confirmation and reported Fahrenheit value rendered literally with zero observed dialog off-origin attempts.");
+  phase = "unsupported present unit offers a different next action";
+  await dialog.getByRole("button",{name:"關閉",exact:true}).first().click();
+  await dialog.waitFor({state:"hidden"});
+  await json("/api/states/sensor.fixture_temperature",{token,data:{
+    state:"23",attributes:{friendly_name:name,device_class:"temperature",unit_of_measurement:"unknown"},
+  }});
+  await optionsButton.click();
+  await act.click();
+  await dialog.getByText("不支援這個讀值，請選擇其他溫度感測器。",{exact:true}).waitFor({state:"visible"});
+  await pause(450);
+  assert(tracker.dialog === 0, "unsupported dialog attempted an off-origin request");
+  const invalid = counts();
+  assert(invalid.selected === 5 && invalid.canary === 0,
+    "unsupported result retried or widened the lookup");
+  const final = await fixtureEntries();
+  assert(final.length === 1 && final[0].entry_id === savedId,
+    "unsupported result changed the grant");
+  console.log("PASS: present unsupported unit showed choose another sensor with one selected lookup and unchanged consent.");
   console.log("Not tested: Marketplace installation, real values, other browsers or providers.");
 
 } catch (error) {

@@ -24,7 +24,8 @@
     "abort": {
       "new_confirmation": "選擇已變更，請重新開啟讀取畫面。",
       "read_unavailable": "目前沒有可讀取的數值，請稍後再試。",
-      "read_complete": "Home Assistant 中的數值：{sample}。"
+      "read_complete": "Home Assistant 中的數值：{sample}。",
+      "read_unsupported": "不支援這個讀值，請選擇其他溫度感測器。"
     }
   }
 }
