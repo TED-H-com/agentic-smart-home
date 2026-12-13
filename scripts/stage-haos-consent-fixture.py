@@ -22,7 +22,7 @@ async def async_setup(hass, config):
             ("fixture_canary", "Spare test sensor", "99"),
         ):
             entry = er.async_get(hass).async_get_or_create(
-                "sensor", PLATFORM, name, suggested_object_id=name
+                "sensor", PLATFORM, name, suggested_object_id=name, original_name=label
             )
             hass.states.async_set(entry.entity_id, value, {"friendly_name": label})
     return True

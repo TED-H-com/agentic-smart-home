@@ -216,9 +216,19 @@ try {
     await flow.getByText(consent,{exact:true}).waitFor({state:"visible"});
     const picker = flow.locator("ha-entity-picker");
     const trigger = picker.locator("ha-picker-field").or(picker.getByRole("combobox")).first();
-    phase = lang + " choose the sensor by its visible friendly name";
+    phase = lang + " open the rendered entity picker";
     await trigger.click();
-    await picker.getByText("Hallway test thermometer",{exact:true}).first().click();
+    const options = picker.locator("ha-picker-combo-box");
+    await options.waitFor({state:"visible"});
+    phase = lang + " choose the sensor by its visible friendly name";
+    const option = options.getByText("Hallway test thermometer",{exact:true}).first();
+    try {
+      await option.click();
+    } catch (error) {
+      console.log("Synthetic picker visible rows:", await options.locator("ha-combo-box-item").count(),
+        "known named option:", await option.count());
+      throw error;
+    }
     phase = lang + " confirm the picker labels and horizontal fit";
     await picker.getByText("Hallway test thermometer",{exact:true}).first().waitFor({state:"visible"});
     assert(await page.locator("html").evaluate((el)=>el.scrollWidth <= el.clientWidth + 2),
