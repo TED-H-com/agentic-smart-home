@@ -6,7 +6,7 @@ from homeassistant.config_entries import ConfigEntry, ConfigEntryState, ConfigFl
 from homeassistant.core import callback
 from homeassistant.helpers.selector import EntitySelector, EntitySelectorConfig
 
-from . import DOMAIN, ENTITY_IDS, Probe, fixture_entry
+from . import DOMAIN, ENTITY_IDS, Probe, ReadFailure, fixture_entry
 
 
 class FixtureFlow(ConfigFlow, domain=DOMAIN):
@@ -83,8 +83,8 @@ class ReadOnceFlow(OptionsFlow):
         # No await between the final binding check and this one local lookup.
         self._submitted = True
         value = probe.read()
-        if value is None:
-            return self.async_abort(reason="read_unavailable")
+        if isinstance(value, ReadFailure):
+            return self.async_abort(reason=value.value)
         # Use a terminal, transient result for this fixture. Core never writes
         # ABORT results into options, and the completed flow cannot replay it.
         return self.async_abort(reason="read_complete", description_placeholders={"sample": _dialog_text(value.display())})
