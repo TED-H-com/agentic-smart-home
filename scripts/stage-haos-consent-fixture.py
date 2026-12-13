@@ -98,7 +98,12 @@ def main():
                 "docker exec -i homeassistant tar -xzf - -C /config/custom_components")
         checked("rm -f /tmp/agentic-consent-fixture.b64 && docker exec homeassistant sh -c "
                 "'printf \"\\nagentic_read_fixture: {}\\n\" >> /config/configuration.yaml'")
-        checked("ha core restart --no-progress", 100)
+        print("Staging complete; request a normal Supervisor-managed Core restart.")
+        checked(
+            "(for attempt in 1 2 3 4 5; do "
+            "ha core restart --no-progress && exit 0; sleep 8; done; exit 1)",
+            160,
+        )
     print("Staged only synthetic sensors and consent code in the pinned disposable Core guest.")
 
 
