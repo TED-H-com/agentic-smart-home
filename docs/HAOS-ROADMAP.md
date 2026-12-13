@@ -12,3 +12,11 @@
 依 [pstack 多階段流程](https://github.com/cursor/plugins/blob/main/pstack/skills/poteto-mode/playbooks/multi-phase-plan.md) 拆成可依序落地的小 PR，每個 PR 都有可重現的操作與通過條件。依 [pstack 發佈流程](https://github.com/cursor/plugins/blob/main/pstack/skills/poteto-mode/playbooks/shipping.md)，由非作者從實際入口驗證；單元測試和 CI 不能取代 HAOS 操作。先在同一台測試機記錄未安裝時的基線、再測安裝後的啟動時間和資源用量，不預先宣稱效能或架構支援。
 
 入口設計參照 [Home Assistant Ingress 指南](https://contributors.home-assistant.io/apps/guides/ingress/)。
+
+## 預覽更新與正式發佈
+
+目前的實驗 App 由裝置依儲存庫中的 Dockerfile 建置。[Home Assistant 的發佈指南](https://contributors.home-assistant.io/apps/guides/publishing/#built-on-the-device-or-pre-built)區分這個模式與預先建好的映像。即使版本號不變，將 App 執行程式、依賴或權限改動合併到商店使用的分支，也可能立即影響新安裝。未通過驗收的候選版請留在獨立測試分支。
+
+保留現有的不帶分支片段的 GitHub 來源與 App slug。[Supervisor 的更新會拉取現有副本正在使用的分支](https://github.com/home-assistant/supervisor/blob/2026.12.2/supervisor/store/git.py#L246-L265)；切換 GitHub 預設分支可能讓新、舊安裝使用不同來源。帶分支片段的 URL 也會改變 [App 的儲存庫身分](https://contributors.home-assistant.io/apps/how-apps-work/#names-and-ids)，不是原地升級。
+
+若最終選擇以 App 發佈，先發佈固定版本的 amd64／aarch64 多架構映像，確認無須登入即可拉取，再讓對應的 manifest 可見。用兩個隔離環境分別驗證從空白安裝，以及從既有預覽原地更新，確認身分不變、能啟動與移除，並記錄失敗時的回復方式。這不是已發佈承諾；整合或 App 的正式安裝方式仍要分別驗證。
