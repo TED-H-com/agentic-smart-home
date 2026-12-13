@@ -1,18 +1,18 @@
-name: Disposable HAOS consent and role probe
+name: Disposable HAOS integration lifecycle rehearsal
 on:
   push:
     branches:
-      - ci-haos-native-consent
+      - ci-haos-native-lifecycle
 permissions:
   contents: read
 concurrency:
-  group: haos-native-consent
+  group: haos-native-lifecycle
   cancel-in-progress: true
 jobs:
   stock-haos:
     if: github.repository == 'TED-H-com/agentic-smart-home'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 35
     env:
       HAOS_IMAGE: https://github.com/home-assistant/operating-system/releases/download/18.4/haos_ova-18.4.qcow2.xz
       HAOS_SHA256: 756ec485b1b153099ca53e88a5eebd63a801d56b791afe5c6d63ef94a35dc02d
@@ -95,17 +95,11 @@ jobs:
           done
           echo 'Fixture guest did not recover to fresh onboarding' >&2
           exit 1
-      - name: Prepare pinned Chromium test driver
-        timeout-minutes: 5
+      - name: Verify native consent across staged update, removal and reinstall
+        timeout-minutes: 15
         run: |
-          npm install --prefix "$RUNNER_TEMP/haos-ui" --no-audit --no-fund --ignore-scripts playwright@1.66.0
-          "$RUNNER_TEMP/haos-ui/node_modules/.bin/playwright" install chromium
-      - name: Verify administrator and standard-account consent roles
-        timeout-minutes: 12
-        run: |
-          export HAOS_PLAYWRIGHT="$RUNNER_TEMP/haos-ui/node_modules/playwright/index.mjs"
-          node --check scripts/haos-consent-roles.mjs
-          node scripts/haos-consent-roles.mjs
+          node --check scripts/haos-fixture-lifecycle.mjs
+          node scripts/haos-fixture-lifecycle.mjs
       - name: Stop the disposable guest
         if: always()
         run: |

@@ -2,6 +2,7 @@
 
 import base64
 import io
+import json
 import os
 from pathlib import Path
 import re
@@ -34,13 +35,19 @@ async def async_setup(hass, config):
 '''
 
 
-def payload():
+def payload(revision):
     target = io.BytesIO()
     with tarfile.open(fileobj=target, mode="w:gz") as archive:
         for file in FILES:
             data = (ROOT / file).read_bytes()
             if file == "__init__.py":
+                data = data.replace(b'_BOOT, event, flush=True',
+                                    f'_BOOT, "{revision}", event, flush=True'.encode())
                 data += SEED.encode()
+            if file == "manifest.json":
+                manifest = json.loads(data)
+                manifest["version"] = revision
+                data = json.dumps(manifest).encode()
             item = tarfile.TarInfo(f"{DOMAIN}/{file}")
             item.mode = 0o644
             item.size = len(data)
@@ -66,7 +73,7 @@ def read_until(sock, pattern, limit=18):
 
 def main():
     if (os.getenv("GITHUB_ACTIONS"), os.getenv("GITHUB_REPOSITORY"), os.getenv("GITHUB_REF")) != (
-        "true", "TED-H-com/agentic-smart-home", "refs/heads/ci-haos-native-consent"
+        "true", "TED-H-com/agentic-smart-home", "refs/heads/ci-haos-native-lifecycle"
     ):
         raise SystemExit("Refusing to run outside this disposable GitHub Actions branch")
     target = Path(os.environ["RUNNER_TEMP"])
@@ -97,36 +104,69 @@ def main():
             console.sendall((command + "\n").encode())
             output = read_until(console, rb"\r?\nCONSENT_COUNTS_DONE\r?\n").string
             points = re.findall(
-                rb"(?m)^AGENTIC_FIXTURE_METRIC ([a-f0-9]{32}) (boot|loaded|selected|canary|replacement)\r?$",
+                rb"(?m)^AGENTIC_FIXTURE_METRIC ([a-f0-9]{32}) (0\.0\.(?:1|10)) (boot|loaded|selected|canary|replacement)\r?$",
                 output,
             )
-            boots = [key for key, event in points if event == b"boot"]
+            boots = [(key, revision) for key, revision, event in points if event == b"boot"]
             if not boots:
                 raise RuntimeError("no fixture startup marker")
-            current = boots[-1]
-            counts = [event for key, event in points if key == current]
-            print(current.decode(), counts.count(b"loaded"), counts.count(b"selected"), counts.count(b"canary"), counts.count(b"replacement"))
+            current, revision = boots[-1]
+            counts = [event for key, version, event in points if (key, version) == (current, revision)]
+            print(current.decode(), revision.decode(), counts.count(b"loaded"), counts.count(b"selected"), counts.count(b"canary"), counts.count(b"replacement"))
             return
-        if sys.argv[1:]:
+        args = sys.argv[1:]
+        domain_path = "/config/custom_components/agentic_read_fixture"
+
+        def restart():
+            checked(
+                "(for attempt in 1 2 3 4 5; do "
+                "ha core restart --no-progress && exit 0; sleep 8; done; exit 1)",
+                160,
+            )
+
+        if args == ["--restart"]:
+            restart()
+            return
+        if args == ["--disk"]:
+            command = (
+                "docker exec homeassistant python3 -c "
+                f"""'import json; print("CONSENT_DISK", json.load(open("{domain_path}/manifest.json"))["version"])'"""
+            )
+            console.sendall((command + "\n").encode())
+            print(read_until(console, rb"\r?\nCONSENT_DISK (0\.0\.(?:1|10))\r?\n")[1].decode())
+            return
+        if args == ["--absent"]:
+            checked(f"docker exec homeassistant test ! -e {domain_path}")
+            checked("docker exec homeassistant sh -c "
+                    "'! grep -Fxq \"agentic_read_fixture: {}\" /config/configuration.yaml'")
+            return
+        if args == ["--remove"]:
+            checked(f"docker exec homeassistant test -f {domain_path}/manifest.json")
+            checked(f"docker exec homeassistant rm -r {domain_path}")
+            checked("docker exec homeassistant sed -i '/^agentic_read_fixture: {}$/d' /config/configuration.yaml")
+            return
+        if args not in ([], ["--v2"], ["--reinstall"]):
             raise RuntimeError("unknown fixture operation")
 
         checked("docker exec homeassistant python3 -c 'from homeassistant.const import __version__; assert __version__ == \"2026.12.2\"'")
-        checked("docker exec homeassistant test ! -e /config/custom_components/agentic_read_fixture")
-        encoded = payload()
+        if args == ["--v2"]:
+            checked(f"docker exec homeassistant test -f {domain_path}/manifest.json")
+        else:
+            checked(f"docker exec homeassistant test ! -e {domain_path}")
+            checked("docker exec homeassistant sh -c "
+                    "'! grep -Fxq \"agentic_read_fixture: {}\" /config/configuration.yaml'")
+        encoded = payload("0.0.1" if not args else "0.0.10")
         checked("umask 077; : > /tmp/agentic-consent-fixture.b64")
         for i in range(0, len(encoded), 400):
             checked(f"printf '%s' '{encoded[i:i+400]}' >> /tmp/agentic-consent-fixture.b64")
         checked("docker exec homeassistant mkdir -p /config/custom_components && "
                 "base64 -d /tmp/agentic-consent-fixture.b64 | "
                 "docker exec -i homeassistant tar -xzf - -C /config/custom_components")
-        checked("rm -f /tmp/agentic-consent-fixture.b64 && docker exec homeassistant sh -c "
-                "'printf \"\\nagentic_read_fixture: {}\\n\" >> /config/configuration.yaml'")
-        print("Staging complete; request a normal Supervisor-managed Core restart.")
-        checked(
-            "(for attempt in 1 2 3 4 5; do "
-            "ha core restart --no-progress && exit 0; sleep 8; done; exit 1)",
-            160,
-        )
+        checked("rm -f /tmp/agentic-consent-fixture.b64")
+        if args != ["--v2"]:
+            checked("docker exec homeassistant sh -c "
+                    "'printf \"\nagentic_read_fixture: {}\n\" >> /config/configuration.yaml'")
+            restart()
     print("Staged only synthetic sensors and consent code in the pinned disposable Core guest.")
 
 
