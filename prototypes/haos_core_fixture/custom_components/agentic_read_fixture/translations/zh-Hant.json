@@ -21,7 +21,7 @@
     },
     "abort": {
       "new_confirmation": "選擇已變更，請重新開啟選擇畫面。",
-      "reconfigure_successful": "已儲存感測器選擇。"
+      "candidate_changed": "感測器已變更，請重新開啟選擇畫面。"
     }
   },
   "options": {

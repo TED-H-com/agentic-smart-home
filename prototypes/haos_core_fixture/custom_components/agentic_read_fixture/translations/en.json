@@ -21,7 +21,7 @@
     },
     "abort": {
       "new_confirmation": "The selection changed. Open the selection screen again.",
-      "reconfigure_successful": "Sensor selection saved."
+      "candidate_changed": "The sensor changed. Reopen the picker and choose again."
     }
   },
   "options": {

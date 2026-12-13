@@ -46,6 +46,31 @@ async def verify(config_dir):
         report(canary.entity_id, "99")
 
         flow = hass.config_entries.flow
+        # A changed setup candidate must not be accepted after refreshing an
+        # existing form, even when Home Assistant reuses its entity ID.
+        original_canary = canary
+        pending_setup = await flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+        registry.async_remove(original_canary.entity_id)
+        hass.states.async_remove(original_canary.entity_id)
+        canary = registry.async_get_or_create(
+            "sensor", PLATFORM, "new_canary", suggested_object_id="fixture_canary"
+        )
+        assert canary.entity_id == original_canary.entity_id and canary.id != original_canary.id
+        report(canary.entity_id, "99")
+        with patch.object(type(hass.states), "get", autospec=True,
+                          side_effect=type(hass.states).get) as lookup:
+            form = await flow.async_configure(pending_setup["flow_id"])
+            assert form["type"] is FlowResultType.FORM
+            rejected = await flow.async_configure(form["flow_id"], {"entity": canary.entity_id})
+            assert rejected["reason"] == "candidate_changed"
+            assert not hass.config_entries.async_entries(DOMAIN)
+            # An intentionally reopened form can bind the new record.
+            form = await flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+            chosen = await flow.async_configure(form["flow_id"], {"entity": canary.entity_id})
+            assert chosen["result"].data == {"registry_id": canary.id}
+            await hass.config_entries.async_remove(chosen["result"].entry_id)
+            lookup.assert_not_called()
+
         # Before selection Core presents the stock selector, not a configured entry.
         form = await flow.async_init(DOMAIN, context={"source": SOURCE_USER})
         assert form["type"] is FlowResultType.FORM
@@ -251,6 +276,25 @@ async def verify(config_dir):
                 pass
             else:
                 raise AssertionError("Cancelled replacement accepted")
+            candidate_form = await replace_prompt()
+            superseded_b = source_b
+            registry.async_remove(superseded_b.entity_id)
+            hass.states.async_remove(superseded_b.entity_id)
+            source_b = registry.async_get_or_create(
+                "sensor", PLATFORM, "new_replacement_b", suggested_object_id="fixture_replacement",
+                original_name="Office test thermometer",
+            )
+            assert source_b.entity_id == superseded_b.entity_id and source_b.id != superseded_b.id
+            report(source_b.entity_id, "67.25", UnitOfTemperature.FAHRENHEIT)
+            refreshed = await flow.async_configure(candidate_form["flow_id"])
+            assert refreshed["type"] is FlowResultType.FORM
+            with patch.object(type(hass.config_entries), "async_schedule_reload",
+                              autospec=True) as no_reload:
+                rejected = await flow.async_configure(refreshed["flow_id"], {"entity": source_b.entity_id})
+                assert rejected["reason"] == "candidate_changed"
+                assert entry.data == {"registry_id": replacement.id}
+                no_reload.assert_not_called()
+            lookup.assert_not_called()
             first = await replace_prompt()
             stale = await replace_prompt()
             old_probe = entry.runtime_data
@@ -285,7 +329,7 @@ async def verify(config_dir):
         await hass.config_entries.async_remove(entry.entry_id)
         assert not hass.config_entries.async_entries(DOMAIN)
 
-        print(f"Core {__version__}: localized config flow, single grant, explicit non-replayable read, typed reported units, native replacement and stale-flow rejection, no-value outcomes, identity loss, and removal passed")
+        print(f"Core {__version__}: localized config flow, single grant, explicit non-replayable read, typed reported units, native replacement and stale candidate/flow rejection, no-value outcomes, identity loss, and removal passed")
     finally:
         await hass.async_stop(force=True)
 
