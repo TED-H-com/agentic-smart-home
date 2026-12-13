@@ -1,15 +1,32 @@
 """Disposable Core fixture, not a production custom integration."""
 
+from dataclasses import dataclass
+from decimal import Decimal
+import re
+
 from uuid import uuid4
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import ATTR_DEVICE_CLASS, ATTR_UNIT_OF_MEASUREMENT, UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
 DOMAIN = "agentic_read_fixture"
 PLATFORM = "agentic_fixture_source"
 ENTITY_IDS = ("sensor.fixture_temperature", "sensor.fixture_canary")
+# Keep this fixture limited to bounded plain decimals. Do not expand or round values.
+_DECIMAL = re.compile(r"[+-]?[0-9]{1,8}(?:\.[0-9]{1,8})?")
+
+
+@dataclass(frozen=True)
+class Temperature:
+    value: Decimal
+    unit: UnitOfTemperature
+
+    def display(self) -> str:
+        return f"{self.value:f} {self.unit.value}"
+
+
 _BOOT = uuid4().hex
 
 
@@ -43,7 +60,7 @@ class Probe:
     def revoke(self) -> None:
         self.selected = None
 
-    def read(self) -> str | None:
+    def read(self) -> Temperature | None:
         if self.selected is None:
             return None
         entry = fixture_entry(self.hass, self.selected)
@@ -52,9 +69,15 @@ class Probe:
         # Synchronous on the Core event loop: no await between check and lookup.
         _metric("selected" if entry.entity_id == ENTITY_IDS[0] else "canary")
         state = self.hass.states.get(entry.entity_id)
-        if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+        if state is None or state.attributes.get(ATTR_DEVICE_CLASS) != "temperature":
             return None
-        return state.state
+        if not _DECIMAL.fullmatch(state.state):
+            # Missing, unknown, unavailable, non-finite, or out of fixture bounds.
+            return None
+        reported = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT)
+        if not isinstance(reported, str) or reported not in UnitOfTemperature:
+            return None
+        return Temperature(Decimal(state.state), UnitOfTemperature(reported))
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry[Probe]) -> bool:

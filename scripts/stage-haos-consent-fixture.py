@@ -25,7 +25,9 @@ async def async_setup(hass, config):
             entry = er.async_get(hass).async_get_or_create(
                 "sensor", PLATFORM, name, suggested_object_id=name, original_name=label
             )
-            hass.states.async_set(entry.entity_id, value, {"friendly_name": label})
+            hass.states.async_set(entry.entity_id, value, {
+                "friendly_name": label, "device_class": "temperature", "unit_of_measurement": "°C"
+            })
     return True
 '''
 

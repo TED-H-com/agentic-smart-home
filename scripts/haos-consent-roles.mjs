@@ -309,7 +309,7 @@ try {
   phase = "read once using the actual named native button";
   await configure.click();
   await read.click();
-  await readerDialog.getByText("Value in Home Assistant: 23.",{exact:true}).waitFor({state:"visible"});
+  await readerDialog.getByText("Value in Home Assistant: 23 °C.",{exact:true}).waitFor({state:"visible"});
   const afterRead = counts();
   assert(afterRead.boot === baseline.boot && afterRead.selected === 1 && afterRead.canary === 0,
     "browser confirmation did not produce exactly one selected lookup");
@@ -333,10 +333,10 @@ try {
   console.log("PASS: no-value copy displayed; there was no automatic retry, new grant, or canary lookup.");
   phase = "prepare literal Traditional Chinese read with harmless punctuation";
   const name = "Hallway [north] *test* thermometer";
-  const sample = "23.5 °C (test)";
+  const sample = "74.125";
   await call({type:"config/entity_registry/update",entity_id:"sensor.fixture_temperature",name});
   await json("/api/states/sensor.fixture_temperature",{token,data:{
-    state:sample,attributes:{friendly_name:name},
+    state:sample,attributes:{friendly_name:name,device_class:"temperature",unit_of_measurement:"°F"},
   }});
   const tracker = {phase:"setup",setup:0,idle:0,dialog:0};
   const narrow = await login(username,password,{width:390,height:844},"literal-owner","zh-TW",tracker);
@@ -363,7 +363,7 @@ try {
   const act = dialog.getByText("讀取一次",{exact:true});
   phase = "read and display literal text in the narrow result";
   await act.click();
-  await dialog.getByText("Home Assistant 中的數值：" + sample + "。",{exact:true}).waitFor({state:"visible"});
+  await dialog.getByText("Home Assistant 中的數值：" + sample + " °F。",{exact:true}).waitFor({state:"visible"});
   assert(await fields.locator("a,img,video,audio,iframe,object,embed,em,strong").count() === 0,
     "result did not render as literal text");
   await pause(450);
@@ -372,7 +372,7 @@ try {
   const afterLiteral = counts();
   assert(afterLiteral.boot === baseline.boot && afterLiteral.selected === 3 && afterLiteral.canary === 0,
     "Traditional Chinese gesture did not produce exactly one selected lookup");
-  console.log("PASS: 390px Traditional Chinese named confirmation and result rendered literally with zero observed dialog off-origin attempts.");
+  console.log("PASS: 390px Traditional Chinese named confirmation and reported Fahrenheit value rendered literally with zero observed dialog off-origin attempts.");
   console.log("Not tested: Marketplace installation, real values, other browsers or providers.");
 
 } catch (error) {

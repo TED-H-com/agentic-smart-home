@@ -38,7 +38,7 @@ class FixtureFlow(ConfigFlow, domain=DOMAIN):
 
 
 def _dialog_text(text: str) -> str:
-    """Encode punctuation before Home Assistant's native Markdown renderer."""
+    """Render dynamic text literally in the fixture's native Markdown dialog."""
     return "".join(
         char if char.isalnum() or char == " " else f"&#{ord(char)};"
         for char in text
@@ -87,4 +87,4 @@ class ReadOnceFlow(OptionsFlow):
             return self.async_abort(reason="read_unavailable")
         # Use a terminal, transient result for this fixture. Core never writes
         # ABORT results into options, and the completed flow cannot replay it.
-        return self.async_abort(reason="read_complete", description_placeholders={"sample": _dialog_text(value)})
+        return self.async_abort(reason="read_complete", description_placeholders={"sample": _dialog_text(value.display())})
