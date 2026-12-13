@@ -35,7 +35,9 @@ async def verify(config_dir):
             "sensor", PLATFORM, "fixture_canary", suggested_object_id="fixture_canary"
         )
         def report(entity_id, value, unit=UnitOfTemperature.CELSIUS, device_class="temperature"):
-            attributes = {ATTR_DEVICE_CLASS: device_class}
+            attributes = {}
+            if device_class is not None:
+                attributes[ATTR_DEVICE_CLASS] = device_class
             if unit is not None:
                 attributes[ATTR_UNIT_OF_MEASUREMENT] = unit
             hass.states.async_set(entity_id, value, attributes)
@@ -58,6 +60,9 @@ async def verify(config_dir):
             prefix = f"component.{DOMAIN}.config"
             assert labels[f"{prefix}.step.user.title"] == title
             assert labels[f"{prefix}.error.not_available"] == error
+            options_labels = await translation.async_get_translations(hass, locale, "options", {DOMAIN})
+            key = f"component.{DOMAIN}.options.abort"
+            assert options_labels[f"{key}.read_unsupported"] != options_labels[f"{key}.read_unavailable"]
         result = await flow.async_configure(form["flow_id"], {"entity": selected.entity_id})
         assert result["type"] is FlowResultType.CREATE_ENTRY
         entry = result["result"]
@@ -123,23 +128,29 @@ async def verify(config_dir):
             assert not entry.options
             assert entry.data == {"registry_id": selected.id}
 
-        for value, unit, device_class in (
-            (STATE_UNKNOWN, UnitOfTemperature.CELSIUS, "temperature"),
-            (STATE_UNAVAILABLE, UnitOfTemperature.CELSIUS, "temperature"),
-            ("23", None, "temperature"),
-            ("23", "C", "temperature"),
-            ("23", UnitOfTemperature.CELSIUS, "temperature_delta"),
-            ("NaN", UnitOfTemperature.CELSIUS, "temperature"),
-            ("Infinity", UnitOfTemperature.CELSIUS, "temperature"),
-            ("100000000000", UnitOfTemperature.CELSIUS, "temperature"),
+        for value, unit, device_class, expected in (
+            (None, None, None, "read_unavailable"),
+            (STATE_UNKNOWN, UnitOfTemperature.CELSIUS, "temperature", "read_unavailable"),
+            (STATE_UNAVAILABLE, UnitOfTemperature.CELSIUS, "temperature", "read_unavailable"),
+            (STATE_UNAVAILABLE, None, None, "read_unavailable"),
+            ("23", None, "temperature", "read_unsupported"),
+            ("23", "C", "temperature", "read_unsupported"),
+            ("23", UnitOfTemperature.CELSIUS, "temperature_delta", "read_unsupported"),
+            ("23", None, None, "read_unsupported"),
+            ("NaN", UnitOfTemperature.CELSIUS, "temperature", "read_unsupported"),
+            ("Infinity", UnitOfTemperature.CELSIUS, "temperature", "read_unsupported"),
+            ("100000000000", UnitOfTemperature.CELSIUS, "temperature", "read_unsupported"),
         ):
-            report(selected.entity_id, value, unit, device_class)
+            if value is None:
+                hass.states.async_remove(selected.entity_id)
+            else:
+                report(selected.entity_id, value, unit, device_class)
             with patch.object(type(hass.states), "get", autospec=True,
                               side_effect=type(hass.states).get) as lookup:
                 prompt = await start_prompt()
                 lookup.assert_not_called()
                 result = await options.async_configure(prompt["flow_id"], {})
-                assert result["reason"] == "read_unavailable"
+                assert result["reason"] == expected
                 assert not result.get("description_placeholders")
                 lookup.assert_called_once_with(hass.states, selected.entity_id)
                 assert entry.data == {"registry_id": selected.id}
@@ -178,7 +189,7 @@ async def verify(config_dir):
         assert replacement.entity_id == selected.entity_id and replacement.id != selected.id
         report(replacement.entity_id, "42")
         with patch.object(type(hass.states), "get", autospec=True) as lookup:
-            assert probe.read() is None
+            assert probe.read() == "new_confirmation"
             stale = await options.async_configure(disappeared["flow_id"], {})
             assert stale["reason"] == "new_confirmation"
             lookup.assert_not_called()
@@ -197,7 +208,7 @@ async def verify(config_dir):
         await hass.config_entries.async_remove(entry.entry_id)
         assert not hass.config_entries.async_entries(DOMAIN)
         with patch.object(type(hass.states), "get", autospec=True) as lookup:
-            assert probe.read() is None
+            assert probe.read() == "new_confirmation"
             try:
                 result = await options.async_configure(pending_remove["flow_id"], {})
             except UnknownFlow:
@@ -206,7 +217,7 @@ async def verify(config_dir):
                 assert result["reason"] == "new_confirmation"
             lookup.assert_not_called()
 
-        print(f"Core {__version__}: localized config flow, single grant, explicit non-replayable read, typed reported units, no-value recovery, identity loss, and removal passed")
+        print(f"Core {__version__}: localized config flow, single grant, explicit non-replayable read, typed reported units, separate no-value and unsupported outcomes, identity loss, and removal passed")
     finally:
         await hass.async_stop(force=True)
 
