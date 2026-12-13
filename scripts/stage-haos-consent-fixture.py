@@ -66,7 +66,7 @@ def read_until(sock, pattern, limit=18):
 
 def main():
     if (os.getenv("GITHUB_ACTIONS"), os.getenv("GITHUB_REPOSITORY"), os.getenv("GITHUB_REF")) != (
-        "true", "TED-H-com/agentic-smart-home", "refs/heads/ci-haos-native-template"
+        "true", "TED-H-com/agentic-smart-home", "refs/heads/ci-haos-native-labels"
     ):
         raise SystemExit("Refusing to run outside this disposable GitHub Actions branch")
     target = Path(os.environ["RUNNER_TEMP"])

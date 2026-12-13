@@ -6,6 +6,7 @@ from homeassistant.config_entries import (
     ConfigEntry, ConfigEntryState, ConfigFlow, OptionsFlow, UnknownEntry,
 )
 from homeassistant.core import callback
+from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers.selector import EntitySelector, EntitySelectorConfig
 
 from . import DOMAIN, ENTITY_IDS, Probe, ReadFailure, fixture_entry
@@ -99,12 +100,19 @@ def _dialog_text(text: str) -> str:
     )
 
 
+def _confirmation_label(hass, source) -> str:
+    """Use selected registry metadata, never a source read, for this lab label."""
+    name = source.name or source.original_name or source.entity_id
+    area = ar.async_get(hass).async_get_area(source.area_id) if source.area_id else None
+    return f"{area.name} / {name}" if area else name
+
+
 class ReadOnceFlow(OptionsFlow):
     """A fixture-only confirmation; opening and refreshing do not sample."""
 
     def __init__(self, entry_id: str) -> None:
         self._entry_id = entry_id
-        self._confirmed_against: tuple[Probe, str] | None = None
+        self._confirmed_against: tuple[Probe, str, str] | None = None
         self._submitted = False
 
     async def async_step_init(self, user_input=None):
@@ -119,7 +127,8 @@ class ReadOnceFlow(OptionsFlow):
         if source is None:
             return self.async_abort(reason="new_confirmation")
 
-        current = (probe, selected)
+        label = _confirmation_label(self.hass, source)
+        current = (probe, selected, label)
         if self._confirmed_against is not None and self._confirmed_against != current:
             return self.async_abort(reason="new_confirmation")
         if user_input is None:
@@ -128,7 +137,7 @@ class ReadOnceFlow(OptionsFlow):
             return self.async_show_form(
                 step_id="init",
                 data_schema=probatio.Schema({}),
-                description_placeholders={"sensor": _dialog_text(source.name or source.original_name or source.entity_id)},
+                description_placeholders={"sensor": _dialog_text(label)},
                 last_step=True,
             )
 

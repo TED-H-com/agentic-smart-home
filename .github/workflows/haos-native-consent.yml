@@ -1,12 +1,12 @@
-name: Disposable HAOS native Template sensor compatibility
+name: Disposable HAOS same-name sensor consent
 on:
   push:
     branches:
-      - ci-haos-native-template
+      - ci-haos-native-labels
 permissions:
   contents: read
 concurrency:
-  group: haos-native-template
+  group: haos-native-labels
   cancel-in-progress: true
 jobs:
   stock-haos:
@@ -100,7 +100,7 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/haos-ui" --no-audit --no-fund --ignore-scripts playwright@1.66.0
           "$RUNNER_TEMP/haos-ui/node_modules/.bin/playwright" install chromium
-      - name: Verify stock Template source and explicit read
+      - name: Verify area context for same-name sensors
         timeout-minutes: 12
         run: |
           export HAOS_PLAYWRIGHT="$RUNNER_TEMP/haos-ui/node_modules/playwright/index.mjs"

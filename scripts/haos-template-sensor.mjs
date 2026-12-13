@@ -78,7 +78,7 @@ async function until(get, match, attempts = 20) {
 try {
   assert(process.env.GITHUB_ACTIONS === "true" &&
     process.env.GITHUB_REPOSITORY === "TED-H-com/agentic-smart-home" &&
-    process.env.GITHUB_REF === "refs/heads/ci-haos-native-template", "not the isolated Template runner");
+    process.env.GITHUB_REF === "refs/heads/ci-haos-native-labels", "not the isolated Template runner");
   phase = "stock HAOS test-owner onboarding";
   const steps = await json("/api/onboarding");
   assert(steps.some((step) => step.step === "user" && step.done === false), "not a fresh guest");
@@ -160,24 +160,37 @@ try {
   phase = "create one stock Template helper with a constant synthetic value";
   const named = "CI Native Hallway Temperature";
   const helper = "sensor.ci_native_hallway_temperature";
+  const sibling = "sensor.ci_native_office_temperature";
+  const hallway = "CI Label Hallway";
+  const office = "CI Label Office";
+  const shortName = "Temperature";
   const noIdentity = "sensor.ci_unregistered_temperature";
   const rejected = "CI Unregistered Temperature";
-  const menu = await json(flowPath,{token,data:{handler:"template"}});
-  assert(menu.type === "menu" && menu.menu_options.includes("sensor"), "missing Template sensor menu");
-  const helperPath = flowPath + "/" + menu.flow_id;
-  const form = await json(helperPath,{token,data:{next_step_id:"sensor"}});
-  assert(form.type === "form" && form.step_id === "sensor", "missing Template sensor form");
-  const created = await json(helperPath,{token,data:{
-    name:named,state:"{{ 23.5 }}",device_class:"temperature",unit_of_measurement:"°C",
-  }});
-  assert(created.type === "create_entry", "could not create native helper");
-  const real = await until(() => json("/api/states/" + helper,{token}),
-    state => state?.attributes?.friendly_name === named && state?.attributes?.device_class === "temperature");
-  assert(real.state === "23.5" && real.attributes.unit_of_measurement === "°C", "wrong native sensor value");
-  phase = "verify real registry binding and unregistered control";
-  const registered = await call({type:"config/entity_registry/get",entity_id:helper});
-  assert(registered.platform === "template" && registered.config_entry_id === created.result.entry_id,
-    "helper registry does not match its config entry");
+  async function createHelper(entityId, name, areaName, sample) {
+    const menu = await json(flowPath,{token,data:{handler:"template"}});
+    assert(menu.type === "menu" && menu.menu_options.includes("sensor"), "missing Template sensor menu");
+    const helperPath = flowPath + "/" + menu.flow_id;
+    const form = await json(helperPath,{token,data:{next_step_id:"sensor"}});
+    assert(form.type === "form" && form.step_id === "sensor", "missing Template sensor form");
+    const created = await json(helperPath,{token,data:{
+      name,state:"{{ " + sample + " }}",device_class:"temperature",unit_of_measurement:"°C",
+    }});
+    assert(created.type === "create_entry", "could not create native helper");
+    const real = await until(() => json("/api/states/" + entityId,{token}),
+      state => state?.attributes?.friendly_name === name && state?.attributes?.device_class === "temperature");
+    assert(real.state === sample && real.attributes.unit_of_measurement === "°C", "wrong native sensor value");
+    const area = await call({type:"config/area_registry/create",name:areaName});
+    assert(typeof area.area_id === "string", "native area not created");
+    await call({type:"config/entity_registry/update",entity_id:entityId,area_id:area.area_id,name:shortName});
+    const registered = await call({type:"config/entity_registry/get",entity_id:entityId});
+    assert(registered.platform === "template" && registered.config_entry_id === created.result.entry_id &&
+      registered.area_id === area.area_id && registered.name === shortName, "wrong helper identity or area label");
+    return registered;
+  }
+  const chosen = await createHelper(helper,named,hallway,"23.5");
+  const other = await createHelper(sibling,"CI Native Office Temperature",office,"19.5");
+  assert(chosen.id !== other.id,"two helper identities are not distinct");
+  phase = "verify an unregistered state remains excluded";
   await json("/api/states/" + noIdentity,{token,data:{state:"26",attributes:{
     friendly_name:rejected,device_class:"temperature",unit_of_measurement:"°C",
   }}});
@@ -208,7 +221,7 @@ try {
   phase = "check native selector allows only registered test choices";
   const eligibility = await json(flowPath,{token,data:{handler}});
   const allowed = eligibility.data_schema?.find(field=>field.name==="entity")?.selector?.entity?.include_entities;
-  assert(Array.isArray(allowed) && allowed.includes(helper) && !allowed.includes(noIdentity),
+  assert(Array.isArray(allowed) && allowed.includes(helper) && allowed.includes(sibling) && !allowed.includes(noIdentity),
     "candidate registry filter missing");
   assert((await request(flowPath + "/" + eligibility.flow_id,{token,method:"DELETE"})).ok,
     "eligibility dialog did not close");
@@ -221,14 +234,19 @@ try {
   const picker = box.locator("ha-entity-picker");
   await picker.locator("ha-picker-field").or(picker.getByRole("combobox")).first().click();
   const combo = picker.locator("ha-picker-combo-box");
-  const option = combo.getByText(named,{exact:true}).first();
-  await option.waitFor({state:"visible"});
+  const rows = combo.locator("ha-combo-box-item");
+  const option = rows.filter({hasText:hallway});
+  const alternative = rows.filter({hasText:office});
+  for (const row of [option,alternative]) {
+    await row.waitFor({state:"visible"});
+    assert(await row.getByText(shortName,{exact:true}).count() === 1,"picker did not preserve the short name");
+  }
   assert(await page.evaluate(id => Boolean(document.querySelector("home-assistant")?.hass?.states?.[id]),noIdentity),
     "frontend did not receive unregistered control");
   assert(await combo.getByText(rejected,{exact:true}).count() === 0,"unregistered control was offered");
   scoped(0,0);
   await option.click();
-  await picker.getByText(named,{exact:true}).first().waitFor({state:"visible"});
+  await picker.getByText(shortName,{exact:true}).first().waitFor({state:"visible"});
   await box.locator("[slot=primaryAction]").first().click();
   await until(async ()=> (await json("/api/config/config_entries/entry",{token})).find(e=>e.domain===handler),
     e=>e?.state==="loaded");
@@ -236,9 +254,11 @@ try {
   phase = "confirm one read from stock helper";
   await page.goto(base + "/config/integrations/integration/" + handler,{waitUntil:"domcontentloaded"});
   const configure = page.locator("ha-config-entry-row").getByRole("button",{name:"Configure",exact:true});
-  const prompt = box.getByText("Confirm to read " + named + " once.",{exact:true});
+  const prompt = box.getByText("Confirm to read " + hallway + " / " + shortName + " once.",{exact:true});
   await configure.click();
   await prompt.waitFor({state:"visible"});
+  assert(await box.getByText("Confirm to read " + office + " / " + shortName + " once.",{exact:true}).count() === 0,
+    "selected confirmation shows the other room");
   scoped(1,0);
   await box.getByRole("button",{name:"Close",exact:true}).first().click();
   await box.waitFor({state:"hidden"});
@@ -248,8 +268,8 @@ try {
   await box.getByText("Read once",{exact:true}).click();
   await box.getByText("Value in Home Assistant: 23.5 °C.",{exact:true}).waitFor({state:"visible"});
   scoped(1,1);
-  console.log("PASS: stock Template helper registered and selectable by name; visible unregistered state excluded.");
-  console.log("PASS: native named confirmation; zero reads before confirmation, one selected native lookup, zero other fixture lookups.");
+  console.log("PASS: both short names were distinguished by native picker area; visible unregistered state excluded.");
+  console.log("PASS: narrow confirmation retained the selected area; zero reads before confirmation, one Hallway lookup, zero Office or other fixture lookups.");
   console.log("Not tested: physical devices, arbitrary template logic, broader compatibility, or distribution.");
 } catch (error) {
   const msg = String(error?.message ?? "");
