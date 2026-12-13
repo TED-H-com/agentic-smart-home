@@ -248,7 +248,108 @@ try {
     await page.context().close();
     console.log("PASS: native " + lang + " consent rendered and submitted at " + width + " px using the named test sensor.");
   }
-  console.log("Not tested: Marketplace installation, automatic reads, providers, or restore.");
+  phase = "prepare one synthetic consent for Core-only backup";
+  const reopened = await api(adminPage,"POST",flowPath,{handler});
+  assert(reopened.ok && reopened.data.type === "form", "could not start backup fixture consent");
+  const saved = await api(adminPage,"POST",flowPath + "/" + reopened.data.flow_id,
+    {entity:"sensor.fixture_temperature"});
+  assert(saved.ok && saved.data.type === "create_entry", "could not save backup fixture consent");
+  const savedId = saved.data.result.entry_id;
+  assert(/^[A-Za-z0-9_-]{10,40}$/.test(savedId), "invalid fixture entry identity");
+
+  let live = call;
+  async function supervisor(endpoint, method = "get", data, ms = 20000) {
+    return live({type:"supervisor/api", endpoint, method, ...data && {data}, timeout:null}, ms);
+  }
+  async function coreReady() {
+    await until(() => json("/api/config",{token}),
+      (data) => data?.state === "RUNNING" && data?.version === "2026.12.2", 40);
+  }
+  async function supervisorReady() {
+    await until(() => supervisor("/supervisor/info"), (data) => data?.healthy === true, 16);
+  }
+  function nextClose() {
+    const current = ws;
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(false), 60000);
+      current.addEventListener("close", () => { clearTimeout(timer); resolve(true); }, {once:true});
+    });
+  }
+  async function reconnect(afterClose) {
+    assert(await afterClose, "Core did not close its original session");
+    await coreReady();
+    live = await connect(token);
+    await supervisorReady();
+  }
+  async function restart() {
+    const closed = nextClose();
+    // Core may end the proxy request during its successful restart. Verify the
+    // existing session closes and a fresh authenticated session reaches RUNNING.
+    void supervisor("/core/restart","post",{},12000).catch(()=>{});
+    await reconnect(closed);
+  }
+  async function fixtureEntries() {
+    const info = await json("/api/config/config_entries/entry",{token});
+    assert(Array.isArray(info), "unexpected entry listing");
+    return info.filter((entry)=>entry.domain === handler);
+  }
+  async function awaitJob(jobId) {
+    assert(/^[a-f0-9-]{20,40}$/i.test(jobId ?? ""), "invalid Supervisor job id");
+    const result = await until(() => supervisor("/jobs/" + jobId), (data) => data?.done === true, 28);
+    const errors = (job) => (job.errors?.length ?? 0) +
+      (job.child_jobs ?? []).reduce((sum,child)=>sum + errors(child),0);
+    assert(errors(result) === 0, "Supervisor job returned errors");
+  }
+
+  phase = "verify saved consent survives a normal restart before backup";
+  await coreReady();
+  await supervisorReady();
+  await restart();
+  const persisted = await fixtureEntries();
+  assert(persisted.length === 1 && persisted[0].entry_id === savedId, "saved consent not durable");
+  console.log("PASS: the exact consent entry survived a normal restart before taking the backup.");
+
+  phase = "create and verify a local Core-only backup without the database";
+  const backup = await supervisor("/backups/new/partial","post",{
+    name:"Synthetic consent rollback",homeassistant:true,addons:[],folders:[],
+    homeassistant_exclude_database:true,location:".local",
+  },120000);
+  assert(/^[a-f0-9]{8}$/i.test(backup?.slug ?? ""), "backup slug missing");
+  await awaitJob(backup.job_id);
+  const meta = await supervisor("/backups/" + backup.slug + "/info");
+  assert(meta.type === "partial" && meta.homeassistant === "2026.12.2" &&
+    meta.homeassistant_exclude_database === true &&
+    (meta.addons ?? meta.apps)?.length === 0 && meta.folders?.length === 0,
+    "backup was not Core settings only");
+  console.log("PASS: Supervisor completed and confirmed a local Core-only backup without history or Apps.");
+
+  phase = "remove consent and check an ordinary restart remains empty";
+  const cleanup = await request("/api/config/config_entries/entry/" + savedId,{token,method:"DELETE"});
+  assert(cleanup.ok, "could not remove saved fixture entry");
+  assert((await fixtureEntries()).length === 0, "entry remained after removal");
+  await restart();
+  assert((await fixtureEntries()).length === 0, "ordinary restart brought back removed consent");
+  console.log("PASS: removing consent and restarting normally left zero fixture entries.");
+
+  phase = "restore only Core settings and wait for both services";
+  const closed = nextClose();
+  const restore = await supervisor("/backups/" + backup.slug + "/restore/partial","post",{
+    homeassistant:true,addons:[],folders:[],location:".local",background:true,
+  },25000);
+  assert(restore?.job_id, "restore job missing");
+  await reconnect(closed);
+  await awaitJob(restore.job_id);
+  const fresh = await login(username,password,{width:1440,height:900},"restored-owner");
+  phase = "observe persistence from a fresh authenticated session after restore";
+  const entries = await api(fresh,"GET","/api/config/config_entries/entry");
+  assert(entries.ok && Array.isArray(entries.data), "could not inspect restored settings");
+  const restored = entries.data.filter((entry)=>entry.domain === handler);
+  assert(restored.length <= 1 && restored.every((entry)=>entry.entry_id === savedId),
+    "unexpected fixture identity after restore");
+  console.log("OBSERVED: older Core backup " + (restored.length === 1 ?
+    "restored the previously removed consent entry." : "did not restore the previously removed consent entry."));
+  console.log("Not tested: lookup on restore, Marketplace installation, automatic reads or providers.");
+
 } catch (error) {
   const msg = String(error?.message ?? "");
   console.error("FAIL [" + phase + "]: " + (/^(HTTP \d{3}|[a-z -]{6,60})$/.test(msg) ? msg : "operation failed"));
