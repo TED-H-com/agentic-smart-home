@@ -12,5 +12,18 @@
     "error": {
       "not_available": "That sensor is no longer available; choose another."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Read one test sensor",
+        "description": "Confirm to read {sensor} once."
+      }
+    },
+    "abort": {
+      "new_confirmation": "The selection changed. Open the read prompt again.",
+      "read_unavailable": "No value is available. Try again later.",
+      "read_complete": "Current value: {sample}."
+    }
   }
 }

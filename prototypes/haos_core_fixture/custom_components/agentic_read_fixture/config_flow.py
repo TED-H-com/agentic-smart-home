@@ -2,14 +2,20 @@
 
 import probatio
 
-from homeassistant.config_entries import ConfigFlow
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState, ConfigFlow, OptionsFlow
+from homeassistant.core import callback
 from homeassistant.helpers.selector import EntitySelector, EntitySelectorConfig
 
-from . import DOMAIN, ENTITY_IDS, fixture_entry
+from . import DOMAIN, ENTITY_IDS, Probe, fixture_entry
 
 
 class FixtureFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
+        return ReadOnceFlow(config_entry.entry_id)
 
     async def async_step_user(self, user_input=None):
         errors = {}
@@ -29,3 +35,48 @@ class FixtureFlow(ConfigFlow, domain=DOMAIN):
             }),
             errors=errors,
         )
+
+
+class ReadOnceFlow(OptionsFlow):
+    """A fixture-only confirmation; opening and refreshing do not sample."""
+
+    def __init__(self, entry_id: str) -> None:
+        self._entry_id = entry_id
+        self._confirmed_against: tuple[Probe, str] | None = None
+        self._submitted = False
+
+    async def async_step_init(self, user_input=None):
+        entry = self.hass.config_entries.async_get_entry(self._entry_id)
+        if entry is None or entry.state is not ConfigEntryState.LOADED:
+            return self.async_abort(reason="new_confirmation")
+        probe = entry.runtime_data
+        selected = probe.selected
+        if selected is None or selected != entry.data.get("registry_id"):
+            return self.async_abort(reason="new_confirmation")
+        source = fixture_entry(self.hass, selected)
+        if source is None:
+            return self.async_abort(reason="new_confirmation")
+
+        current = (probe, selected)
+        if self._confirmed_against is not None and self._confirmed_against != current:
+            return self.async_abort(reason="new_confirmation")
+        if user_input is None:
+            # Config flow initialization and HTTP GET both arrive without input.
+            self._confirmed_against = current
+            return self.async_show_form(
+                step_id="init",
+                data_schema=probatio.Schema({}),
+                description_placeholders={"sensor": source.name or source.original_name or source.entity_id},
+                last_step=True,
+            )
+
+        if user_input != {} or self._confirmed_against is None or self._submitted:
+            return self.async_abort(reason="new_confirmation")
+        # No await between the final binding check and this one local lookup.
+        self._submitted = True
+        value = probe.read()
+        if value is None:
+            return self.async_abort(reason="read_unavailable")
+        # Use a terminal, transient result for this fixture. Core never writes
+        # ABORT results into options, and the completed flow cannot replay it.
+        return self.async_abort(reason="read_complete", description_placeholders={"sample": value})
