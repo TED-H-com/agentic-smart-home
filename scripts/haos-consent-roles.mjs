@@ -277,9 +277,9 @@ try {
   function counts() {
     const output = execFileSync("python3",["scripts/stage-haos-consent-fixture.py","--counts"],
       {encoding:"utf8",timeout:25000,stdio:["ignore","pipe","ignore"]}).trim();
-    const match = /^([a-f0-9]{32}) (\d+) (\d+) (\d+)$/.exec(output);
+    const match = /^([a-f0-9]{32}) (\d+) (\d+) (\d+) (\d+)$/.exec(output);
     assert(match, "fixture metric result missing");
-    return {boot:match[1],loaded:Number(match[2]),selected:Number(match[3]),canary:Number(match[4])};
+    return {boot:match[1],loaded:Number(match[2]),selected:Number(match[3]),canary:Number(match[4]),replacement:Number(match[5])};
   }
 
   phase = "assert zero adapter source calls before opening the read form";
@@ -413,6 +413,74 @@ try {
   assert(final.length === 1 && final[0].entry_id === savedId,
     "unsupported result changed the grant");
   console.log("PASS: present unsupported unit showed choose another sensor with one selected lookup and unchanged consent.");
+  phase = "prepare two readable named synthetic sensors for native replacement";
+  await json("/api/states/sensor.fixture_temperature",{token,data:{
+    state:"23",attributes:{friendly_name:name,device_class:"temperature",unit_of_measurement:"°C"},
+  }});
+  const optionsPath = "/api/config/config_entries/options/flow";
+  const casesReplacement = [
+    {width:1440, height:900, locale:"en-US",lang:"en",
+      title:"Choose another test sensor",label:"Office test thermometer",
+      button:"Read once",prompt:"Confirm to read Office test thermometer once.",
+      result:"Value in Home Assistant: 67.25 °F.",metric:"replacement"},
+    {width:390, height:844, locale:"zh-TW",lang:"zh-Hant",
+      title:"改選測試感測器",label:name,button:"讀取一次",
+      prompt:"確認後，只讀取「" + name + "」一次。",
+      result:"Home Assistant 中的數值：23 °C。",metric:"selected"},
+  ];
+  for (const spec of casesReplacement) {
+    const page = await login(username,password,{width:spec.width,height:spec.height},"replace-" + spec.lang,spec.locale);
+    await page.waitForFunction(lang => document.querySelector("home-assistant")?.hass?.locale?.language === lang,spec.lang);
+    const beforeChange = counts();
+    phase = spec.lang + " open old Read once prompt without confirming";
+    const old = await api(page,"POST",optionsPath,{handler:savedId});
+    assert(old.ok && old.data.type === "form", "old read prompt failed to open");
+    phase = spec.lang + " open the native Reconfigure entry menu";
+    await page.goto(base + "/config/integrations/integration/" + handler,{waitUntil:"domcontentloaded"});
+    const row = page.locator("ha-config-entry-row");
+    const menu = row.locator("ha-dropdown ha-icon-button").first();
+    await menu.click();
+    const item = row.locator('ha-dropdown-item[value="reconfigure"]');
+    await item.waitFor({state:"visible"});
+    const menuLabel = (await item.innerText()).trim();
+    assert(menuLabel.length > 0 && menuLabel.length < 32, "native menu label missing");
+    await item.click();
+    const box = page.locator("dialog-data-entry-flow");
+    await box.getByText(spec.title,{exact:true}).waitFor({state:"visible"});
+    const picker = box.locator("ha-entity-picker");
+    await picker.locator("ha-picker-field").or(picker.getByRole("combobox")).first().click();
+    await picker.locator("ha-picker-combo-box").getByText(spec.label,{exact:true}).first().click();
+    phase = spec.lang + " save the replacement and observe a newly loaded probe";
+    await box.locator("[slot=primaryAction]").first().click();
+    const loaded = await until(async()=>counts(),
+      m=>m.boot===beforeChange.boot && m.loaded===beforeChange.loaded+1,8);
+    assert(loaded.selected===beforeChange.selected && loaded.replacement===beforeChange.replacement &&
+      loaded.canary===beforeChange.canary, "replacement read a source");
+    const currentEntries = await fixtureEntries();
+    assert(currentEntries.length===1 && currentEntries[0].entry_id===savedId &&
+      currentEntries[0].state==="loaded","replacement altered entry identity or failed to load");
+    const oldResult = await api(page,"POST",optionsPath + "/" + old.data.flow_id,{});
+    assert((oldResult.ok && oldResult.data.reason==="new_confirmation") ||
+      (!oldResult.ok && oldResult.status===404), "old read prompt survived replacement");
+    const idle = counts();
+    assert(idle.selected===beforeChange.selected && idle.replacement===beforeChange.replacement &&
+      idle.canary===beforeChange.canary, "old prompt read across replacement");
+
+    phase = spec.lang + " confirm one read of the newly selected sensor";
+    await page.goto(base + "/config/integrations/integration/" + handler,{waitUntil:"domcontentloaded"});
+    await row.locator("ha-icon-button").first().click();
+    await box.getByText(spec.prompt,{exact:true}).waitFor({state:"visible"});
+    await box.getByText(spec.button,{exact:true}).click();
+    await box.getByText(spec.result,{exact:true}).waitFor({state:"visible"});
+    const finalRead = counts();
+    assert(finalRead.canary===idle.canary &&
+      finalRead.selected===idle.selected+(spec.metric==="selected"?1:0) &&
+      finalRead.replacement===idle.replacement+(spec.metric==="replacement"?1:0),
+      "replacement read did not stay within one selected source");
+    console.log("PASS: native reconfigure menu", spec.lang, spec.width, JSON.stringify(menuLabel),
+      "kept the same entry, rejected the old prompt, and read the replacement exactly once.");
+    await page.context().close();
+  }
   console.log("Not tested: Marketplace installation, real values, other browsers or providers.");
 
 } catch (error) {

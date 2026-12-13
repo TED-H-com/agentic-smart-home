@@ -21,12 +21,14 @@ async def async_setup(hass, config):
         for name, label, value in (
             ("fixture_temperature", "Hallway test thermometer", "23"),
             ("fixture_canary", "Spare test sensor", "99"),
+            ("fixture_replacement", "Office test thermometer", "67.25"),
         ):
             entry = er.async_get(hass).async_get_or_create(
                 "sensor", PLATFORM, name, suggested_object_id=name, original_name=label
             )
             hass.states.async_set(entry.entity_id, value, {
-                "friendly_name": label, "device_class": "temperature", "unit_of_measurement": "°C"
+                "friendly_name": label, "device_class": "temperature",
+                "unit_of_measurement": "°F" if name == "fixture_replacement" else "°C"
             })
     return True
 '''
@@ -95,7 +97,7 @@ def main():
             console.sendall((command + "\n").encode())
             output = read_until(console, rb"\r?\nCONSENT_COUNTS_DONE\r?\n").string
             points = re.findall(
-                rb"(?m)^AGENTIC_FIXTURE_METRIC ([a-f0-9]{32}) (boot|loaded|selected|canary)\r?$",
+                rb"(?m)^AGENTIC_FIXTURE_METRIC ([a-f0-9]{32}) (boot|loaded|selected|canary|replacement)\r?$",
                 output,
             )
             boots = [key for key, event in points if event == b"boot"]
@@ -103,7 +105,7 @@ def main():
                 raise RuntimeError("no fixture startup marker")
             current = boots[-1]
             counts = [event for key, event in points if key == current]
-            print(current.decode(), counts.count(b"loaded"), counts.count(b"selected"), counts.count(b"canary"))
+            print(current.decode(), counts.count(b"loaded"), counts.count(b"selected"), counts.count(b"canary"), counts.count(b"replacement"))
             return
         if sys.argv[1:]:
             raise RuntimeError("unknown fixture operation")

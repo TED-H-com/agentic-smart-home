@@ -17,7 +17,11 @@ from homeassistant.helpers import entity_registry as er
 
 DOMAIN = "agentic_read_fixture"
 PLATFORM = "agentic_fixture_source"
-ENTITY_IDS = ("sensor.fixture_temperature", "sensor.fixture_canary")
+ENTITY_IDS = (
+    "sensor.fixture_temperature",
+    "sensor.fixture_replacement",
+    "sensor.fixture_canary",
+)
 # Keep this fixture limited to bounded plain decimals. Do not expand or round values.
 _DECIMAL = re.compile(r"[+-]?[0-9]{1,8}(?:\.[0-9]{1,8})?")
 
@@ -77,7 +81,11 @@ class Probe:
         if entry is None:
             return ReadFailure.NEW_CONFIRMATION
         # Synchronous on the Core event loop: no await between check and lookup.
-        _metric("selected" if entry.entity_id == ENTITY_IDS[0] else "canary")
+        _metric({
+            "sensor.fixture_temperature": "selected",
+            "sensor.fixture_replacement": "replacement",
+            "sensor.fixture_canary": "canary",
+        }[entry.entity_id])
         state = self.hass.states.get(entry.entity_id)
         if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
             # Core can restore an unavailable state before metadata is known.

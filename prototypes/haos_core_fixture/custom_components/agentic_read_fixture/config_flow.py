@@ -2,7 +2,9 @@
 
 import probatio
 
-from homeassistant.config_entries import ConfigEntry, ConfigEntryState, ConfigFlow, OptionsFlow
+from homeassistant.config_entries import (
+    ConfigEntry, ConfigEntryState, ConfigFlow, OptionsFlow, UnknownEntry,
+)
 from homeassistant.core import callback
 from homeassistant.helpers.selector import EntitySelector, EntitySelectorConfig
 
@@ -11,29 +13,81 @@ from . import DOMAIN, ENTITY_IDS, Probe, ReadFailure, fixture_entry
 
 class FixtureFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
+    _replace_from: tuple[Probe, str] | None = None
+    _candidate_ids: dict[str, str] | None = None
 
     @staticmethod
     @callback
     def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
         return ReadOnceFlow(config_entry.entry_id)
 
-    async def async_step_user(self, user_input=None):
-        errors = {}
-        if user_input is not None:
-            selected = fixture_entry(self.hass, user_input["entity"])
-            if selected is not None:
-                return self.async_create_entry(
-                    title="Agentic fixture selection", data={"registry_id": selected.id}
-                )
-            errors["entity"] = "not_available"
+    def _picker_form(self, step_id: str):
+        if self._candidate_ids is None:
+            # Snapshot only metadata for the small, fixed fixture list. A GET
+            # of this flow must never silently bind the form to new records.
+            self._candidate_ids = {
+                key: found.id for key in ENTITY_IDS
+                if (found := fixture_entry(self.hass, key)) is not None
+            }
+        if not self._candidate_ids:
+            return self.async_abort(reason="candidate_changed")
         return self.async_show_form(
-            step_id="user",
+            step_id=step_id,
             data_schema=probatio.Schema({
                 probatio.Required("entity"): EntitySelector(
-                    EntitySelectorConfig(include_entities=list(ENTITY_IDS))
+                    EntitySelectorConfig(include_entities=list(self._candidate_ids))
                 )
             }),
-            errors=errors,
+            last_step=True,
+        )
+
+    def _confirmed_candidate(self, entity_id: str):
+        if self._candidate_ids is None:
+            return None
+        candidate = fixture_entry(self.hass, entity_id)
+        if candidate is None or candidate.id != self._candidate_ids.get(entity_id):
+            return None
+        return candidate
+
+    async def async_step_user(self, user_input=None):
+        if user_input is None:
+            return self._picker_form("user")
+        selected = self._confirmed_candidate(user_input["entity"])
+        if selected is None:
+            return self.async_abort(reason="candidate_changed")
+        return self.async_create_entry(
+            title="Agentic fixture selection", data={"registry_id": selected.id}
+        )
+
+    async def async_step_reconfigure(self, user_input=None):
+        """Swap one synthetic identity through the native entry menu."""
+        try:
+            entry = self._get_reconfigure_entry()
+        except UnknownEntry:
+            return self.async_abort(reason="new_confirmation")
+        if entry.state is not ConfigEntryState.LOADED:
+            return self.async_abort(reason="new_confirmation")
+        probe = entry.runtime_data
+        saved = entry.data.get("registry_id")
+        if saved is None or saved != probe.selected:
+            return self.async_abort(reason="new_confirmation")
+        current = (probe, saved)
+        if self._replace_from is not None and self._replace_from != current:
+            return self.async_abort(reason="new_confirmation")
+
+        if user_input is None:
+            self._replace_from = current
+            return self._picker_form("reconfigure")
+        if self._replace_from is None:
+            return self.async_abort(reason="new_confirmation")
+        replacement = self._confirmed_candidate(user_input["entity"])
+        if replacement is None:
+            return self.async_abort(reason="candidate_changed")
+        # Saving data and readiness are separate. Existing read flows also
+        # compare the saved ID with the loaded probe before use.
+        return self.async_update_reload_and_abort(
+            entry, data_updates={"registry_id": replacement.id},
+            reload_even_if_entry_is_unchanged=False,
         )
 
 
