@@ -403,7 +403,7 @@ try {
   }});
   await optionsButton.click();
   await act.click();
-  await dialog.getByText("不支援這個讀值，請選擇其他溫度感測器。",{exact:true}).waitFor({state:"visible"});
+  await dialog.getByText("不支援這個讀值，請用「重新設定」改選溫度感測器。",{exact:true}).waitFor({state:"visible"});
   await pause(450);
   assert(tracker.dialog === 0, "unsupported dialog attempted an off-origin request");
   const invalid = counts();
@@ -413,6 +413,18 @@ try {
   assert(final.length === 1 && final[0].entry_id === savedId,
     "unsupported result changed the grant");
   console.log("PASS: present unsupported unit showed choose another sensor with one selected lookup and unchanged consent.");
+  phase = "English unsupported result names the tested menu";
+  await readerDialog.waitFor({state:"hidden"});
+  await json("/api/states/sensor.fixture_temperature",{token,data:{
+    state:"23",attributes:{friendly_name:"Hallway test thermometer",device_class:"temperature",unit_of_measurement:"unknown"},
+  }});
+  await configure.click();
+  await read.click();
+  await readerDialog.getByText("This reading isn’t supported. Use Reconfigure to choose another temperature sensor.",{exact:true}).waitFor({state:"visible"});
+  await close.click();
+  await readerDialog.waitFor({state:"hidden"});
+  console.log("PASS: both recovery hints name the observed native menu in their own language.");
+
   phase = "prepare two readable named synthetic sensors for native replacement";
   await json("/api/states/sensor.fixture_temperature",{token,data:{
     state:"23",attributes:{friendly_name:name,device_class:"temperature",unit_of_measurement:"°C"},
