@@ -112,9 +112,12 @@ try {
   phase = "launch Chromium";
   const {chromium} = await import(pathToFileURL(process.env.HAOS_PLAYWRIGHT).href);
   browser = await chromium.launch({headless:true});
-  async function login(user, pass, viewport, role) {
+  async function login(user, pass, viewport, role, locale = "en-US") {
     phase = role + " browser: open stock Home Assistant";
-    const context = await browser.newContext({viewport, locale:"en-US"});
+    const context = await browser.newContext({viewport, locale});
+    await context.addInitScript((locale) => {
+      localStorage.setItem("selectedLanguage", JSON.stringify(locale));
+    }, locale);;
     const page = await context.newPage();
     page.setDefaultTimeout(18000);
     await page.goto(base + "/", {waitUntil:"domcontentloaded"});
@@ -190,7 +193,52 @@ try {
   const listed = await api(adminPage,"GET","/api/config/config_entries/entry");
   assert(listed.ok && Array.isArray(listed.data) && !listed.data.some((e)=>e.domain === handler), "fixture entry remained");
   console.log("PASS: delegated (non-owner) admin configured and removed consent; standard account was denied both.");
-  console.log("PASS: two synthetic sources had recognizable friendly names. Native rendered picker, viewport coverage, Marketplace and adapter lookups are not checked here.");
+  console.log("PASS: two synthetic sources had recognizable friendly names.");
+
+  const cases = [
+    {width:1440, height:900, locale:"en-US", lang:"en",
+      consent:"Only the selected sensor’s current value will be read, and no devices will be controlled."},
+    {width:390, height:844, locale:"zh-TW", lang:"zh-Hant",
+      consent:"只讀取所選感測器的目前數值，不會控制任何裝置。"},
+  ];
+  for (const {width,height,locale,lang,consent} of cases) {
+    const page = await login(username, password, {width,height}, "owner-" + lang, locale);
+    phase = lang + " wait for frontend language";
+    await page.waitForFunction((lang) =>
+      document.querySelector("home-assistant")?.hass?.locale?.language === lang, lang);
+    phase = lang + " open the standard add integration route";
+    await page.goto(base + "/config/integrations/dashboard/add?domain=" + handler,
+      {waitUntil:"domcontentloaded"});
+    const confirm = page.locator("dialog-box [slot=primaryAction]").first();
+    await confirm.click();
+    const flow = page.locator("dialog-data-entry-flow");
+    phase = lang + " read the rendered consent copy";
+    await flow.getByText(consent,{exact:true}).waitFor({state:"visible"});
+    const picker = flow.locator("ha-entity-picker");
+    const trigger = picker.locator("ha-picker-field").or(picker.getByRole("combobox")).first();
+    phase = lang + " choose the sensor by its visible friendly name";
+    await trigger.click();
+    await picker.getByText("Hallway test thermometer",{exact:true}).first().click();
+    phase = lang + " confirm the picker labels and horizontal fit";
+    await picker.getByText("Hallway test thermometer",{exact:true}).first().waitFor({state:"visible"});
+    assert(await page.locator("html").evaluate((el)=>el.scrollWidth <= el.clientWidth + 2),
+      "document overflow");
+    assert(await flow.locator("ha-dialog").evaluate((el)=>{
+      const box = el.getBoundingClientRect();
+      return box.left >= -2 && box.right <= window.innerWidth + 2;
+    }), "dialog overflow");
+    phase = lang + " submit consent through the actual native dialog";
+    await flow.locator("[slot=primaryAction]").first().click();
+    const entry = await until(async () => {
+      const list = await api(page,"GET","/api/config/config_entries/entry");
+      return list.ok ? list.data.find((entry)=>entry.domain === handler) : null;
+    }, Boolean, 10);
+    assert((await api(page,"DELETE","/api/config/config_entries/entry/" + entry.entry_id)).ok,
+      "test cleanup could not remove entry");
+    await page.context().close();
+    console.log("PASS: native " + lang + " consent rendered and submitted at " + width + " px using the named test sensor.");
+  }
+  console.log("Not tested: Marketplace installation, automatic reads, providers, or restore.");
 } catch (error) {
   const msg = String(error?.message ?? "");
   console.error("FAIL [" + phase + "]: " + (/^(HTTP \d{3}|[a-z -]{6,60})$/.test(msg) ? msg : "operation failed"));
