@@ -297,7 +297,20 @@ try {
     const closed = nextClose();
     // Core may end the proxy request during its successful restart. Verify the
     // existing session closes and a fresh authenticated session reaches RUNNING.
-    void supervisor("/core/restart","post",{},12000).catch(()=>{});
+    const socket = ws;
+    let rejected = 0;
+    for (let attempt = 0; attempt < 4 && socket.readyState === WebSocket.OPEN; attempt++) {
+      try {
+        await Promise.race([closed, supervisor("/core/restart","post",{},12000)]);
+        break;
+      } catch {
+        if (socket.readyState !== WebSocket.OPEN) break;
+        rejected++;
+        console.log("Supervisor restart attempt rejected; waiting for the disposable guest.");
+        await Promise.race([closed, pause(7000)]);
+      }
+    }
+    if (rejected) console.log("Rejected disposable restart attempts:", rejected);
     await reconnect(closed);
   }
   async function fixtureEntries() {
