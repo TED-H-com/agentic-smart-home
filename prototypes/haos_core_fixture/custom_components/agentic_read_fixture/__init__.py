@@ -1,6 +1,7 @@
 """Disposable Core fixture, not a production custom integration."""
 
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
@@ -40,7 +41,9 @@ class Probe:
             return None
         # Synchronous on the Core event loop: no await between check and lookup.
         state = self.hass.states.get(entry.entity_id)
-        return None if state is None else state.state
+        if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+            return None
+        return state.state
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry[Probe]) -> bool:

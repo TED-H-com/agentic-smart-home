@@ -12,5 +12,18 @@
     "error": {
       "not_available": "這個感測器已無法使用，請重新選擇。"
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "讀取一次測試感測器",
+        "description": "確認後，只讀取「{sensor}」一次。"
+      }
+    },
+    "abort": {
+      "new_confirmation": "選擇已變更，請重新開啟讀取畫面。",
+      "read_unavailable": "目前沒有可讀取的數值，請稍後再試。",
+      "read_complete": "Home Assistant 中的數值：{sample}。"
+    }
   }
 }
