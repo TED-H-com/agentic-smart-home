@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from homeassistant.bootstrap import async_setup_hass
 from homeassistant.config_entries import SOURCE_USER, ConfigEntryState
-from homeassistant.const import __version__
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN, __version__
 from homeassistant.data_entry_flow import FlowResultType, InvalidData, UnknownFlow
 from homeassistant.helpers import entity_registry as er, translation
 from homeassistant.runner import RuntimeConfig, create_event_loop
@@ -111,12 +111,35 @@ async def verify(config_dir):
             assert not entry.options
             assert entry.data == {"registry_id": selected.id}
 
+        for missing in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+            hass.states.async_set(selected.entity_id, missing)
+            with patch.object(type(hass.states), "get", autospec=True,
+                              side_effect=type(hass.states).get) as lookup:
+                prompt = await start_prompt()
+                lookup.assert_not_called()
+                result = await options.async_configure(prompt["flow_id"], {})
+                assert result["reason"] == "read_unavailable"
+                assert not result.get("description_placeholders")
+                lookup.assert_called_once_with(hass.states, selected.entity_id)
+                assert entry.data == {"registry_id": selected.id}
+                assert not entry.options
+
+        # Recovery preserves consent but needs a fresh action, not an automatic retry.
+        hass.states.async_set(selected.entity_id, "24")
+        with patch.object(type(hass.states), "get", autospec=True,
+                          side_effect=type(hass.states).get) as lookup:
+            prompt = await start_prompt()
+            lookup.assert_not_called()
+            result = await options.async_configure(prompt["flow_id"], {})
+            assert result["description_placeholders"] == {"sample": "24"}
+            lookup.assert_called_once_with(hass.states, selected.entity_id)
+
         probe = entry.runtime_data
         disappeared = await start_prompt()
 
         with patch.object(type(hass.states), "get", autospec=True,
                           side_effect=type(hass.states).get) as lookup:
-            assert probe.read() == "23"
+            assert probe.read() == "24"
             lookup.assert_called_once_with(hass.states, selected.entity_id)
 
         # A different registry identity can reuse the old entity name.
@@ -156,7 +179,7 @@ async def verify(config_dir):
                 assert result["reason"] == "new_confirmation"
             lookup.assert_not_called()
 
-        print(f"Core {__version__}: localized config flow, single grant, explicit non-replayable read, identity loss, and removal passed")
+        print(f"Core {__version__}: localized config flow, single grant, explicit non-replayable read, no-value recovery, identity loss, and removal passed")
     finally:
         await hass.async_stop(force=True)
 
