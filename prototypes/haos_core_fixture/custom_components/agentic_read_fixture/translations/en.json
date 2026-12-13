@@ -17,7 +17,8 @@
     "step": {
       "init": {
         "title": "Read one test sensor",
-        "description": "Confirm to read {sensor} once."
+        "description": "Confirm to read {sensor} once.",
+        "submit": "Read once"
       }
     },
     "abort": {
