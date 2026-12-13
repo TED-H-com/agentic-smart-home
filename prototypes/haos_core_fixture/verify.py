@@ -64,12 +64,15 @@ async def verify(config_dir):
             rejected = await flow.async_configure(form["flow_id"], {"entity": canary.entity_id})
             assert rejected["reason"] == "candidate_changed"
             assert not hass.config_entries.async_entries(DOMAIN)
-            # An intentionally reopened form can bind the new record.
-            form = await flow.async_init(DOMAIN, context={"source": SOURCE_USER})
-            chosen = await flow.async_configure(form["flow_id"], {"entity": canary.entity_id})
-            assert chosen["result"].data == {"registry_id": canary.id}
-            await hass.config_entries.async_remove(chosen["result"].entry_id)
             lookup.assert_not_called()
+
+        # An intentionally reopened form can bind the new record. Keep the
+        # subsequent full Core entry load/remove outside the stale-flow spy;
+        # unrelated Core integrations may themselves read fixture state.
+        form = await flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+        chosen = await flow.async_configure(form["flow_id"], {"entity": canary.entity_id})
+        assert chosen["result"].data == {"registry_id": canary.id}
+        await hass.config_entries.async_remove(chosen["result"].entry_id)
 
         # Before selection Core presents the stock selector, not a configured entry.
         form = await flow.async_init(DOMAIN, context={"source": SOURCE_USER})
