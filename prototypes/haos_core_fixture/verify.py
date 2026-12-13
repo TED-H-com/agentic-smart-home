@@ -277,6 +277,7 @@ async def verify(config_dir):
             else:
                 raise AssertionError("Cancelled replacement accepted")
             candidate_form = await replace_prompt()
+            lookup.assert_not_called()
             superseded_b = source_b
             registry.async_remove(superseded_b.entity_id)
             hass.states.async_remove(superseded_b.entity_id)
@@ -286,6 +287,9 @@ async def verify(config_dir):
             )
             assert source_b.entity_id == superseded_b.entity_id and source_b.id != superseded_b.id
             report(source_b.entity_id, "67.25", UnitOfTemperature.FAHRENHEIT)
+            # Registry maintenance above may read Core state. Start a fresh
+            # observation before invoking refresh or submit on the fixture.
+            lookup.reset_mock()
             refreshed = await flow.async_configure(candidate_form["flow_id"])
             assert refreshed["type"] is FlowResultType.FORM
             with patch.object(type(hass.config_entries), "async_schedule_reload",
