@@ -1,6 +1,7 @@
 """Exercise actual Home Assistant Core using only a throwaway configuration."""
 
 import asyncio
+from html import unescape
 from pathlib import Path
 import shutil
 import tempfile
@@ -8,7 +9,10 @@ from unittest.mock import patch
 
 from homeassistant.bootstrap import async_setup_hass
 from homeassistant.config_entries import SOURCE_USER, ConfigEntryState
-from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN, __version__
+from homeassistant.const import (
+    ATTR_DEVICE_CLASS, ATTR_UNIT_OF_MEASUREMENT, STATE_UNAVAILABLE, STATE_UNKNOWN,
+    UnitOfTemperature, __version__,
+)
 from homeassistant.data_entry_flow import FlowResultType, InvalidData, UnknownFlow
 from homeassistant.helpers import entity_registry as er, translation
 from homeassistant.runner import RuntimeConfig, create_event_loop
@@ -24,13 +28,20 @@ async def verify(config_dir):
         await hass.async_start()
         registry = er.async_get(hass)
         selected = registry.async_get_or_create(
-            "sensor", PLATFORM, "fixture_temp", suggested_object_id="fixture_temperature"
+            "sensor", PLATFORM, "fixture_temp", suggested_object_id="fixture_temperature",
+            original_name="Hallway [north] *test* thermometer"
         )
         canary = registry.async_get_or_create(
             "sensor", PLATFORM, "fixture_canary", suggested_object_id="fixture_canary"
         )
-        hass.states.async_set(selected.entity_id, "23")
-        hass.states.async_set(canary.entity_id, "99")
+        def report(entity_id, value, unit=UnitOfTemperature.CELSIUS, device_class="temperature"):
+            attributes = {ATTR_DEVICE_CLASS: device_class}
+            if unit is not None:
+                attributes[ATTR_UNIT_OF_MEASUREMENT] = unit
+            hass.states.async_set(entity_id, value, attributes)
+
+        report(selected.entity_id, "23")
+        report(canary.entity_id, "99")
 
         flow = hass.config_entries.flow
         # Before selection Core presents the stock selector, not a configured entry.
@@ -70,7 +81,8 @@ async def verify(config_dir):
                           side_effect=type(hass.states).get) as lookup:
             cancelled = await start_prompt()
             assert cancelled["type"] is FlowResultType.FORM
-            assert cancelled["description_placeholders"]["sensor"] == selected.entity_id
+            assert unescape(cancelled["description_placeholders"]["sensor"]) == selected.original_name
+            assert cancelled["description_placeholders"]["sensor"] != selected.original_name
             for _ in range(2):
                 refreshed = await options.async_configure(cancelled["flow_id"])
                 assert refreshed["type"] is FlowResultType.FORM
@@ -100,7 +112,7 @@ async def verify(config_dir):
             lookup.assert_not_called()
             result = await options.async_configure(flow_id, {})
             assert result["reason"] == "read_complete"
-            assert result["description_placeholders"] == {"sample": "23"}
+            assert unescape(result["description_placeholders"]["sample"]) == "23 °C"
             try:
                 await options.async_configure(flow_id, {})
             except UnknownFlow:
@@ -111,8 +123,17 @@ async def verify(config_dir):
             assert not entry.options
             assert entry.data == {"registry_id": selected.id}
 
-        for missing in (STATE_UNKNOWN, STATE_UNAVAILABLE):
-            hass.states.async_set(selected.entity_id, missing)
+        for value, unit, device_class in (
+            (STATE_UNKNOWN, UnitOfTemperature.CELSIUS, "temperature"),
+            (STATE_UNAVAILABLE, UnitOfTemperature.CELSIUS, "temperature"),
+            ("23", None, "temperature"),
+            ("23", "C", "temperature"),
+            ("23", UnitOfTemperature.CELSIUS, "temperature_delta"),
+            ("NaN", UnitOfTemperature.CELSIUS, "temperature"),
+            ("Infinity", UnitOfTemperature.CELSIUS, "temperature"),
+            ("100000000000", UnitOfTemperature.CELSIUS, "temperature"),
+        ):
+            report(selected.entity_id, value, unit, device_class)
             with patch.object(type(hass.states), "get", autospec=True,
                               side_effect=type(hass.states).get) as lookup:
                 prompt = await start_prompt()
@@ -124,22 +145,28 @@ async def verify(config_dir):
                 assert entry.data == {"registry_id": selected.id}
                 assert not entry.options
 
-        # Recovery preserves consent but needs a fresh action, not an automatic retry.
-        hass.states.async_set(selected.entity_id, "24")
-        with patch.object(type(hass.states), "get", autospec=True,
-                          side_effect=type(hass.states).get) as lookup:
-            prompt = await start_prompt()
-            lookup.assert_not_called()
-            result = await options.async_configure(prompt["flow_id"], {})
-            assert result["description_placeholders"] == {"sample": "24"}
-            lookup.assert_called_once_with(hass.states, selected.entity_id)
+        # Recovery needs a new deliberate action. Use the same entity with a
+        # different reported value/unit; don't infer, convert or round either.
+        for value, unit, expected in (
+            ("74.125", UnitOfTemperature.FAHRENHEIT, "74.125 °F"),
+            ("297.150", UnitOfTemperature.KELVIN, "297.150 K"),
+            ("24", UnitOfTemperature.CELSIUS, "24 °C"),
+        ):
+            report(selected.entity_id, value, unit)
+            with patch.object(type(hass.states), "get", autospec=True,
+                              side_effect=type(hass.states).get) as lookup:
+                prompt = await start_prompt()
+                lookup.assert_not_called()
+                result = await options.async_configure(prompt["flow_id"], {})
+                assert unescape(result["description_placeholders"]["sample"]) == expected
+                lookup.assert_called_once_with(hass.states, selected.entity_id)
 
         probe = entry.runtime_data
         disappeared = await start_prompt()
 
         with patch.object(type(hass.states), "get", autospec=True,
                           side_effect=type(hass.states).get) as lookup:
-            assert probe.read() == "24"
+            assert probe.read().display() == "24 °C"
             lookup.assert_called_once_with(hass.states, selected.entity_id)
 
         # A different registry identity can reuse the old entity name.
@@ -149,7 +176,7 @@ async def verify(config_dir):
             "sensor", PLATFORM, "replacement", suggested_object_id="fixture_temperature"
         )
         assert replacement.entity_id == selected.entity_id and replacement.id != selected.id
-        hass.states.async_set(replacement.entity_id, "42")
+        report(replacement.entity_id, "42")
         with patch.object(type(hass.states), "get", autospec=True) as lookup:
             assert probe.read() is None
             stale = await options.async_configure(disappeared["flow_id"], {})
@@ -165,7 +192,7 @@ async def verify(config_dir):
         await hass.async_block_till_done()
         assert entry.state is ConfigEntryState.LOADED
         probe = entry.runtime_data
-        assert probe.read() == "99"
+        assert probe.read().display() == "99 °C"
         pending_remove = await options.async_init(entry.entry_id)
         await hass.config_entries.async_remove(entry.entry_id)
         assert not hass.config_entries.async_entries(DOMAIN)
@@ -179,7 +206,7 @@ async def verify(config_dir):
                 assert result["reason"] == "new_confirmation"
             lookup.assert_not_called()
 
-        print(f"Core {__version__}: localized config flow, single grant, explicit non-replayable read, no-value recovery, identity loss, and removal passed")
+        print(f"Core {__version__}: localized config flow, single grant, explicit non-replayable read, typed reported units, no-value recovery, identity loss, and removal passed")
     finally:
         await hass.async_stop(force=True)
 
