@@ -2,7 +2,9 @@
 
 import probatio
 
-from homeassistant.config_entries import ConfigEntry, ConfigEntryState, ConfigFlow, OptionsFlow
+from homeassistant.config_entries import (
+    ConfigEntry, ConfigEntryState, ConfigFlow, OptionsFlow, UnknownEntry,
+)
 from homeassistant.core import callback
 from homeassistant.helpers.selector import EntitySelector, EntitySelectorConfig
 
@@ -11,6 +13,7 @@ from . import DOMAIN, ENTITY_IDS, Probe, ReadFailure, fixture_entry
 
 class FixtureFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
+    _replace_from: tuple[Probe, str] | None = None
 
     @staticmethod
     @callback
@@ -34,6 +37,50 @@ class FixtureFlow(ConfigFlow, domain=DOMAIN):
                 )
             }),
             errors=errors,
+        )
+
+
+    async def async_step_reconfigure(self, user_input=None):
+        """Swap one synthetic identity through the native entry menu."""
+        try:
+            entry = self._get_reconfigure_entry()
+        except UnknownEntry:
+            return self.async_abort(reason="new_confirmation")
+        if entry.state is not ConfigEntryState.LOADED:
+            return self.async_abort(reason="new_confirmation")
+        probe = entry.runtime_data
+        saved = entry.data.get("registry_id")
+        if saved is None or saved != probe.selected:
+            return self.async_abort(reason="new_confirmation")
+        current = (probe, saved)
+        if self._replace_from is not None and self._replace_from != current:
+            return self.async_abort(reason="new_confirmation")
+
+        errors = {}
+        if user_input is None:
+            self._replace_from = current
+        else:
+            if self._replace_from is None:
+                return self.async_abort(reason="new_confirmation")
+            replacement = fixture_entry(self.hass, user_input["entity"])
+            if replacement is not None:
+                # Saving data and readiness are separate. Existing read flows
+                # also compare the saved ID with the loaded probe before use.
+                return self.async_update_reload_and_abort(
+                    entry, data_updates={"registry_id": replacement.id},
+                    reload_even_if_entry_is_unchanged=False,
+                )
+            errors["entity"] = "not_available"
+
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=probatio.Schema({
+                probatio.Required("entity"): EntitySelector(
+                    EntitySelectorConfig(include_entities=list(ENTITY_IDS))
+                )
+            }),
+            errors=errors,
+            last_step=True,
         )
 
 

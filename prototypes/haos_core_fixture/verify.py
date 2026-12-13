@@ -8,7 +8,7 @@ import tempfile
 from unittest.mock import patch
 
 from homeassistant.bootstrap import async_setup_hass
-from homeassistant.config_entries import SOURCE_USER, ConfigEntryState
+from homeassistant.config_entries import SOURCE_RECONFIGURE, SOURCE_USER, ConfigEntryState
 from homeassistant.const import (
     ATTR_DEVICE_CLASS, ATTR_UNIT_OF_MEASUREMENT, STATE_UNAVAILABLE, STATE_UNKNOWN,
     UnitOfTemperature, __version__,
@@ -217,7 +217,75 @@ async def verify(config_dir):
                 assert result["reason"] == "new_confirmation"
             lookup.assert_not_called()
 
-        print(f"Core {__version__}: localized config flow, single grant, explicit non-replayable read, typed reported units, separate no-value and unsupported outcomes, identity loss, and removal passed")
+        # Use three distinct identities. A is present but has an unsupported
+        # unit, B is the deliberate replacement, and the canary is not chosen
+        # by any successful replacement.
+        source_b = registry.async_get_or_create(
+            "sensor", PLATFORM, "replacement_b", suggested_object_id="fixture_replacement",
+            original_name="Office test thermometer",
+        )
+        report(replacement.entity_id, "23", "C")
+        report(source_b.entity_id, "67.25", UnitOfTemperature.FAHRENHEIT)
+        form = await flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+        result = await flow.async_configure(form["flow_id"], {"entity": replacement.entity_id})
+        entry = result["result"]
+        await hass.async_block_till_done()
+        assert entry.state is ConfigEntryState.LOADED
+        assert entry.data == {"registry_id": replacement.id}
+
+        async def replace_prompt():
+            return await flow.async_init(DOMAIN, context={
+                "source": SOURCE_RECONFIGURE, "entry_id": entry.entry_id,
+            })
+
+        with patch.object(type(hass.states), "get", autospec=True,
+                          side_effect=type(hass.states).get) as lookup:
+            open_a_before_reload = await options.async_init(entry.entry_id)
+            open_a_after_reload = await options.async_init(entry.entry_id)
+            cancelled = await replace_prompt()
+            assert cancelled["step_id"] == "reconfigure"
+            flow.async_abort(cancelled["flow_id"])
+            try:
+                await flow.async_configure(cancelled["flow_id"], {"entity": canary.entity_id})
+            except UnknownFlow:
+                pass
+            else:
+                raise AssertionError("Cancelled replacement accepted")
+            first = await replace_prompt()
+            stale = await replace_prompt()
+            old_probe = entry.runtime_data
+            # Hold Core's scheduled reload to test the mismatch window deterministically.
+            with patch.object(type(hass.config_entries), "async_schedule_reload",
+                              autospec=True) as schedules:
+                saved = await flow.async_configure(first["flow_id"], {"entity": source_b.entity_id})
+                assert saved["reason"] == "reconfigure_successful"
+                assert entry.data == {"registry_id": source_b.id}
+                assert entry.runtime_data is old_probe
+                schedules.assert_called_once()
+                old = await options.async_configure(open_a_before_reload["flow_id"], {})
+                assert old["reason"] == "new_confirmation"
+            assert await hass.config_entries.async_reload(entry.entry_id)
+            assert entry.state is ConfigEntryState.LOADED
+            assert entry.runtime_data is not old_probe
+            assert entry.runtime_data.selected == source_b.id
+            old = await options.async_configure(open_a_after_reload["flow_id"], {})
+            assert old["reason"] == "new_confirmation"
+            later = await flow.async_configure(stale["flow_id"], {"entity": canary.entity_id})
+            assert later["reason"] == "new_confirmation"
+            assert entry.data == {"registry_id": source_b.id}
+            lookup.assert_not_called()
+
+            new_prompt = await options.async_init(entry.entry_id)
+            assert unescape(new_prompt["description_placeholders"]["sensor"]) == "Office test thermometer"
+            lookup.assert_not_called()
+            new = await options.async_configure(new_prompt["flow_id"], {})
+            assert new["reason"] == "read_complete"
+            assert unescape(new["description_placeholders"]["sample"]) == "67.25 °F"
+            lookup.assert_called_once_with(hass.states, source_b.entity_id)
+        await hass.config_entries.async_remove(entry.entry_id)
+        assert not hass.config_entries.async_entries(DOMAIN)
+
+        print(f"Core {__version__}: localized config flow, single grant, explicit non-replayable read, typed reported units, native replacement and stale-flow rejection, no-value outcomes, identity loss, and removal passed")
     finally:
         await hass.async_stop(force=True)
 

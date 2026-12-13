@@ -7,10 +7,21 @@
         "data": {
           "entity": "測試感測器"
         }
+      },
+      "reconfigure": {
+        "title": "改選測試感測器",
+        "description": "儲存不同的感測器。這一步不會讀取數值。",
+        "data": {
+          "entity": "測試感測器"
+        }
       }
     },
     "error": {
       "not_available": "這個感測器已無法使用，請重新選擇。"
+    },
+    "abort": {
+      "new_confirmation": "選擇已變更，請重新開啟選擇畫面。",
+      "reconfigure_successful": "已儲存感測器選擇。"
     }
   },
   "options": {
