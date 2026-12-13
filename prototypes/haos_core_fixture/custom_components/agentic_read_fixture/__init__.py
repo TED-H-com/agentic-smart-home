@@ -21,7 +21,11 @@ ENTITY_IDS = (
     "sensor.fixture_temperature",
     "sensor.fixture_replacement",
     "sensor.fixture_canary",
+    "sensor.ci_native_hallway_temperature",
+    "sensor.ci_unregistered_temperature",
 )
+# Test-only identities. This branch does not generalize source admission.
+_TEST_TEMPLATE = "sensor.ci_native_hallway_temperature"
 # Keep this fixture limited to bounded plain decimals. Do not expand or round values.
 _DECIMAL = re.compile(r"[+-]?[0-9]{1,8}(?:\.[0-9]{1,8})?")
 
@@ -56,7 +60,7 @@ def fixture_entry(hass: HomeAssistant, identifier: str) -> er.RegistryEntry | No
     entry = er.async_get(hass).async_get(identifier)
     if (
         entry is None
-        or entry.platform != PLATFORM
+        or entry.platform != ("template" if entry.entity_id == _TEST_TEMPLATE else PLATFORM)
         or entry.entity_id not in ENTITY_IDS
         or entry.disabled
     ):
@@ -85,6 +89,8 @@ class Probe:
             "sensor.fixture_temperature": "selected",
             "sensor.fixture_replacement": "replacement",
             "sensor.fixture_canary": "canary",
+            _TEST_TEMPLATE: "native",
+            "sensor.ci_unregistered_temperature": "canary",
         }[entry.entity_id])
         state = self.hass.states.get(entry.entity_id)
         if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):

@@ -1,12 +1,12 @@
-name: Disposable HAOS consent and role probe
+name: Disposable HAOS native Template sensor compatibility
 on:
   push:
     branches:
-      - ci-haos-native-consent
+      - ci-haos-native-template
 permissions:
   contents: read
 concurrency:
-  group: haos-native-consent
+  group: haos-native-template
   cancel-in-progress: true
 jobs:
   stock-haos:
@@ -100,12 +100,12 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/haos-ui" --no-audit --no-fund --ignore-scripts playwright@1.66.0
           "$RUNNER_TEMP/haos-ui/node_modules/.bin/playwright" install chromium
-      - name: Verify administrator and standard-account consent roles
+      - name: Verify stock Template source and explicit read
         timeout-minutes: 12
         run: |
           export HAOS_PLAYWRIGHT="$RUNNER_TEMP/haos-ui/node_modules/playwright/index.mjs"
-          node --check scripts/haos-consent-roles.mjs
-          node scripts/haos-consent-roles.mjs
+          node --check scripts/haos-template-sensor.mjs
+          node scripts/haos-template-sensor.mjs
       - name: Stop the disposable guest
         if: always()
         run: |

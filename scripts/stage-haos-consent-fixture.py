@@ -66,7 +66,7 @@ def read_until(sock, pattern, limit=18):
 
 def main():
     if (os.getenv("GITHUB_ACTIONS"), os.getenv("GITHUB_REPOSITORY"), os.getenv("GITHUB_REF")) != (
-        "true", "TED-H-com/agentic-smart-home", "refs/heads/ci-haos-native-consent"
+        "true", "TED-H-com/agentic-smart-home", "refs/heads/ci-haos-native-template"
     ):
         raise SystemExit("Refusing to run outside this disposable GitHub Actions branch")
     target = Path(os.environ["RUNNER_TEMP"])
@@ -97,7 +97,7 @@ def main():
             console.sendall((command + "\n").encode())
             output = read_until(console, rb"\r?\nCONSENT_COUNTS_DONE\r?\n").string
             points = re.findall(
-                rb"(?m)^AGENTIC_FIXTURE_METRIC ([a-f0-9]{32}) (boot|loaded|selected|canary|replacement)\r?$",
+                rb"(?m)^AGENTIC_FIXTURE_METRIC ([a-f0-9]{32}) (boot|loaded|selected|canary|replacement|native)\r?$",
                 output,
             )
             boots = [key for key, event in points if event == b"boot"]
@@ -105,7 +105,7 @@ def main():
                 raise RuntimeError("no fixture startup marker")
             current = boots[-1]
             counts = [event for key, event in points if key == current]
-            print(current.decode(), counts.count(b"loaded"), counts.count(b"selected"), counts.count(b"canary"), counts.count(b"replacement"))
+            print(current.decode(), counts.count(b"loaded"), counts.count(b"selected"), counts.count(b"canary"), counts.count(b"replacement"), counts.count(b"native"))
             return
         if sys.argv[1:]:
             raise RuntimeError("unknown fixture operation")
