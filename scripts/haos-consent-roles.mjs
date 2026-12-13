@@ -319,8 +319,11 @@ try {
 
   phase = "show no-value copy instead of the unavailable sentinel";
   await json("/api/states/sensor.fixture_temperature",{token,data:{
-    state:"unavailable",attributes:{friendly_name:"Hallway test thermometer"},
+    state:"unavailable",attributes:{friendly_name:"Hallway test thermometer",device_class:"temperature",unit_of_measurement:"°C"},
   }});
+  const waiting = await json("/api/states/sensor.fixture_temperature",{token});
+  assert(waiting.state === "unavailable" && waiting.attributes.device_class === "temperature" &&
+    waiting.attributes.unit_of_measurement === "°C","unavailable baseline lost its temperature metadata");
   await configure.click();
   await read.click();
   await readerDialog.getByText("No value is available. Try again later.",{exact:true}).waitFor({state:"visible"});
