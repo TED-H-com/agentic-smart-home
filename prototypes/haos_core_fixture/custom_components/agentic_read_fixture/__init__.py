@@ -15,7 +15,11 @@ from homeassistant.helpers import entity_registry as er
 
 DOMAIN = "agentic_read_fixture"
 PLATFORM = "agentic_fixture_source"
-ENTITY_IDS = ("sensor.fixture_temperature", "sensor.fixture_canary")
+ENTITY_IDS = (
+    "sensor.fixture_temperature",
+    "sensor.fixture_replacement",
+    "sensor.fixture_canary",
+)
 # Keep this fixture limited to bounded plain decimals. Do not expand or round values.
 _DECIMAL = re.compile(r"[+-]?[0-9]{1,8}(?:\.[0-9]{1,8})?")
 

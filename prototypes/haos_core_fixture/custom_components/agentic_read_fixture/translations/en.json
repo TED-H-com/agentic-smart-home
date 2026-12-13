@@ -7,10 +7,21 @@
         "data": {
           "entity": "Test sensor"
         }
+      },
+      "reconfigure": {
+        "title": "Choose another test sensor",
+        "description": "Save a different sensor. No reading is taken here.",
+        "data": {
+          "entity": "Test sensor"
+        }
       }
     },
     "error": {
       "not_available": "That sensor is no longer available; choose another."
+    },
+    "abort": {
+      "new_confirmation": "The selection changed. Open the selection screen again.",
+      "candidate_changed": "The sensor changed. Reopen the picker and choose again."
     }
   },
   "options": {
