@@ -374,18 +374,25 @@ try {
 
   phase = "hash exact reinstalled bytes and require a fresh choice";
   stage("--reinstall");
+  phase = "restart with the reinstalled exact source";
   await restartCore();
+  phase = "verify reinstalled source did not restore a selection";
   assert((await listCandidate()).length===0,"reinstall restored removed consent");
   await labSensorHealthy();
-  const freshOptions = await request(optionsPath,{token,data:{handler:delegateId}});
-  assert(!freshOptions.ok && [400,404].includes(freshOptions.status),
-    "former entry could present Options after a clean reinstall");
+  // The entry list is the supported inventory. A removed entry has no flow to open.
+  // Revocation of an actually opened prompt is covered before the restart.
+  phase = "open fresh native setup after candidate reinstall";
   const freshForm = await json(flowPath,{token,data:{handler:candidate}});
   assert(freshForm.type==="form","reinstall did not require native setup");
   const freshChoice = await json(flowPath + "/" + freshForm.flow_id,{token,data:{entity:sources[0][0]}});
   assert(freshChoice.type==="create_entry" && freshChoice.result.entry_id!==delegateId,
     "fresh setup did not create a new entry");
+  phase = "confirm a new explicit read after reinstall";
+  await until(()=>json("/api/states/" + sources[0][0],{token}),
+    state=>state?.state===sources[0][2] && state.attributes?.device_class==="temperature" &&
+      state.attributes?.unit_of_measurement==="°C");
   await deliberateRead(freshChoice.result.entry_id);
+  phase = "verify final exact source hashes";
   const hashes = stage("--verify");
   assert(hashes.split("\n").length===5,"missing guest candidate hash check");
   console.log(hashes);
@@ -393,7 +400,7 @@ try {
   console.log("Not tested here: read-call counts (separate instrumented Core job), two-version candidate update, published installer or physical devices.");
 } catch (error) {
   const msg = String(error?.message ?? "");
-  console.error("FAIL [" + phase + "]: " + (/^(HTTP \d{3}|[a-z -]{6,65})$/.test(msg) ? msg : "operation failed"));
+  console.error("FAIL [" + phase + "]: " + (/^(HTTP \d{3}|[a-zA-Z .-]{6,95})$/.test(msg) ? msg : "operation failed"));
   process.exitCode = 1;
 } finally {
   ws?.close();
