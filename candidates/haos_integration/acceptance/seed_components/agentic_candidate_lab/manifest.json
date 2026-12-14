@@ -1,0 +1,8 @@
+{
+  "domain": "agentic_candidate_lab",
+  "name": "Candidate Acceptance Lab Source",
+  "config_flow": true,
+  "iot_class": "local_polling",
+  "single_config_entry": true,
+  "version": "0.0.1"
+}

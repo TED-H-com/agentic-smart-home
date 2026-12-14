@@ -1,0 +1,231 @@
+// This fixture touches only the throwaway GitHub runner's loopback HAOS guest.
+import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { pathToFileURL } from "node:url";
+
+const base = "http://127.0.0.1:18123";
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+let phase = "preview revision check";
+let ws;
+let browser;
+
+function assert(ok, code) {
+  if (!ok) throw new Error(code);
+}
+async function request(path, { token, data, fields, method } = {}) {
+  assert(path.startsWith("/") && !path.startsWith("//"), "refusing non-loopback path");
+  const headers = {};
+  if (token) headers.Authorization = "Bearer " + token;
+  let body;
+  if (fields) body = new URLSearchParams(fields);
+  if (data) { body = JSON.stringify(data); headers["Content-Type"] = "application/json"; }
+  return fetch(base + path, { headers, body, method: method ?? (body !== undefined ? "POST" : "GET"),
+    redirect: "manual", signal: AbortSignal.timeout(20000) });
+}
+async function json(path, options) {
+  const result = await request(path, options);
+  assert(result.ok, "HTTP " + result.status);
+  return result.json();
+}
+
+function connect(token) {
+  ws = new WebSocket(base.replace(/^http:/, "ws:") + "/api/websocket");
+  let seq = 0;
+  const pending = new Map();
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("WebSocket auth deadline")), 15000);
+    ws.addEventListener("error", () => { clearTimeout(timer); reject(new Error("WebSocket transport failure")); });
+    ws.addEventListener("message", (event) => {
+      let m;
+      try { m = JSON.parse(event.data); } catch { return; }
+      if (m.type === "auth_required") ws.send(JSON.stringify({type:"auth", access_token:token}));
+      if (m.type === "auth_invalid") { clearTimeout(timer); reject(new Error("WebSocket denied")); }
+      if (m.type === "auth_ok") {
+        clearTimeout(timer);
+        resolve((message, limit = 30000) => new Promise((success, failure) => {
+          const id = ++seq;
+          const deadline = setTimeout(() => { pending.delete(id); failure(new Error("WebSocket command deadline")); }, limit);
+          pending.set(id, (reply) => {
+            clearTimeout(deadline);
+            if (reply.success) success(reply.result);
+            else {
+              const code = reply.error?.code;
+              failure(new Error("WebSocket command rejected" + (/^[a-z_]+$/.test(code ?? "") ? " " + code : "")));
+            }
+          });
+          ws.send(JSON.stringify({ id, ...message }));
+        }));
+      }
+      if (m.type === "result" && pending.has(m.id)) {
+        const callback = pending.get(m.id);
+        pending.delete(m.id);
+        callback(m);
+      }
+    });
+  });
+}
+
+async function until(get, match, attempts = 20) {
+  for (let i = 0; i < attempts; i++) {
+    let value;
+    try { value = await get(); } catch { value = undefined; }
+    if (value !== undefined && match(value)) return value;
+    await pause(3000);
+  }
+  throw new Error("state did not converge");
+}
+
+try {
+  assert(process.env.GITHUB_ACTIONS === "true" &&
+    process.env.GITHUB_REPOSITORY === "TED-H-com/agentic-smart-home" &&
+    process.env.GITHUB_REF === "refs/heads/candidate/haos-native-temperature", "not the isolated candidate runner");
+  phase = "stock HAOS test-owner onboarding";
+  const steps = await json("/api/onboarding");
+  assert(steps.some((step) => step.step === "user" && step.done === false), "not a fresh guest");
+  const client_id = base + "/";
+  const username = "preview_ci";
+  const password = randomBytes(24).toString("hex");
+  const owner = await json("/api/onboarding/users", { data: {
+    name: "Preview CI", username, password, language: "en", client_id,
+  } });
+  assert(typeof owner.auth_code === "string", "missing auth code");
+  const tokenResponse = await json("/auth/token", {fields:{grant_type:"authorization_code",code:owner.auth_code,client_id}});
+  const token = tokenResponse.access_token;
+  assert(typeof token === "string", "missing access token");
+  await json("/api/onboarding/core_config", {token, data:{}});
+  for (const step of ["analytics", "integration"]) {
+    if (!steps.some((s) => s.step === step && !s.done)) continue;
+    await json("/api/onboarding/" + step, {
+      token, data: step === "integration" ? {client_id,redirect_uri:base + "/"} : {},
+    });
+  }
+  console.log("PASS: synthetic owner completed onboarding in a fresh guest.");
+  const call = await connect(token);
+
+  phase = "launch Chromium";
+  const {chromium} = await import(pathToFileURL(process.env.HAOS_PLAYWRIGHT).href);
+  browser = await chromium.launch({headless:true});
+  async function login(user, pass, viewport, role, locale = "en-US", tracker = null) {
+    phase = role + " browser: open stock Home Assistant";
+    const context = await browser.newContext({viewport, locale, serviceWorkers:"block"});
+    if (tracker) {
+      await context.route("**/*", async (route) => {
+        if (new URL(route.request().url()).origin !== base) {
+          // Track attempted requests rather than treating an abort as no attempt.
+          tracker[tracker.phase] += 1;
+          await route.abort();
+        } else {
+          await route.continue();
+        }
+      });
+    }
+    await context.addInitScript((locale) => {
+      localStorage.setItem("selectedLanguage", JSON.stringify(locale));
+    }, locale);;
+    const page = await context.newPage();
+    page.setDefaultTimeout(18000);
+    await page.goto(base + "/", {waitUntil:"domcontentloaded"});
+
+    phase = role + " browser: locate username and password fields";
+    const authFlow = page.locator("ha-auth-flow");
+    const userControl = authFlow.locator('input[autocomplete="username"],input[name="username"]').first();
+    const passwordControl = authFlow.locator('input[autocomplete="current-password"],input[type="password"]').first();
+    await userControl.waitFor({state:"visible"});
+    await passwordControl.waitFor({state:"visible"});
+    await userControl.fill(user);
+    await passwordControl.fill(pass);
+
+    phase = role + " browser: submit Home Assistant login";
+    const submit = authFlow.locator("form .action ha-button").first();
+    await submit.click();
+
+    phase = role + " browser: wait for the authenticated shell";
+    await page.locator("ha-sidebar").waitFor({state:"attached",timeout:30000});
+    await page.waitForFunction(() => Boolean(document.querySelector("home-assistant")?.hass?.user));
+    return page;
+  }
+
+
+
+  phase = "load the separate synthetic source package";
+  const candidate = "agentic_smart_home";
+  const fixture = "agentic_candidate_lab";
+  const flowPath = "/api/config/config_entries/flow";
+  const entriesPath = "/api/config/config_entries/entry";
+  const optionsPath = "/api/config/config_entries/options/flow";
+  const config = await json("/api/config",{token});
+  assert(config.version === "2026.12.2","unexpected Core version");
+  const setup = await json(flowPath,{token,data:{handler:fixture}});
+  assert(setup.type === "form","lab setup missing");
+  assert((await json(flowPath + "/" + setup.flow_id,{token,data:{}})).type === "create_entry","lab setup failed");
+  const sources = [
+    ["sensor.candidate_hallway","Candidate Hallway","23.5"],
+    ["sensor.candidate_office","Candidate Office","19.5"],
+  ];
+  for (const [entity,,sample] of sources) {
+    const state = await until(()=>json("/api/states/" + entity,{token}),
+      value=> value?.attributes?.friendly_name === "Temperature");
+    const record = await call({type:"config/entity_registry/get",entity_id:entity});
+    assert(state.state === sample && state.attributes.device_class === "temperature","unexpected fixture state");
+    assert(record.device_id && record.area_id === null,"fixture should inherit its device area");
+  }
+
+  const page = await login(username,password,{width:390,height:844},"candidate-owner");
+  phase = "choose the intended source by inherited area at phone width";
+  await page.goto(base + "/config/integrations/dashboard/add?domain=" + candidate,{waitUntil:"domcontentloaded"});
+  await page.locator("dialog-box [slot=primaryAction]").first().click();
+  const box = page.locator("dialog-data-entry-flow");
+  await box.getByText("Choose a temperature sensor",{exact:true}).waitFor({state:"visible"});
+  const picker = box.locator("ha-entity-picker");
+  await picker.locator("ha-picker-field").or(picker.getByRole("combobox")).first().click();
+  const rows = picker.locator("ha-picker-combo-box ha-combo-box-item");
+  const hallway = rows.filter({hasText:"Candidate Hallway"});
+  const office = rows.filter({hasText:"Candidate Office"});
+  await hallway.waitFor({state:"visible"});
+  await office.waitFor({state:"visible"});
+  for (const row of [hallway,office]) {
+    assert(await row.getByText("Temperature",{exact:true}).count() === 1,"short name missing from option");
+  }
+  await hallway.click();
+  await box.locator("[slot=primaryAction]").first().click();
+  const entry = await until(async()=> (await json(entriesPath,{token})).find(e=>e.domain===candidate),
+    e=>e?.state==="loaded");
+
+  phase = "confirm an explicit read with inherited room and device";
+  await page.goto(base + "/config/integrations/integration/" + candidate,{waitUntil:"domcontentloaded"});
+  const configure = page.locator("ha-config-entry-row").getByRole("button",{name:"Configure",exact:true});
+  await configure.click();
+  await box.getByText("Confirm to read Candidate Hallway / Wall probe / Temperature once.",{exact:true})
+    .waitFor({state:"visible"});
+  assert(await box.locator("ha-dialog").evaluate(el=>{
+    const rect=el.getBoundingClientRect();
+    return rect.left >= -2 && rect.right <= innerWidth + 2;
+  }),"native prompt outside viewport");
+  await box.getByText("Read once",{exact:true}).click();
+  await box.getByText("Value in Home Assistant: 23.5 °C.",{exact:true}).waitFor({state:"visible"});
+
+  phase = "delete the native configuration and invalidate a pending prompt";
+  const pending = await json(optionsPath,{token,data:{handler:entry.entry_id}});
+  assert(pending.type==="form","could not start old confirmation");
+  await json(entriesPath + "/" + entry.entry_id,{token,method:"DELETE"});
+  const stale = await request(optionsPath + "/" + pending.flow_id,{token,data:{}});
+  if (stale.ok) assert((await stale.json()).reason==="new_confirmation","stale confirmation still accepted");
+  else assert(stale.status===404,"unexpected stale confirmation result");
+  const listing = await json(entriesPath,{token});
+  assert(!listing.some(e=>e.domain===candidate) && listing.some(e=>e.domain===fixture),
+    "native deletion did not remove just the candidate");
+  phase = "verify exact candidate file hashes after the journey";
+  const hashes = execFileSync("python3",["candidates/haos_integration/acceptance/stage.py","--verify"],
+    {timeout:27000,encoding:"utf8",stdio:["ignore","pipe","ignore"]});
+  assert(hashes.trim().split("\n").length===5,"missing guest candidate hash check");
+  console.log(hashes.trim());
+  console.log("PASS: original candidate loaded on stock HAOS; inherited same-name device areas rendered at 390 px; explicit read showed the selected value; native entry deletion invalidated an open prompt.");
+  console.log("Not tested here: read-call counts (separate instrumented Core job), published installer, package removal/update, or physical devices.");
+} catch (error) {
+  const msg = String(error?.message ?? "");
+  console.error("FAIL [" + phase + "]: " + (/^(HTTP \d{3}|[a-z -]{6,65})$/.test(msg) ? msg : "operation failed"));
+  process.exitCode = 1;
+} finally {
+  ws?.close();
+  await browser?.close();
+}
