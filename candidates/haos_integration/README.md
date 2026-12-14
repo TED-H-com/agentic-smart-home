@@ -7,3 +7,15 @@
 - 放行前須在一次性原版 HAOS 重跑原生設定、明確讀取、刪除及版本生命週期，並核對當時使用的未修改程式及雜湊。目錄發佈、安裝體驗、支援版本與授權均尚待獨立驗收。Core 2026.12.2 是此階段的驗證目標，不是已宣告的相容範圍。
 
 目前的 [HAOS App 預覽](../../README.md) 和 [通路驗收](../../docs/HAOS-INSTALL-ACCEPTANCE.md) 不變。
+
+## 分發封裝排演（不發佈）
+
+從包含排演檔案的固定 commit 產生本機 ZIP 與 SHA-256 清單：
+
+```sh
+python3 scripts/rehearse-haos-source.py "$(git rev-parse HEAD)" /tmp/ash-source-rehearsal.zip
+```
+
+ZIP 模擬 GitHub 原始碼封存的外層資料夾；不是 GitHub Release 附件，也不是安裝來源。內容只有同一 commit 的五個整合檔案，以及獨立的雙語 README 和最小 `hacs.json`。現有 App、測試和工具不會進包。指令不會上傳、建立標籤或改動現有套件。
+
+正式驗收必須另外核對 GitHub 實際提供的標籤封存（含是否被 `export-ignore` 省略），並重新驗證核准後的文件／支援連結、授權、版本門檻及實際安裝。此排演保留候選 manifest 的開發文件網址，刻意不填寫未驗證的相容版本，也不宣稱 HACS、hassfest 或 Marketplace 通過。
