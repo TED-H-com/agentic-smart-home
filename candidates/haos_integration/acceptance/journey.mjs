@@ -214,6 +214,107 @@ try {
   const listing = await json(entriesPath,{token});
   assert(!listing.some(e=>e.domain===candidate) && listing.some(e=>e.domain===fixture),
     "native deletion did not remove just the candidate");
+  function pageApi(session, method, path, body) {
+    return session.evaluate(async ({method,path,body}) => {
+      const hass = document.querySelector("home-assistant").hass;
+      const response = await hass.callApiRaw(method,path.slice(5),body);
+      const parse = response.headers.get("content-type")?.includes("application/json");
+      return {ok:response.ok,status:response.status,data:response.ok && parse ? await response.json() : null};
+    },{method,path,body});
+  }
+  async function signInRole(name, group, locale, tracker = null) {
+    const password = randomBytes(24).toString("hex");
+    const response = await call({type:"config/auth/create",name,group_ids:[group]});
+    assert(response?.user?.id,"missing synthetic role");
+    await call({type:"config/auth_provider/homeassistant/create",user_id:response.user.id,username:name,password});
+    return login(name,password,{width:390,height:844},name,locale,tracker);
+  }
+  const tracker = {phase:"setup",setup:0,idle:0,dialog:0};
+  const delegated = await signInRole("candidate_ci_admin","system-admin","zh-TW",tracker);
+  const standard = await signInRole("candidate_ci_standard","system-users","en-US");
+  phase = "verify both stock roles are authenticated and delegated admin is not owner";
+  await delegated.waitForFunction(()=>document.querySelector("home-assistant")?.hass?.locale?.language==="zh-Hant");
+  async function role(session) {
+    return session.evaluate(()=>{
+      const user = document.querySelector("home-assistant").hass.user;
+      return {admin:user.is_admin,owner:user.is_owner};
+    });
+  }
+  const adminRole = await role(delegated);
+  const standardRole = await role(standard);
+  assert(adminRole.admin===true && adminRole.owner===false && standardRole.admin===false,
+    "candidate role setup is not distinct");
+  for (const session of [delegated,standard]) {
+    assert((await pageApi(session,"GET","/api/")).ok,"authenticated control API failed");
+  }
+
+  phase = "configure the exact candidate as the Traditional Chinese delegated admin";
+  const delegateSetup = await pageApi(delegated,"POST",flowPath,{handler:candidate});
+  assert(delegateSetup.ok && delegateSetup.data.type==="form","delegated admin setup did not open");
+  const delegateEntry = await pageApi(delegated,"POST",flowPath + "/" + delegateSetup.data.flow_id,
+    {entity:sources[0][0]});
+  assert(delegateEntry.ok && delegateEntry.data.type==="create_entry","delegated admin could not save");
+  const delegateId = delegateEntry.data.result.entry_id;
+  const delegatePrompt = await pageApi(delegated,"POST",optionsPath,{handler:delegateId});
+  assert(delegatePrompt.ok && delegatePrompt.data.type==="form","delegated admin cannot open read");
+  const activeFlowPath = optionsPath + "/" + delegatePrompt.data.flow_id;
+
+  phase = "verify standard role cannot initiate or submit candidate Options";
+  for (const [method,path,body] of [
+    ["POST",optionsPath,{handler:delegateId}],
+    ["GET",activeFlowPath,undefined],
+    ["POST",activeFlowPath,{}],
+  ]) {
+    const denied = await pageApi(standard,method,path,body);
+    assert(!denied.ok && [401,403].includes(denied.status) && denied.data===null,
+      "standard role could access the candidate read workflow");
+  }
+  console.log("PASS: authenticated standard role denied opening, fetching or submitting native candidate Options.");
+
+  phase = "zh-Hant delegated admin confirms one visible contextual read";
+  tracker.phase = "idle";
+  await delegated.goto(base + "/config/integrations/integration/" + candidate,{waitUntil:"domcontentloaded"});
+  const zhBox = delegated.locator("dialog-data-entry-flow");
+  const zhConfigure = delegated.locator("ha-config-entry-row ha-icon-button").first();
+  await zhConfigure.waitFor({state:"visible"});
+  await pause(300);
+  tracker.phase = "dialog";
+  const label = (area)=>zhBox.getByText("確認後，只讀取「" + area + " / Wall probe / Temperature」一次。",{exact:true});
+  const readZh = zhBox.getByText("讀取一次",{exact:true});
+  const closeZh = zhBox.getByRole("button",{name:"關閉",exact:true}).first();
+  await zhConfigure.click();
+  await label("Candidate Hallway").waitFor({state:"visible"});
+  await readZh.click();
+  const valueZh = zhBox.getByText("Home Assistant 中的數值：23.5 °C。",{exact:true});
+  await valueZh.waitFor({state:"visible"});
+  await closeZh.click();
+  await zhBox.waitFor({state:"hidden"});
+
+  phase = "zh-Hant stale confirmation displays one short recovery instruction";
+  await zhConfigure.click();
+  await label("Candidate Hallway").waitFor({state:"visible"});
+  const fixtureAreas = await call({type:"config/area_registry/list"});
+  const hallwayId = fixtureAreas.find(area=>area.name==="Candidate Hallway")?.area_id;
+  assert(typeof hallwayId==="string","synthetic hallway area not found");
+  await call({type:"config/area_registry/update",area_id:hallwayId,name:"Candidate Corridor"});
+  await readZh.click();
+  const recovery = zhBox.getByText("感測器或顯示名稱已變更，請重新開啟讀取畫面。",{exact:true});
+  await recovery.waitFor({state:"visible"});
+  assert(await recovery.count()===1 && await valueZh.count()===0 &&
+    await zhBox.getByText(/new_confirmation|Traceback/).count()===0,
+    "stale prompt showed duplicate instructions, a value, or raw error text");
+  await closeZh.click();
+  await zhBox.waitFor({state:"hidden"});
+  await zhConfigure.click();
+  await label("Candidate Corridor").waitFor({state:"visible"});
+  await readZh.click();
+  await valueZh.waitFor({state:"visible"});
+  await pause(400);
+  assert(tracker.dialog===0,"candidate dialog attempted an off-origin HTTP request");
+  console.log("PASS: 390 px zh-Hant delegated admin saw one contextual read action, the selected value, and a short stale-prompt recovery message.");
+  console.log("Tracked zh-Hant browser off-origin attempts: setup",tracker.setup,"idle",tracker.idle,"dialog",tracker.dialog);
+  await json(entriesPath + "/" + delegateId,{token,method:"DELETE"});
+
   phase = "verify exact candidate file hashes after the journey";
   const hashes = execFileSync("python3",["candidates/haos_integration/acceptance/stage.py","--verify"],
     {timeout:27000,encoding:"utf8",stdio:["ignore","pipe","ignore"]});
