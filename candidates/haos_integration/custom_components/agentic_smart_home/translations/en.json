@@ -1,0 +1,41 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Choose a temperature sensor",
+        "description": "Choose one sensor. Its value is read only when you confirm a read. No devices are controlled.",
+        "data": {
+          "entity": "Temperature sensor"
+        }
+      },
+      "reconfigure": {
+        "title": "Choose another temperature sensor",
+        "description": "Save a different sensor. No reading is taken here.",
+        "data": {
+          "entity": "Temperature sensor"
+        }
+      }
+    },
+    "abort": {
+      "new_confirmation": "The selection changed. Open the selection screen again.",
+      "candidate_changed": "The sensor changed. Reopen the picker and choose again.",
+      "no_eligible_sensors": "No supported temperature sensors are available. Check that Home Assistant has a named, enabled temperature sensor."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Read temperature",
+        "description": "Confirm to read {sensor} once.",
+        "submit": "Read once"
+      }
+    },
+    "abort": {
+      "new_confirmation": "The sensor or its label changed. Open the read prompt again.",
+      "read_unavailable": "No value is available. Try again later.",
+      "read_complete": "Value in Home Assistant: {sample}.",
+      "read_unsupported": "This reading isn’t supported. Use Reconfigure to choose another temperature sensor.",
+      "selection_unavailable": "The saved sensor is no longer eligible. Use Reconfigure to choose another temperature sensor."
+    }
+  }
+}

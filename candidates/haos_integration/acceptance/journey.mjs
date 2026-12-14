@@ -1,0 +1,459 @@
+// This fixture touches only the throwaway GitHub runner's loopback HAOS guest.
+import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { pathToFileURL } from "node:url";
+
+const base = "http://127.0.0.1:18123";
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+let phase = "preview revision check";
+let ws;
+let browser;
+
+function assert(ok, code) {
+  if (!ok) throw new Error(code);
+}
+async function request(path, { token, data, fields, method } = {}) {
+  assert(path.startsWith("/") && !path.startsWith("//"), "refusing non-loopback path");
+  const headers = {};
+  if (token) headers.Authorization = "Bearer " + token;
+  let body;
+  if (fields) body = new URLSearchParams(fields);
+  if (data) { body = JSON.stringify(data); headers["Content-Type"] = "application/json"; }
+  return fetch(base + path, { headers, body, method: method ?? (body !== undefined ? "POST" : "GET"),
+    redirect: "manual", signal: AbortSignal.timeout(20000) });
+}
+async function json(path, options) {
+  const result = await request(path, options);
+  assert(result.ok, "HTTP " + result.status);
+  return result.json();
+}
+
+function connect(token) {
+  ws = new WebSocket(base.replace(/^http:/, "ws:") + "/api/websocket");
+  let seq = 0;
+  const pending = new Map();
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("WebSocket auth deadline")), 15000);
+    ws.addEventListener("error", () => { clearTimeout(timer); reject(new Error("WebSocket transport failure")); });
+    ws.addEventListener("message", (event) => {
+      let m;
+      try { m = JSON.parse(event.data); } catch { return; }
+      if (m.type === "auth_required") ws.send(JSON.stringify({type:"auth", access_token:token}));
+      if (m.type === "auth_invalid") { clearTimeout(timer); reject(new Error("WebSocket denied")); }
+      if (m.type === "auth_ok") {
+        clearTimeout(timer);
+        resolve((message, limit = 30000) => new Promise((success, failure) => {
+          const id = ++seq;
+          const deadline = setTimeout(() => { pending.delete(id); failure(new Error("WebSocket command deadline")); }, limit);
+          pending.set(id, (reply) => {
+            clearTimeout(deadline);
+            if (reply.success) success(reply.result);
+            else {
+              const code = reply.error?.code;
+              failure(new Error("WebSocket command rejected" + (/^[a-z_]+$/.test(code ?? "") ? " " + code : "")));
+            }
+          });
+          ws.send(JSON.stringify({ id, ...message }));
+        }));
+      }
+      if (m.type === "result" && pending.has(m.id)) {
+        const callback = pending.get(m.id);
+        pending.delete(m.id);
+        callback(m);
+      }
+    });
+  });
+}
+
+async function until(get, match, attempts = 20) {
+  for (let i = 0; i < attempts; i++) {
+    let value;
+    try { value = await get(); } catch { value = undefined; }
+    if (value !== undefined && match(value)) return value;
+    await pause(3000);
+  }
+  throw new Error("state did not converge");
+}
+
+try {
+  assert(process.env.GITHUB_ACTIONS === "true" &&
+    process.env.GITHUB_REPOSITORY === "TED-H-com/agentic-smart-home" &&
+    process.env.GITHUB_REF === "refs/heads/candidate/haos-native-temperature", "not the isolated candidate runner");
+  phase = "stock HAOS test-owner onboarding";
+  const steps = await json("/api/onboarding");
+  assert(steps.some((step) => step.step === "user" && step.done === false), "not a fresh guest");
+  const client_id = base + "/";
+  const username = "preview_ci";
+  const password = randomBytes(24).toString("hex");
+  const owner = await json("/api/onboarding/users", { data: {
+    name: "Preview CI", username, password, language: "en", client_id,
+  } });
+  assert(typeof owner.auth_code === "string", "missing auth code");
+  const tokenResponse = await json("/auth/token", {fields:{grant_type:"authorization_code",code:owner.auth_code,client_id}});
+  const token = tokenResponse.access_token;
+  assert(typeof token === "string", "missing access token");
+  await json("/api/onboarding/core_config", {token, data:{}});
+  for (const step of ["analytics", "integration"]) {
+    if (!steps.some((s) => s.step === step && !s.done)) continue;
+    await json("/api/onboarding/" + step, {
+      token, data: step === "integration" ? {client_id,redirect_uri:base + "/"} : {},
+    });
+  }
+  console.log("PASS: synthetic owner completed onboarding in a fresh guest.");
+  let call = await connect(token);
+
+  phase = "launch Chromium";
+  const {chromium} = await import(pathToFileURL(process.env.HAOS_PLAYWRIGHT).href);
+  browser = await chromium.launch({headless:true});
+  async function login(user, pass, viewport, role, locale = "en-US", tracker = null) {
+    phase = role + " browser: open stock Home Assistant";
+    const context = await browser.newContext({viewport, locale, serviceWorkers:"block"});
+    if (tracker) {
+      await context.route("**/*", async (route) => {
+        if (new URL(route.request().url()).origin !== base) {
+          // Track attempted requests rather than treating an abort as no attempt.
+          tracker[tracker.phase] += 1;
+          await route.abort();
+        } else {
+          await route.continue();
+        }
+      });
+    }
+    await context.addInitScript((locale) => {
+      localStorage.setItem("selectedLanguage", JSON.stringify(locale));
+    }, locale);;
+    const page = await context.newPage();
+    page.setDefaultTimeout(18000);
+    await page.goto(base + "/", {waitUntil:"domcontentloaded"});
+
+    phase = role + " browser: locate username and password fields";
+    const authFlow = page.locator("ha-auth-flow");
+    const userControl = authFlow.locator('input[autocomplete="username"],input[name="username"]').first();
+    const passwordControl = authFlow.locator('input[autocomplete="current-password"],input[type="password"]').first();
+    await userControl.waitFor({state:"visible"});
+    await passwordControl.waitFor({state:"visible"});
+    await userControl.fill(user);
+    await passwordControl.fill(pass);
+
+    phase = role + " browser: submit Home Assistant login";
+    const submit = authFlow.locator("form .action ha-button").first();
+    await submit.click();
+
+    phase = role + " browser: wait for the authenticated shell";
+    await page.locator("ha-sidebar").waitFor({state:"attached",timeout:30000});
+    await page.waitForFunction(() => Boolean(document.querySelector("home-assistant")?.hass?.user));
+    return page;
+  }
+
+
+
+  phase = "load the separate synthetic source package";
+  const candidate = "agentic_smart_home";
+  const fixture = "agentic_candidate_lab";
+  const flowPath = "/api/config/config_entries/flow";
+  const entriesPath = "/api/config/config_entries/entry";
+  const optionsPath = "/api/config/config_entries/options/flow";
+  const config = await json("/api/config",{token});
+  assert(config.version === "2026.12.2","unexpected Core version");
+  const setup = await json(flowPath,{token,data:{handler:fixture}});
+  assert(setup.type === "form","lab setup missing");
+  assert((await json(flowPath + "/" + setup.flow_id,{token,data:{}})).type === "create_entry","lab setup failed");
+  const sources = [
+    ["sensor.candidate_hallway","Candidate Hallway","23.5"],
+    ["sensor.candidate_office","Candidate Office","19.5"],
+  ];
+  for (const [entity,,sample] of sources) {
+    const state = await until(()=>json("/api/states/" + entity,{token}),
+      value=> value?.attributes?.friendly_name === "Temperature");
+    const record = await call({type:"config/entity_registry/get",entity_id:entity});
+    assert(state.state === sample && state.attributes.device_class === "temperature","unexpected fixture state");
+    assert(record.device_id && record.area_id === null,"fixture should inherit its device area");
+  }
+
+  const page = await login(username,password,{width:390,height:844},"candidate-owner");
+  phase = "choose the intended source by inherited area at phone width";
+  await page.goto(base + "/config/integrations/dashboard/add?domain=" + candidate,{waitUntil:"domcontentloaded"});
+  await page.locator("dialog-box [slot=primaryAction]").first().click();
+  const box = page.locator("dialog-data-entry-flow");
+  await box.getByText("Choose a temperature sensor",{exact:true}).waitFor({state:"visible"});
+  const picker = box.locator("ha-entity-picker");
+  await picker.locator("ha-picker-field").or(picker.getByRole("combobox")).first().click();
+  const rows = picker.locator("ha-picker-combo-box ha-combo-box-item");
+  const hallway = rows.filter({hasText:"Candidate Hallway"});
+  const office = rows.filter({hasText:"Candidate Office"});
+  await hallway.waitFor({state:"visible"});
+  await office.waitFor({state:"visible"});
+  for (const row of [hallway,office]) {
+    assert(await row.getByText("Temperature",{exact:true}).count() === 1,"short name missing from option");
+  }
+  const mainProbe = rows.filter({hasText:"Candidate Workshop"});
+  await mainProbe.getByText("Workshop thermostat",{exact:true}).waitFor({state:"visible"});
+  console.log("PASS: native picker offered a primary temperature entity named only by its associated device.");
+  await hallway.click();
+  await box.locator("[slot=primaryAction]").first().click();
+  const entry = await until(async()=> (await json(entriesPath,{token})).find(e=>e.domain===candidate),
+    e=>e?.state==="loaded");
+
+  phase = "confirm an explicit read with inherited room and device";
+  await page.goto(base + "/config/integrations/integration/" + candidate,{waitUntil:"domcontentloaded"});
+  const configure = page.locator("ha-config-entry-row").getByRole("button",{name:"Configure",exact:true});
+  await configure.click();
+  await box.getByText("Confirm to read Candidate Hallway / Wall probe / Temperature once.",{exact:true})
+    .waitFor({state:"visible"});
+  assert(await box.locator("ha-dialog").evaluate(el=>{
+    const rect=el.getBoundingClientRect();
+    return rect.left >= -2 && rect.right <= innerWidth + 2;
+  }),"native prompt outside viewport");
+  await box.getByText("Read once",{exact:true}).click();
+  await box.getByText("Value in Home Assistant: 23.5 °C.",{exact:true}).waitFor({state:"visible"});
+
+  phase = "delete the native configuration and invalidate a pending prompt";
+  const pending = await json(optionsPath,{token,data:{handler:entry.entry_id}});
+  assert(pending.type==="form","could not start old confirmation");
+  await json(entriesPath + "/" + entry.entry_id,{token,method:"DELETE"});
+  const stale = await request(optionsPath + "/" + pending.flow_id,{token,data:{}});
+  if (stale.ok) assert((await stale.json()).reason==="new_confirmation","stale confirmation still accepted");
+  else assert(stale.status===404,"unexpected stale confirmation result");
+  const listing = await json(entriesPath,{token});
+  assert(!listing.some(e=>e.domain===candidate) && listing.some(e=>e.domain===fixture),
+    "native deletion did not remove just the candidate");
+  function pageApi(session, method, path, body) {
+    return session.evaluate(async ({method,path,body}) => {
+      const hass = document.querySelector("home-assistant").hass;
+      const response = await hass.callApiRaw(method,path.slice(5),body);
+      const parse = response.headers.get("content-type")?.includes("application/json");
+      return {ok:response.ok,status:response.status,data:response.ok && parse ? await response.json() : null};
+    },{method,path,body});
+  }
+  async function signInRole(name, group, locale, tracker = null) {
+    const password = randomBytes(24).toString("hex");
+    const response = await call({type:"config/auth/create",name,group_ids:[group]});
+    assert(response?.user?.id,"missing synthetic role");
+    await call({type:"config/auth_provider/homeassistant/create",user_id:response.user.id,username:name,password});
+    return login(name,password,{width:390,height:844},name,locale,tracker);
+  }
+  const tracker = {phase:"setup",setup:0,idle:0,dialog:0};
+  const delegated = await signInRole("candidate_ci_admin","system-admin","zh-TW",tracker);
+  const standard = await signInRole("candidate_ci_standard","system-users","en-US");
+  phase = "verify both stock roles are authenticated and delegated admin is not owner";
+  await delegated.waitForFunction(()=>document.querySelector("home-assistant")?.hass?.locale?.language==="zh-Hant");
+  async function role(session) {
+    return session.evaluate(()=>{
+      const user = document.querySelector("home-assistant").hass.user;
+      return {admin:user.is_admin,owner:user.is_owner};
+    });
+  }
+  const adminRole = await role(delegated);
+  const standardRole = await role(standard);
+  assert(adminRole.admin===true && adminRole.owner===false && standardRole.admin===false,
+    "candidate role setup is not distinct");
+  for (const session of [delegated,standard]) {
+    assert((await pageApi(session,"GET","/api/")).ok,"authenticated control API failed");
+  }
+
+  phase = "configure the exact candidate as the Traditional Chinese delegated admin";
+  const delegateSetup = await pageApi(delegated,"POST",flowPath,{handler:candidate});
+  assert(delegateSetup.ok && delegateSetup.data.type==="form","delegated admin setup did not open");
+  const delegateEntry = await pageApi(delegated,"POST",flowPath + "/" + delegateSetup.data.flow_id,
+    {entity:sources[0][0]});
+  assert(delegateEntry.ok && delegateEntry.data.type==="create_entry","delegated admin could not save");
+  const delegateId = delegateEntry.data.result.entry_id;
+  const delegatePrompt = await pageApi(delegated,"POST",optionsPath,{handler:delegateId});
+  assert(delegatePrompt.ok && delegatePrompt.data.type==="form","delegated admin cannot open read");
+  const activeFlowPath = optionsPath + "/" + delegatePrompt.data.flow_id;
+
+  phase = "verify standard role cannot initiate or submit candidate Options";
+  for (const [method,path,body] of [
+    ["POST",optionsPath,{handler:delegateId}],
+    ["GET",activeFlowPath,undefined],
+    ["POST",activeFlowPath,{}],
+  ]) {
+    const denied = await pageApi(standard,method,path,body);
+    assert(!denied.ok && [401,403].includes(denied.status) && denied.data===null,
+      "standard role could access the candidate read workflow");
+  }
+  console.log("PASS: authenticated standard role denied opening, fetching or submitting native candidate Options.");
+
+  phase = "zh-Hant delegated admin confirms one visible contextual read";
+  tracker.phase = "idle";
+  await delegated.goto(base + "/config/integrations/integration/" + candidate,{waitUntil:"domcontentloaded"});
+  const zhBox = delegated.locator("dialog-data-entry-flow");
+  const zhConfigure = delegated.locator("ha-config-entry-row ha-icon-button").first();
+  await zhConfigure.waitFor({state:"visible"});
+  await pause(300);
+  tracker.phase = "dialog";
+  const label = (area)=>zhBox.getByText("確認後，只讀取「" + area + " / Wall probe / Temperature」一次。",{exact:true});
+  const readZh = zhBox.getByText("讀取一次",{exact:true});
+  const closeZh = zhBox.getByRole("button",{name:"關閉",exact:true}).first();
+  await zhConfigure.click();
+  await label("Candidate Hallway").waitFor({state:"visible"});
+  await readZh.click();
+  const valueZh = zhBox.getByText("Home Assistant 中的數值：23.5 °C。",{exact:true});
+  await valueZh.waitFor({state:"visible"});
+  await closeZh.click();
+  await zhBox.waitFor({state:"hidden"});
+
+  phase = "zh-Hant stale confirmation displays one short recovery instruction";
+  await zhConfigure.click();
+  await label("Candidate Hallway").waitFor({state:"visible"});
+  const fixtureAreas = await call({type:"config/area_registry/list"});
+  const hallwayId = fixtureAreas.find(area=>area.name==="Candidate Hallway")?.area_id;
+  assert(typeof hallwayId==="string","synthetic hallway area not found");
+  await call({type:"config/area_registry/update",area_id:hallwayId,name:"Candidate Corridor"});
+  await readZh.click();
+  const recovery = zhBox.getByText("感測器或顯示名稱已變更，請重新開啟讀取畫面。",{exact:true});
+  await recovery.waitFor({state:"visible"});
+  assert(await recovery.count()===1 && await valueZh.count()===0 &&
+    await zhBox.getByText(/new_confirmation|Traceback/).count()===0,
+    "stale prompt showed duplicate instructions, a value, or raw error text");
+  await closeZh.click();
+  await zhBox.waitFor({state:"hidden"});
+  await zhConfigure.click();
+  await label("Candidate Corridor").waitFor({state:"visible"});
+  await readZh.click();
+  await valueZh.waitFor({state:"visible"});
+  await pause(400);
+  assert(tracker.dialog===0,"candidate dialog attempted an off-origin HTTP request");
+  console.log("PASS: 390 px zh-Hant delegated admin saw one contextual read action, the selected value, and a short stale-prompt recovery message.");
+  console.log("Tracked zh-Hant browser off-origin attempts: setup",tracker.setup,"idle",tracker.idle,"dialog",tracker.dialog);
+
+  // Restore the synthetic lab area so its own restart setup stays idempotent.
+  await call({type:"config/area_registry/update",area_id:hallwayId,name:"Candidate Hallway"});
+  // Park the verified non-owner session across Core restarts without a live WebSocket.
+  tracker.phase = "idle";
+  await delegated.goto("about:blank");
+  for (const openPage of [page,standard]) await openPage.context().close();
+  const version = "2026.12.2";
+  const stage = flag => execFileSync("python3",["candidates/haos_integration/acceptance/stage.py",flag],
+    {timeout:185000,encoding:"utf8",stdio:["ignore","pipe","ignore"]}).trim();
+  const listCandidate = async () => (await json(entriesPath,{token})).filter(entry=>entry.domain===candidate);
+  const labSensorHealthy = async () => await until(()=>json("/api/states/" + sources[1][0],{token}),
+    sample=>sample?.state===sources[1][2] && sample.attributes?.device_class==="temperature");
+  async function restartCore() {
+    const before=stage("--core-process");
+    assert(/^[1-9]\d+ \d\S+$/.test(before),"no initial Core process marker");
+    stage("--restart");
+    const after=await until(()=>stage("--core-process"),value=>value!==before && /^[1-9]\d+ \d\S+$/.test(value),15);
+    assert(after!==before,"Core process did not change");
+    return until(()=>json("/api/config",{token}),cfg=>cfg.state==="RUNNING" && cfg.version===version,20);
+  }
+  async function deliberateRead(id) {
+    const form=await json(optionsPath,{token,data:{handler:id}});
+    assert(form.type==="form" && form.description_placeholders?.sensor?.includes("Candidate Hallway"),
+      "saved contextual selection did not survive");
+    const read=await json(optionsPath+"/"+form.flow_id,{token,data:{}});
+    const reason = read.reason;
+    if (reason !== "read_complete") {
+      const known = ["read_unavailable","read_unsupported","new_confirmation","selection_unavailable"];
+      console.error("Candidate explicit read outcome:",known.includes(reason) ? reason : "unexpected");
+    }
+    assert(reason==="read_complete","confirmed candidate read did not complete");
+    // This is the raw Options API field. The browser test above checks rendered punctuation.
+    assert(read.description_placeholders?.sample==="23&#46;5 &#176;C",
+      "confirmed candidate API sample does not match the selected fixture");
+  }
+
+  phase = "same-byte restart preserves the active registry-bound selection";
+  await restartCore();
+  const kept=await listCandidate();
+  assert(kept.length===1 && kept[0].entry_id===delegateId && kept[0].state==="loaded",
+    "active configured selection did not survive restart");
+  await labSensorHealthy();
+  await deliberateRead(delegateId);
+  console.log("PASS: same-byte Core restart preserved the selected entry and the separate source.");
+
+  phase = "removed selection stays absent across an ordinary Core restart";
+  await json(entriesPath + "/" + delegateId,{token,method:"DELETE"});
+  assert((await listCandidate()).length===0,"native entry removal not reflected");
+  await restartCore();
+  assert((await listCandidate()).length===0,"ordinary restart restored removed consent");
+  await labSensorHealthy();
+  console.log("PASS: restarting with candidate files present did not revive removed consent.");
+
+  phase = "remove exact source files and restart without affecting the separate source";
+  stage("--remove");
+  const readyWithout = await restartCore();
+  stage("--absent");
+  assert(!readyWithout.components.includes(candidate) && (await listCandidate()).length===0,
+    "removed candidate still loaded or configured");
+  await labSensorHealthy();
+
+  phase = "hash exact reinstalled bytes and require a fresh choice";
+  stage("--reinstall");
+  phase = "restart with the reinstalled exact source";
+  await restartCore();
+  phase = "verify reinstalled source did not restore a selection";
+  assert((await listCandidate()).length===0,"reinstall restored removed consent");
+  await labSensorHealthy();
+  // The entry list is the supported inventory. A removed entry has no flow to open.
+  // Revocation of an actually opened prompt is covered before the restart.
+  phase = "open fresh native setup after candidate reinstall";
+  const freshForm = await json(flowPath,{token,data:{handler:candidate}});
+  assert(freshForm.type==="form","reinstall did not require native setup");
+  const freshChoice = await json(flowPath + "/" + freshForm.flow_id,{token,data:{entity:sources[0][0]}});
+  assert(freshChoice.type==="create_entry" && freshChoice.result.entry_id!==delegateId,
+    "fresh setup did not create a new entry");
+  phase = "confirm a new explicit read after reinstall";
+  await until(()=>json("/api/states/" + sources[0][0],{token}),
+    state=>state?.state===sources[0][2] && state.attributes?.device_class==="temperature" &&
+      state.attributes?.unit_of_measurement==="°C");
+  await deliberateRead(freshChoice.result.entry_id);
+  phase = "verify final exact source hashes";
+  const hashes = stage("--verify");
+  assert(hashes.split("\n").length===5,"missing guest candidate hash check");
+  console.log(hashes);
+  console.log("PASS: same-byte clean reinstall required fresh selection and confirmation; separate lab sensor survived file removal and restarts.");
+  phase = "resume the existing delegated session after Core restart";
+  call = await connect(token);
+  const recoveryAdmin = delegated;
+  await recoveryAdmin.goto(base + "/config/integrations/integration/" + candidate,{waitUntil:"domcontentloaded"});
+  await recoveryAdmin.waitForFunction(()=>{
+    const hass=document.querySelector("home-assistant")?.hass;
+    return hass?.locale?.language==="zh-Hant" && hass.user?.is_admin===true && hass.user.is_owner===false;
+  });
+  assert((await pageApi(recoveryAdmin,"GET","/api/")).ok,"delegated session lost after restart");
+  phase = "zh-Hant recover from an ineligible source using the native menu";
+  const recoverRow = recoveryAdmin.locator("ha-config-entry-row");
+  const recoverBox = recoveryAdmin.locator("dialog-data-entry-flow");
+  const prior = await pageApi(recoveryAdmin,"POST",optionsPath,{handler:freshChoice.result.entry_id});
+  assert(prior.ok && prior.data.type==="form","could not start a prompt before source eligibility changed");
+  await call({type:"config/entity_registry/update",entity_id:sources[0][0],device_class:"temperature_delta"});
+  await recoverRow.locator("ha-icon-button").first().click();
+  await recoverBox.getByText("已儲存的感測器不再符合條件，請用「重新設定」改選溫度感測器。",{exact:true})
+    .waitFor({state:"visible"});
+  await recoverBox.getByRole("button",{name:"關閉",exact:true}).first().click();
+  await recoverBox.waitFor({state:"hidden"});
+  await recoverRow.locator("ha-dropdown ha-icon-button").first().click();
+  const reconfigure = recoverRow.locator('ha-dropdown-item[value="reconfigure"]');
+  assert((await reconfigure.innerText()).trim()==="重新設定","native reconfigure label differed from the hint");
+  await reconfigure.click();
+  await recoverBox.getByText("改選溫度感測器",{exact:true}).waitFor({state:"visible"});
+  const recoverPicker = recoverBox.locator("ha-entity-picker");
+  await recoverPicker.locator("ha-picker-field").or(recoverPicker.getByRole("combobox")).first().click();
+  await recoverPicker.locator("ha-picker-combo-box ha-combo-box-item").filter({hasText:"Candidate Office"}).click();
+  await recoverBox.locator("[slot=primaryAction]").first().click();
+
+  phase = "read replacement on the original integration entry";
+  const existing = await until(listCandidate,items=>items.length===1 &&
+    items[0].entry_id===freshChoice.result.entry_id && items[0].state==="loaded");
+  assert(existing.length===1,"replacement did not keep one candidate entry");
+  const older = await pageApi(recoveryAdmin,"POST",optionsPath+"/"+prior.data.flow_id,{});
+  assert((older.ok && older.data.reason==="new_confirmation") || (!older.ok && older.status===404),
+    "old prompt could still produce a result after replacement");
+  await recoveryAdmin.goto(base + "/config/integrations/integration/" + candidate,{waitUntil:"domcontentloaded"});
+  await recoverRow.locator("ha-icon-button").first().click();
+  await recoverBox.getByText("確認後，只讀取「Candidate Office / Portable probe / Temperature」一次。",{exact:true})
+    .waitFor({state:"visible"});
+  await recoverBox.getByText("讀取一次",{exact:true}).click();
+  await recoverBox.getByText("Home Assistant 中的數值：19.5 °C。",{exact:true}).waitFor({state:"visible"});
+  console.log("PASS: exact candidate showed the localized recovery hint; native reconfigure kept the entry, rejected the old prompt and explicitly read Office.");
+
+  console.log("Not tested here: read-call counts (separate instrumented Core job), two-version candidate update, published installer or physical devices.");
+} catch (error) {
+  const msg = String(error?.message ?? "");
+  console.error("FAIL [" + phase + "]: " + (/^(HTTP \d{3}|[a-zA-Z .-]{6,95})$/.test(msg) ? msg : "operation failed"));
+  process.exitCode = 1;
+} finally {
+  ws?.close();
+  await browser?.close();
+}

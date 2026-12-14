@@ -1,0 +1,9 @@
+{
+  "domain": "agentic_smart_home",
+  "name": "Agentic Smart Home",
+  "config_flow": true,
+  "documentation": "https://github.com/TED-H-com/agentic-smart-home/blob/main/candidates/haos_integration/README.md",
+  "single_config_entry": true,
+  "iot_class": "local_polling",
+  "version": "0.1.0"
+}

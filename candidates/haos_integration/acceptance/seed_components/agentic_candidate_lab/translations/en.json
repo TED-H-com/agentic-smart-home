@@ -1,0 +1,10 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Load synthetic lab sources",
+        "description": "Throwaway sources only."
+      }
+    }
+  }
+}
