@@ -20,15 +20,16 @@ FILES = ("__init__.py", "config_flow.py", "manifest.json", "translations/en.json
 SEED_FILES = ("__init__.py", "config_flow.py", "manifest.json", "translations/en.json")
 
 
-def source_files():
+def source_files(include_lab):
     yield DOMAIN, ROOT / "custom_components" / DOMAIN, FILES
-    yield LAB, ROOT / "acceptance" / "seed_components" / LAB, SEED_FILES
+    if include_lab:
+        yield LAB, ROOT / "acceptance" / "seed_components" / LAB, SEED_FILES
 
 
-def payload():
+def payload(include_lab):
     target = io.BytesIO()
     with tarfile.open(fileobj=target, mode="w:gz") as archive:
-        for domain, folder, files in source_files():
+        for domain, folder, files in source_files(include_lab):
             items = list(folder.rglob("*"))
             if any(item.is_symlink() for item in items) or (
                 {str(item.relative_to(folder)) for item in items if item.is_file()} != set(files)
@@ -96,15 +97,50 @@ def main():
                 checked(f'docker exec homeassistant sh -c \'test "$(sha256sum {guest_path} | cut -d" " -f1)" = "{expected}"\'')
                 print(f"Candidate SHA-256 {file} {expected}", flush=True)
 
-        if sys.argv[1:] == ["--verify"]:
+        def restart():
+            checked(
+                "(for attempt in 1 2 3 4 5; do "
+                "ha core restart --no-progress && exit 0; sleep 8; done; exit 1)",
+                160,
+            )
+
+        candidate_dir = f"/config/custom_components/{DOMAIN}"
+        args = sys.argv[1:]
+        if args == ["--verify"]:
             verify_bytes()
             return
-        if sys.argv[1:]:
+        if args == ["--core-process"]:
+            cmd = (
+                "printf 'CORE_PROCESS '; "
+                "docker inspect --format '{{.State.Pid}} {{.State.StartedAt}}' homeassistant"
+            )
+            console.sendall((cmd + "\n").encode())
+            match = read_until(console, rb"\r?\nCORE_PROCESS ([1-9][0-9]+ [0-9TZ:.+-]+)\r?\n")
+            print(match[1].decode())
+            return
+        if args == ["--restart"]:
+            restart()
+            return
+        if args == ["--remove"]:
+            verify_bytes()
+            # Exact confined path in the disposable guest. Keep the lab integration intact.
+            checked(f"docker exec homeassistant rm -r {candidate_dir}")
+            checked(f"docker exec homeassistant test ! -e {candidate_dir}")
+            return
+        if args == ["--absent"]:
+            checked(f"docker exec homeassistant test ! -e {candidate_dir}")
+            checked(f"docker exec homeassistant test -f /config/custom_components/{LAB}/manifest.json")
+            return
+        if args not in ([], ["--reinstall"]):
             raise RuntimeError("unknown candidate acceptance operation")
+
         checked("docker exec homeassistant python3 -c 'from homeassistant.const import __version__; assert __version__ == \"2026.12.2\"'")
-        checked(f"docker exec homeassistant test ! -e /config/custom_components/{DOMAIN}")
-        checked(f"docker exec homeassistant test ! -e /config/custom_components/{LAB}")
-        encoded = payload()
+        checked(f"docker exec homeassistant test ! -e {candidate_dir}")
+        if not args:
+            checked(f"docker exec homeassistant test ! -e /config/custom_components/{LAB}")
+        else:
+            checked(f"docker exec homeassistant test -f /config/custom_components/{LAB}/manifest.json")
+        encoded = payload(include_lab=not args)
         checked("umask 077; : > /tmp/agentic-consent-fixture.b64")
         for i in range(0, len(encoded), 400):
             checked(f"printf '%s' '{encoded[i:i+400]}' >> /tmp/agentic-consent-fixture.b64")
@@ -113,13 +149,9 @@ def main():
                 "docker exec -i homeassistant tar -xzf - -C /config/custom_components")
         checked("rm -f /tmp/agentic-consent-fixture.b64")
         verify_bytes()
-        print("Staging complete; request a normal Supervisor-managed Core restart.")
-        checked(
-            "(for attempt in 1 2 3 4 5; do "
-            "ha core restart --no-progress && exit 0; sleep 8; done; exit 1)",
-            160,
-        )
-    print("Staged unmodified candidate and an independent lab integration in the disposable guest.")
+        if not args:
+            restart()
+    print("Staged unmodified source bytes in the disposable guest.")
 
 
 if __name__ == "__main__":

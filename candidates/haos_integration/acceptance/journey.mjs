@@ -313,15 +313,77 @@ try {
   assert(tracker.dialog===0,"candidate dialog attempted an off-origin HTTP request");
   console.log("PASS: 390 px zh-Hant delegated admin saw one contextual read action, the selected value, and a short stale-prompt recovery message.");
   console.log("Tracked zh-Hant browser off-origin attempts: setup",tracker.setup,"idle",tracker.idle,"dialog",tracker.dialog);
-  await json(entriesPath + "/" + delegateId,{token,method:"DELETE"});
 
-  phase = "verify exact candidate file hashes after the journey";
-  const hashes = execFileSync("python3",["candidates/haos_integration/acceptance/stage.py","--verify"],
-    {timeout:27000,encoding:"utf8",stdio:["ignore","pipe","ignore"]});
-  assert(hashes.trim().split("\n").length===5,"missing guest candidate hash check");
-  console.log(hashes.trim());
-  console.log("PASS: original candidate loaded on stock HAOS; inherited same-name device areas rendered at 390 px; explicit read showed the selected value; native entry deletion invalidated an open prompt.");
-  console.log("Not tested here: read-call counts (separate instrumented Core job), published installer, package removal/update, or physical devices.");
+  // Restore the synthetic lab area so its own restart setup stays idempotent.
+  await call({type:"config/area_registry/update",area_id:hallwayId,name:"Candidate Hallway"});
+  for (const openPage of [page,delegated,standard]) await openPage.context().close();
+  const version = "2026.12.2";
+  const stage = flag => execFileSync("python3",["candidates/haos_integration/acceptance/stage.py",flag],
+    {timeout:185000,encoding:"utf8",stdio:["ignore","pipe","ignore"]}).trim();
+  const listCandidate = async () => (await json(entriesPath,{token})).filter(entry=>entry.domain===candidate);
+  const labSensorHealthy = async () => await until(()=>json("/api/states/" + sources[1][0],{token}),
+    sample=>sample?.state===sources[1][2] && sample.attributes?.device_class==="temperature");
+  async function restartCore() {
+    const before=stage("--core-process");
+    assert(/^[1-9]\d+ \d\S+$/.test(before),"no initial Core process marker");
+    stage("--restart");
+    const after=await until(()=>stage("--core-process"),value=>value!==before && /^[1-9]\d+ \d\S+$/.test(value),15);
+    assert(after!==before,"Core process did not change");
+    return until(()=>json("/api/config",{token}),cfg=>cfg.state==="RUNNING" && cfg.version===version,20);
+  }
+  async function deliberateRead(id) {
+    const form=await json(optionsPath,{token,data:{handler:id}});
+    assert(form.type==="form" && form.description_placeholders?.sensor?.includes("Candidate Hallway"),
+      "saved contextual selection did not survive");
+    const read=await json(optionsPath+"/"+form.flow_id,{token,data:{}});
+    assert(read.reason==="read_complete" && /23\.5 &#176;C/.test(read.description_placeholders?.sample ?? ""),
+      "explicit read did not use the intended source");
+  }
+
+  phase = "same-byte restart preserves the active registry-bound selection";
+  await restartCore();
+  const kept=await listCandidate();
+  assert(kept.length===1 && kept[0].entry_id===delegateId && kept[0].state==="loaded",
+    "active configured selection did not survive restart");
+  await labSensorHealthy();
+  await deliberateRead(delegateId);
+  console.log("PASS: same-byte Core restart preserved the selected entry and the separate source.");
+
+  phase = "removed selection stays absent across an ordinary Core restart";
+  await json(entriesPath + "/" + delegateId,{token,method:"DELETE"});
+  assert((await listCandidate()).length===0,"native entry removal not reflected");
+  await restartCore();
+  assert((await listCandidate()).length===0,"ordinary restart restored removed consent");
+  await labSensorHealthy();
+  console.log("PASS: restarting with candidate files present did not revive removed consent.");
+
+  phase = "remove exact source files and restart without affecting the separate source";
+  stage("--remove");
+  const readyWithout = await restartCore();
+  stage("--absent");
+  assert(!readyWithout.components.includes(candidate) && (await listCandidate()).length===0,
+    "removed candidate still loaded or configured");
+  await labSensorHealthy();
+
+  phase = "hash exact reinstalled bytes and require a fresh choice";
+  stage("--reinstall");
+  await restartCore();
+  assert((await listCandidate()).length===0,"reinstall restored removed consent");
+  await labSensorHealthy();
+  const freshOptions = await request(optionsPath,{token,data:{handler:delegateId}});
+  assert(!freshOptions.ok && [400,404].includes(freshOptions.status),
+    "former entry could present Options after a clean reinstall");
+  const freshForm = await json(flowPath,{token,data:{handler:candidate}});
+  assert(freshForm.type==="form","reinstall did not require native setup");
+  const freshChoice = await json(flowPath + "/" + freshForm.flow_id,{token,data:{entity:sources[0][0]}});
+  assert(freshChoice.type==="create_entry" && freshChoice.result.entry_id!==delegateId,
+    "fresh setup did not create a new entry");
+  await deliberateRead(freshChoice.result.entry_id);
+  const hashes = stage("--verify");
+  assert(hashes.split("\n").length===5,"missing guest candidate hash check");
+  console.log(hashes);
+  console.log("PASS: same-byte clean reinstall required fresh selection and confirmation; separate lab sensor survived file removal and restarts.");
+  console.log("Not tested here: read-call counts (separate instrumented Core job), two-version candidate update, published installer or physical devices.");
 } catch (error) {
   const msg = String(error?.message ?? "");
   console.error("FAIL [" + phase + "]: " + (/^(HTTP \d{3}|[a-z -]{6,65})$/.test(msg) ? msg : "operation failed"));
