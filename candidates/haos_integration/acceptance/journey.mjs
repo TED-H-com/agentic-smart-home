@@ -316,7 +316,10 @@ try {
 
   // Restore the synthetic lab area so its own restart setup stays idempotent.
   await call({type:"config/area_registry/update",area_id:hallwayId,name:"Candidate Hallway"});
-  for (const openPage of [page,delegated,standard]) await openPage.context().close();
+  // Park the verified non-owner session across Core restarts without a live WebSocket.
+  tracker.phase = "idle";
+  await delegated.goto("about:blank");
+  for (const openPage of [page,standard]) await openPage.context().close();
   const version = "2026.12.2";
   const stage = flag => execFileSync("python3",["candidates/haos_integration/acceptance/stage.py",flag],
     {timeout:185000,encoding:"utf8",stdio:["ignore","pipe","ignore"]}).trim();
@@ -392,11 +395,21 @@ try {
     state=>state?.state===sources[0][2] && state.attributes?.device_class==="temperature" &&
       state.attributes?.unit_of_measurement==="°C");
   await deliberateRead(freshChoice.result.entry_id);
-  phase = "zh-Hant recover from an ineligible source using the native menu";
+  phase = "verify final exact source hashes";
+  const hashes = stage("--verify");
+  assert(hashes.split("\n").length===5,"missing guest candidate hash check");
+  console.log(hashes);
+  console.log("PASS: same-byte clean reinstall required fresh selection and confirmation; separate lab sensor survived file removal and restarts.");
+  phase = "resume the existing delegated session after Core restart";
   call = await connect(token);
-  const recoveryAdmin = await signInRole("candidate_ci_reconfigure","system-admin","zh-TW");
-  await recoveryAdmin.waitForFunction(()=>document.querySelector("home-assistant")?.hass?.locale?.language==="zh-Hant");
+  const recoveryAdmin = delegated;
   await recoveryAdmin.goto(base + "/config/integrations/integration/" + candidate,{waitUntil:"domcontentloaded"});
+  await recoveryAdmin.waitForFunction(()=>{
+    const hass=document.querySelector("home-assistant")?.hass;
+    return hass?.locale?.language==="zh-Hant" && hass.user?.is_admin===true && hass.user.is_owner===false;
+  });
+  assert((await pageApi(recoveryAdmin,"GET","/api/")).ok,"delegated session lost after restart");
+  phase = "zh-Hant recover from an ineligible source using the native menu";
   const recoverRow = recoveryAdmin.locator("ha-config-entry-row");
   const recoverBox = recoveryAdmin.locator("dialog-data-entry-flow");
   const prior = await pageApi(recoveryAdmin,"POST",optionsPath,{handler:freshChoice.result.entry_id});
@@ -432,11 +445,6 @@ try {
   await recoverBox.getByText("Home Assistant 中的數值：19.5 °C。",{exact:true}).waitFor({state:"visible"});
   console.log("PASS: exact candidate showed the localized recovery hint; native reconfigure kept the entry, rejected the old prompt and explicitly read Office.");
 
-  phase = "verify final exact source hashes";
-  const hashes = stage("--verify");
-  assert(hashes.split("\n").length===5,"missing guest candidate hash check");
-  console.log(hashes);
-  console.log("PASS: same-byte clean reinstall required fresh selection and confirmation; separate lab sensor survived file removal and restarts.");
   console.log("Not tested here: read-call counts (separate instrumented Core job), two-version candidate update, published installer or physical devices.");
 } catch (error) {
   const msg = String(error?.message ?? "");
