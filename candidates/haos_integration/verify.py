@@ -12,7 +12,7 @@ from unittest.mock import patch
 import probatio
 
 from homeassistant.bootstrap import async_setup_hass
-from homeassistant.config_entries import ConfigEntryState, SOURCE_USER
+from homeassistant.config_entries import ConfigEntryState, SOURCE_RECONFIGURE, SOURCE_USER
 from homeassistant.const import __version__
 from homeassistant.data_entry_flow import FlowResultType, UnknownFlow
 from homeassistant.helpers import (
@@ -181,10 +181,34 @@ async def verify(config_dir):
         with patch.object(type(hass.states), "get", autospec=True,
                           side_effect=type(hass.states).get) as lookup:
             pending = await options.async_init(entry.entry_id)
+            old_after_reconfigure = await options.async_init(entry.entry_id)
             registry.async_update_entity(chosen.entity_id, device_class="temperature_delta")
             result = await options.async_configure(pending["flow_id"], {})
             assert result["reason"] == "selection_unavailable"
+            form = await flow.async_init(
+                DOMAIN, context={"source": SOURCE_RECONFIGURE, "entry_id": entry.entry_id},
+            )
+            assert form["type"] is FlowResultType.FORM
+            result = await flow.async_configure(form["flow_id"], {"entity": sibling.entity_id})
+            assert result["reason"] == "reconfigure_successful"
+            await hass.async_block_till_done()
+            assert hass.config_entries.async_entries(DOMAIN) == [entry]
+            assert entry.state is ConfigEntryState.LOADED and entry.data == {"registry_id": sibling.id}
+            try:
+                stale = await options.async_configure(old_after_reconfigure["flow_id"], {})
+            except UnknownFlow:
+                pass
+            else:
+                assert stale["reason"] == "new_confirmation"
             lookup.assert_not_called()
+            fresh = await options.async_init(entry.entry_id)
+            assert unescape(fresh["description_placeholders"]["sensor"]) == "Office / Portable probe / Temperature"
+            lookup.assert_not_called()
+            sample = await options.async_configure(fresh["flow_id"], {})
+            assert sample["reason"] == "read_complete"
+            assert unescape(sample["description_placeholders"]["sample"]) == "19.5 °C"
+            lookup.assert_called_once_with(hass.states, sibling.entity_id)
+            print("PASS: exact candidate reconfigure kept the entry, made no early lookup, rejected the stale prompt and sampled only the replacement.")
         await hass.config_entries.async_remove(entry.entry_id)
         assert not hass.config_entries.async_entries(DOMAIN)
         print("PASS: unmodified candidate; metadata-only eligibility/setup/open/cancel, one explicit selected lookup, no other source lookups, no-value and invalid-value handling, and revocation.")

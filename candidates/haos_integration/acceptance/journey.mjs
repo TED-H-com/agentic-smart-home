@@ -100,7 +100,7 @@ try {
     });
   }
   console.log("PASS: synthetic owner completed onboarding in a fresh guest.");
-  const call = await connect(token);
+  let call = await connect(token);
 
   phase = "launch Chromium";
   const {chromium} = await import(pathToFileURL(process.env.HAOS_PLAYWRIGHT).href);
@@ -392,6 +392,46 @@ try {
     state=>state?.state===sources[0][2] && state.attributes?.device_class==="temperature" &&
       state.attributes?.unit_of_measurement==="°C");
   await deliberateRead(freshChoice.result.entry_id);
+  phase = "zh-Hant recover from an ineligible source using the native menu";
+  call = await connect(token);
+  const recoveryAdmin = await signInRole("candidate_ci_reconfigure","system-admin","zh-TW");
+  await recoveryAdmin.waitForFunction(()=>document.querySelector("home-assistant")?.hass?.locale?.language==="zh-Hant");
+  await recoveryAdmin.goto(base + "/config/integrations/integration/" + candidate,{waitUntil:"domcontentloaded"});
+  const recoverRow = recoveryAdmin.locator("ha-config-entry-row");
+  const recoverBox = recoveryAdmin.locator("dialog-data-entry-flow");
+  const prior = await pageApi(recoveryAdmin,"POST",optionsPath,{handler:freshChoice.result.entry_id});
+  assert(prior.ok && prior.data.type==="form","could not start a prompt before source eligibility changed");
+  await call({type:"config/entity_registry/update",entity_id:sources[0][0],device_class:"temperature_delta"});
+  await recoverRow.locator("ha-icon-button").first().click();
+  await recoverBox.getByText("已儲存的感測器不再符合條件，請用「重新設定」改選溫度感測器。",{exact:true})
+    .waitFor({state:"visible"});
+  await recoverBox.getByRole("button",{name:"關閉",exact:true}).first().click();
+  await recoverBox.waitFor({state:"hidden"});
+  await recoverRow.locator("ha-dropdown ha-icon-button").first().click();
+  const reconfigure = recoverRow.locator('ha-dropdown-item[value="reconfigure"]');
+  assert((await reconfigure.innerText()).trim()==="重新設定","native reconfigure label differed from the hint");
+  await reconfigure.click();
+  await recoverBox.getByText("改選溫度感測器",{exact:true}).waitFor({state:"visible"});
+  const recoverPicker = recoverBox.locator("ha-entity-picker");
+  await recoverPicker.locator("ha-picker-field").or(recoverPicker.getByRole("combobox")).first().click();
+  await recoverPicker.locator("ha-picker-combo-box ha-combo-box-item").filter({hasText:"Candidate Office"}).click();
+  await recoverBox.locator("[slot=primaryAction]").first().click();
+
+  phase = "read replacement on the original integration entry";
+  const existing = await until(listCandidate,items=>items.length===1 &&
+    items[0].entry_id===freshChoice.result.entry_id && items[0].state==="loaded");
+  assert(existing.length===1,"replacement did not keep one candidate entry");
+  const older = await pageApi(recoveryAdmin,"POST",optionsPath+"/"+prior.data.flow_id,{});
+  assert((older.ok && older.data.reason==="new_confirmation") || (!older.ok && older.status===404),
+    "old prompt could still produce a result after replacement");
+  await recoveryAdmin.goto(base + "/config/integrations/integration/" + candidate,{waitUntil:"domcontentloaded"});
+  await recoverRow.locator("ha-icon-button").first().click();
+  await recoverBox.getByText("確認後，只讀取「Candidate Office / Portable probe / Temperature」一次。",{exact:true})
+    .waitFor({state:"visible"});
+  await recoverBox.getByText("讀取一次",{exact:true}).click();
+  await recoverBox.getByText("Home Assistant 中的數值：19.5 °C。",{exact:true}).waitFor({state:"visible"});
+  console.log("PASS: exact candidate showed the localized recovery hint; native reconfigure kept the entry, rejected the old prompt and explicitly read Office.");
+
   phase = "verify final exact source hashes";
   const hashes = stage("--verify");
   assert(hashes.split("\n").length===5,"missing guest candidate hash check");
