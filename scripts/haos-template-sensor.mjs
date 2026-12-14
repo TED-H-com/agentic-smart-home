@@ -248,7 +248,7 @@ try {
   await option.click();
   await picker.getByText(shortName,{exact:true}).first().waitFor({state:"visible"});
   await box.locator("[slot=primaryAction]").first().click();
-  await until(async ()=> (await json("/api/config/config_entries/entry",{token})).find(e=>e.domain===handler),
+  const saved = await until(async ()=> (await json("/api/config/config_entries/entry",{token})).find(e=>e.domain===handler),
     e=>e?.state==="loaded");
   scoped(1,0);
   phase = "confirm one read from stock helper";
@@ -270,6 +270,35 @@ try {
   scoped(1,1);
   console.log("PASS: both short names were distinguished by native picker area; visible unregistered state excluded.");
   console.log("PASS: narrow confirmation retained the selected area; zero reads before confirmation, one Hallway lookup, zero Office or other fixture lookups.");
+  phase = "invalidate an already-open confirmation after an area rename";
+  const close = box.getByRole("button",{name:"Close",exact:true}).first();
+  const read = box.getByText("Read once",{exact:true});
+  await close.click();
+  await box.waitFor({state:"hidden"});
+  await configure.click();
+  await prompt.waitFor({state:"visible"});
+  scoped(1,1);
+  const renamed = "CI Label Corridor";
+  await call({type:"config/area_registry/update",area_id:chosen.area_id,name:renamed});
+  const unchanged = await call({type:"config/entity_registry/get",entity_id:helper});
+  assert(unchanged.id === chosen.id && unchanged.area_id === chosen.area_id,"rename affected registry identity");
+  scoped(1,1);
+  await read.click();
+  await box.getByText("The selection changed. Open the read prompt again.",{exact:true}).waitFor({state:"visible"});
+  scoped(1,1);
+
+  phase = "reopen native confirmation with the current area";
+  await close.click();
+  await box.waitFor({state:"hidden"});
+  await configure.click();
+  await box.getByText("Confirm to read " + renamed + " / " + shortName + " once.",{exact:true}).waitFor({state:"visible"});
+  scoped(1,1);
+  await read.click();
+  await box.getByText("Value in Home Assistant: 23.5 °C.",{exact:true}).waitFor({state:"visible"});
+  scoped(1,2);
+  const same = (await json("/api/config/config_entries/entry",{token})).find(e=>e.domain===handler);
+  assert(same?.entry_id === saved.entry_id,"area rename replaced the saved selection");
+  console.log("PASS: area rename rejected the old visible prompt without reading; fresh confirmation used the new area label and read the same selected source once.");
   console.log("Not tested: physical devices, arbitrary template logic, broader compatibility, or distribution.");
 } catch (error) {
   const msg = String(error?.message ?? "");
