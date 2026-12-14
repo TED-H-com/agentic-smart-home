@@ -28,3 +28,9 @@
 - 先刪除整合設定，舊的確認立即失效，即使檔案尚在。移除檔案並重啟後，整合沒有載入。乾淨重裝未找回任何舊選擇，必須重新選擇並確認才查詢。
 
 這次是手動放置測試檔案，沒有驗證 Marketplace、瀏覽器安裝流程或公開發佈。兩版共用同一份設定格式，因此也不證明設定遷移、套件降版或舊備份還原。如果日後更動授權格式，另驗證不相容時不讀取、擴大範圍須重新同意，以及使用者該採取的復原步驟。
+
+## 區分套件發佈與 Marketplace 上架
+
+1. **備妥套件。** 保留本儲存庫為開發來源；另行決定長期使用、只含單一整合的公開來源，不能把開發分支或既有 App 網址當成正式通路。先核對確切候選版與安裝檔案的雜湊，完成安裝與生命週期測試；確認授權、支援與問題回報。依 [目錄的檢查項目](https://contributors.home-assistant.io/marketplace/guides/catalog/#what-the-review-checks) 補齊維護者、問題回報連結、品牌圖示和根目錄 `hacs.json`。最低 Core 版本以該版實測為準；[版本限制](https://contributors.home-assistant.io/marketplace/reference/hacs-json/#keys)要用實際發佈版驗證，不以文件或測試分支作證。
+2. **發佈供目錄審查。** [官方要求](https://contributors.home-assistant.io/marketplace/guides/catalog/#before-you-open-the-pull-request)先通過完整 HACS 和 hassfest 檢查，再建立完整 GitHub Release；只有標籤不夠。公開來源和發佈另行決定。備妥提交資料後，由[符合資格的維護者以個人帳號提交](https://contributors.home-assistant.io/marketplace/guides/catalog/#open-the-pull-request)。目錄審核可能需要數月，不在這一步承諾可無帳號安裝。
+3. **驗收使用者通路。** 目錄收錄後，由非作者在乾淨的支援版本 HAOS 裡，從目錄安裝同一版，不連接 GitHub 帳號，再走完首次操作。只有這一步通過，才能宣稱可透過 Marketplace 單次安裝且無需 GitHub 帳號。GitHub Release 或從連結加裝不能替代。
