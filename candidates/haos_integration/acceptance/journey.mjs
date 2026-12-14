@@ -336,8 +336,15 @@ try {
     assert(form.type==="form" && form.description_placeholders?.sensor?.includes("Candidate Hallway"),
       "saved contextual selection did not survive");
     const read=await json(optionsPath+"/"+form.flow_id,{token,data:{}});
-    assert(read.reason==="read_complete" && /23\.5 &#176;C/.test(read.description_placeholders?.sample ?? ""),
-      "explicit read did not use the intended source");
+    const reason = read.reason;
+    if (reason !== "read_complete") {
+      const known = ["read_unavailable","read_unsupported","new_confirmation","selection_unavailable"];
+      console.error("Candidate explicit read outcome:",known.includes(reason) ? reason : "unexpected");
+    }
+    assert(reason==="read_complete","confirmed candidate read did not complete");
+    // This is the raw Options API field. The browser test above checks rendered punctuation.
+    assert(read.description_placeholders?.sample==="23&#46;5 &#176;C",
+      "confirmed candidate API sample does not match the selected fixture");
   }
 
   phase = "same-byte restart preserves the active registry-bound selection";
