@@ -6,7 +6,7 @@ from homeassistant.config_entries import (
     ConfigEntry, ConfigEntryState, ConfigFlow, OptionsFlow, UnknownEntry,
 )
 from homeassistant.core import callback
-from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import area_registry as ar, device_registry as dr
 from homeassistant.helpers.selector import EntitySelector, EntitySelectorConfig
 
 from . import DOMAIN, ReadFailure, Selection, candidate_ids, selected_entry, source_entry
@@ -100,8 +100,13 @@ def _dialog_text(text: str) -> str:
 def _confirmation_label(hass, source) -> str:
     """Use selected registry metadata, never a source read, for the label."""
     name = source.name or source.original_name or ""
-    area = ar.async_get(hass).async_get_area(source.area_id) if source.area_id else None
-    return f"{area.name} / {name}" if area else name
+    device = dr.async_get(hass).async_get(source.device_id) if source.device_id else None
+    device_name = (device.name_by_user or device.name) if device else None
+    area_id = source.area_id or (device.area_id if device else None)
+    area = ar.async_get(hass).async_get_area(area_id) if area_id else None
+    # Keep the chosen entity binding separate from the names shown to the user.
+    parts = (area.name if area else None, device_name, name)
+    return " / ".join(dict.fromkeys(part for part in parts if part))
 
 
 class ReadOnceFlow(OptionsFlow):

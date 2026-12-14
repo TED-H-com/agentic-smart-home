@@ -16,7 +16,8 @@ from homeassistant.config_entries import ConfigEntryState, SOURCE_USER
 from homeassistant.const import __version__
 from homeassistant.data_entry_flow import FlowResultType, UnknownFlow
 from homeassistant.helpers import (
-    area_registry as ar, config_validation as cv, entity_registry as er, translation,
+    area_registry as ar, config_validation as cv, device_registry as dr,
+    entity_registry as er, translation,
 )
 from homeassistant.runner import RuntimeConfig, create_event_loop
 
@@ -64,8 +65,6 @@ async def verify(config_dir):
 
         chosen = fixture("candidate_chosen")
         sibling = fixture("candidate_sibling")
-        registry.async_update_entity(chosen.entity_id, area_id=hallway.id)
-        registry.async_update_entity(sibling.entity_id, area_id=office.id)
         wrong_class = fixture("candidate_overridden")
         registry.async_update_entity(wrong_class.entity_id, device_class="temperature_delta")
         original_delta = fixture("candidate_delta", cls="temperature_delta")
@@ -110,9 +109,24 @@ async def verify(config_dir):
             assert entry.state is ConfigEntryState.LOADED
             assert entry.data == {"registry_id": chosen.id}
 
+            devices = dr.async_get(hass)
+            first = devices.async_get_or_create(
+                config_entry_id=entry.entry_id,
+                identifiers={("synthetic_candidate_test", "wall_probe")},
+                name="Factory probe",
+            )
+            second = devices.async_get_or_create(
+                config_entry_id=entry.entry_id,
+                identifiers={("synthetic_candidate_test", "portable_probe")},
+                name="Portable probe",
+            )
+            devices.async_update_device(first.id, area_id=hallway.id, name_by_user="Wall probe")
+            devices.async_update_device(second.id, area_id=office.id)
+            registry.async_update_entity(chosen.entity_id, device_id=first.id)
+            registry.async_update_entity(sibling.entity_id, device_id=second.id)
             pending = await options.async_init(entry.entry_id)
             assert pending["type"] is FlowResultType.FORM
-            assert unescape(pending["description_placeholders"]["sensor"]) == "Hallway / Temperature"
+            assert unescape(pending["description_placeholders"]["sensor"]) == "Hallway / Wall probe / Temperature"
             assert (await options.async_configure(pending["flow_id"]))["type"] is FlowResultType.FORM
             options.async_abort(pending["flow_id"])
             try:
@@ -123,12 +137,18 @@ async def verify(config_dir):
                 raise AssertionError("Cancelled confirmation remained active")
             lookup.assert_not_called()
 
+            registry.async_update_entity(chosen.entity_id, area_id=office.id)
+            override = await options.async_init(entry.entry_id)
+            assert unescape(override["description_placeholders"]["sensor"]) == "Office / Wall probe / Temperature"
+            options.async_abort(override["flow_id"])
+            registry.async_update_entity(chosen.entity_id, area_id=None)
             stale = await options.async_init(entry.entry_id)
+            assert unescape(stale["description_placeholders"]["sensor"]) == "Hallway / Wall probe / Temperature"
             areas.async_update(hallway.id, name="Corridor")
             assert (await options.async_configure(stale["flow_id"], {}))["reason"] == "new_confirmation"
             lookup.assert_not_called()
             prompt = await options.async_init(entry.entry_id)
-            assert unescape(prompt["description_placeholders"]["sensor"]) == "Corridor / Temperature"
+            assert unescape(prompt["description_placeholders"]["sensor"]) == "Corridor / Wall probe / Temperature"
             result = await options.async_configure(prompt["flow_id"], {})
             assert result["reason"] == "read_complete"
             assert unescape(result["description_placeholders"]["sample"]) == "23.5 °C"
