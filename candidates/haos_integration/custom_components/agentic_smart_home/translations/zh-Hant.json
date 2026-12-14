@@ -1,0 +1,41 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "選擇溫度感測器",
+        "description": "選擇一個感測器。只有在你明確確認讀取時才會查詢數值，不會控制任何裝置。",
+        "data": {
+          "entity": "溫度感測器"
+        }
+      },
+      "reconfigure": {
+        "title": "改選溫度感測器",
+        "description": "儲存不同的感測器。這一步不會讀取數值。",
+        "data": {
+          "entity": "溫度感測器"
+        }
+      }
+    },
+    "abort": {
+      "new_confirmation": "選擇已變更，請重新開啟選擇畫面。",
+      "candidate_changed": "感測器已變更，請重新開啟選擇畫面。",
+      "no_eligible_sensors": "沒有可選的溫度感測器。請確認 Home Assistant 內有已命名且已啟用的溫度感測器。"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "讀取溫度",
+        "description": "確認後，只讀取「{sensor}」一次。",
+        "submit": "讀取一次"
+      }
+    },
+    "abort": {
+      "new_confirmation": "感測器或顯示名稱已變更，請重新開啟讀取畫面。",
+      "read_unavailable": "目前沒有可讀取的數值，請稍後再試。",
+      "read_complete": "Home Assistant 中的數值：{sample}。",
+      "read_unsupported": "不支援這個讀值，請用「重新設定」改選溫度感測器。",
+      "selection_unavailable": "已儲存的感測器不再符合條件，請用「重新設定」改選溫度感測器。"
+    }
+  }
+}

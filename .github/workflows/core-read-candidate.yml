@@ -1,0 +1,25 @@
+name: Disposable Core read-consent candidate
+on:
+  pull_request:
+    paths:
+      - 'candidates/haos_integration/**'
+      - '.github/workflows/core-read-candidate.yml'
+permissions:
+  contents: read
+jobs:
+  core-read-candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Validate and test exact candidate bytes in official Core, with no runtime network
+        env:
+          CORE_IMAGE: ghcr.io/home-assistant/home-assistant:2026.12.2
+        run: |
+          docker pull "$CORE_IMAGE"
+          docker image inspect --format '{{json .RepoDigests}}' "$CORE_IMAGE"
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --mount "type=bind,src=$PWD/candidates/haos_integration,dst=/candidate,readonly" \
+            --entrypoint python3 "$CORE_IMAGE" /candidate/verify.py
