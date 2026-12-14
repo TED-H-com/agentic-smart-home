@@ -123,7 +123,9 @@ async def verify(config_dir):
             devices.async_update_device(first.id, area_id=hallway.id, name_by_user="Wall probe")
             devices.async_update_device(second.id, area_id=office.id)
             registry.async_update_entity(chosen.entity_id, device_id=first.id)
-            registry.async_update_entity(sibling.entity_id, device_id=second.id)
+            registry.async_update_entity(
+                sibling.entity_id, device_id=second.id, original_name=None, has_entity_name=True,
+            )
             pending = await options.async_init(entry.entry_id)
             assert pending["type"] is FlowResultType.FORM
             assert unescape(pending["description_placeholders"]["sensor"]) == "Hallway / Wall probe / Temperature"
@@ -202,7 +204,7 @@ async def verify(config_dir):
                 assert stale["reason"] == "new_confirmation"
             lookup.assert_not_called()
             fresh = await options.async_init(entry.entry_id)
-            assert unescape(fresh["description_placeholders"]["sensor"]) == "Office / Portable probe / Temperature"
+            assert unescape(fresh["description_placeholders"]["sensor"]) == "Office / Portable probe"
             lookup.assert_not_called()
             sample = await options.async_configure(fresh["flow_id"], {})
             assert sample["reason"] == "read_complete"

@@ -186,6 +186,9 @@ try {
   for (const row of [hallway,office]) {
     assert(await row.getByText("Temperature",{exact:true}).count() === 1,"short name missing from option");
   }
+  const mainProbe = rows.filter({hasText:"Candidate Workshop"});
+  await mainProbe.getByText("Workshop thermostat",{exact:true}).waitFor({state:"visible"});
+  console.log("PASS: native picker offered a primary temperature entity named only by its associated device.");
   await hallway.click();
   await box.locator("[slot=primaryAction]").first().click();
   const entry = await until(async()=> (await json(entriesPath,{token})).find(e=>e.domain===candidate),

@@ -11,7 +11,7 @@ from homeassistant.const import (
     UnitOfTemperature,
 )
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 
 DOMAIN = "agentic_smart_home"
 # Keep displayed values limited to bounded plain decimals. Do not expand or round values.
@@ -33,19 +33,26 @@ class ReadFailure(StrEnum):
     UNSUPPORTED = "read_unsupported"
 
 
-def eligible(entry: er.RegistryEntry) -> bool:
+def eligible(hass: HomeAssistant, entry: er.RegistryEntry) -> bool:
     """Only inspect registry metadata, never a State, for selection."""
     reported_class = (
         entry.device_class if entry.device_class is not None
         else entry.original_device_class
     )
+    if (
+        not entry.entity_id.startswith("sensor.")
+        or entry.disabled or entry.hidden or reported_class != "temperature"
+    ):
+        return False
     name = entry.name or entry.original_name
-    return (
-        entry.entity_id.startswith("sensor.")
-        and name is not None and bool(name.strip())
-        and not entry.disabled and not entry.hidden
-        and reported_class == "temperature"
-    )
+    if name and name.strip():
+        return True
+    # A primary device entity can deliberately have no separate entity name.
+    if not entry.has_entity_name or not entry.device_id:
+        return False
+    device = dr.async_get(hass).async_get(entry.device_id)
+    device_name = (device.name_by_user or device.name) if device else None
+    return bool(device_name and device_name.strip())
 
 
 def candidate_ids(hass: HomeAssistant) -> dict[str, str]:
@@ -53,14 +60,14 @@ def candidate_ids(hass: HomeAssistant) -> dict[str, str]:
     return {
         entry.entity_id: entry.id
         for entry in er.async_get(hass).entities.values()
-        if eligible(entry)
+        if eligible(hass, entry)
     }
 
 
 def source_entry(hass: HomeAssistant, identifier: str) -> er.RegistryEntry | None:
     """Resolve one eligible registry record, not a state or a name search."""
     entry = er.async_get(hass).async_get(identifier)
-    return entry if entry is not None and eligible(entry) else None
+    return entry if entry is not None and eligible(hass, entry) else None
 
 
 def selected_entry(hass: HomeAssistant, registry_id: str) -> er.RegistryEntry | None:
