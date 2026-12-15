@@ -79,16 +79,69 @@ def write_archive(output, files):
                 raise ValueError(f"Archive changed the bytes of {name}")
 
 
+def verify_source_zip(source, files):
+    """Compare a Git source ZIP's inventory and payload, not its container bytes."""
+    directories = {
+        str(parent) + "/"
+        for name in files
+        for parent in Path(name).parents
+        if parent != Path(".")
+    } | {""}
+    seen = set()
+    payload = set()
+    with ZipFile(source) as archive:
+        root = None
+        for entry in archive.infolist():
+            name = entry.orig_filename
+            prefix, separator, relative = name.partition("/")
+            if not separator or prefix in ("", ".", "..") or "\\" in name or "\0" in name:
+                raise ValueError(f"Invalid archive path: {name!r}")
+            if root is None:
+                root = prefix
+            if prefix != root or relative in seen:
+                raise ValueError(f"Multiple roots or duplicate path: {name}")
+            seen.add(relative)
+            kind = stat.S_IFMT(entry.external_attr >> 16)
+            # Git uses DOS attributes for ordinary non-executable entries.
+            dos = entry.create_system == 0
+            unix = entry.create_system == 3
+            if entry.is_dir():
+                valid = (dos and entry.external_attr == 0x10) or (unix and kind == stat.S_IFDIR)
+                if relative not in directories or not valid:
+                    raise ValueError(f"Unexpected directory: {name}")
+                continue
+            valid = (dos and entry.external_attr == 0) or (unix and kind == stat.S_IFREG)
+            if relative not in files or not valid:
+                raise ValueError(f"Unexpected path or file mode: {name}")
+            expected = files[relative]
+            if entry.file_size != len(expected) or (
+                hashlib.sha256(archive.read(entry)).digest()
+                != hashlib.sha256(expected).digest()
+            ):
+                raise ValueError(f"Archive changed the bytes of {relative}")
+            payload.add(relative)
+    if payload != files.keys():
+        raise ValueError(f"Missing paths: {sorted(files.keys() - payload)}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("commit", help="Full SHA of a commit containing the candidate and draft metadata")
-    parser.add_argument("output", type=Path, help="New ZIP path for the local rehearsal")
+    parser.add_argument("archive", type=Path, help="ZIP path to create or verify")
+    parser.add_argument(
+        "--verify-source-zip", action="store_true",
+        help="Verify a Git-generated source ZIP against this rehearsal projection",
+    )
     args = parser.parse_args()
     files = collect(args.commit)
-    write_archive(args.output, files)
+    if args.verify_source_zip:
+        verify_source_zip(args.archive, files)
+    else:
+        write_archive(args.archive, files)
     for name, data in sorted(files.items()):
         print(f"{hashlib.sha256(data).hexdigest()}  {name}")
-    print(f"{hashlib.sha256(args.output.read_bytes()).hexdigest()}  (archive)")
+    if not args.verify_source_zip:
+        print(f"{hashlib.sha256(args.archive.read_bytes()).hexdigest()}  (archive)")
 
 
 if __name__ == "__main__":

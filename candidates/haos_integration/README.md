@@ -19,3 +19,11 @@ python3 scripts/rehearse-haos-source.py "$(git rev-parse HEAD)" /tmp/ash-source-
 ZIP 模擬 GitHub 原始碼封存的外層資料夾；不是 GitHub Release 附件，也不是安裝來源。內容只有同一 commit 的五個整合檔案，以及獨立的雙語 README 和最小 `hacs.json`。現有 App、測試和工具不會進包。指令不會上傳、建立標籤或改動現有套件。
 
 正式驗收必須另外核對 GitHub 實際提供的標籤封存（含是否被 `export-ignore` 省略），並重新驗證核准後的文件／支援連結、授權、版本門檻及實際安裝。此排演保留候選 manifest 的開發文件網址，刻意不填寫未驗證的相容版本，也不宣稱 HACS、hassfest 或 Marketplace 通過。
+
+若已有獨立整合來源的 Git ZIP，可用同一個排演 commit 核對檔名和每個檔案的 SHA-256（不解壓到磁碟）：
+
+```sh
+python3 scripts/rehearse-haos-source.py --verify-source-zip <排演完整commit> <來源ZIP路徑>
+```
+
+先確認被驗證的來源標籤確實指向已審核的獨立整合 commit；本指令不會檢查遠端標籤。GitHub 產生的 ZIP 壓縮位元組可能變動，不用本機排演 ZIP 的整包雜湊比對。此核對只適用於排演的七個檔案；正式內容（含授權、品牌或 manifest 更新）須用核准的新版檔案清單重新驗證。
