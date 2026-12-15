@@ -27,3 +27,9 @@ python3 scripts/rehearse-haos-source.py --verify-source-zip <排演完整commit>
 ```
 
 先確認被驗證的來源標籤確實指向已審核的獨立整合 commit；本指令不會檢查遠端標籤。GitHub 產生的 ZIP 壓縮位元組可能變動，不用本機排演 ZIP 的整包雜湊比對。此核對只適用於排演的七個檔案；正式內容（含授權、品牌或 manifest 更新）須用核准的新版檔案清單重新驗證。
+
+## Marketplace 安裝排演（不連線到真實目錄）
+
+`Offline Marketplace install candidate` 工作流程在固定版 Core 2026.12.2 的原生測試套件中，使用暫存 Git 標籤的 ZIP 和同一標籤的兩個原始 manifest，從管理員的 Marketplace 安裝命令測試首次安裝。GitHub 帳號未連線；測試要求版本與五個落地檔案完全符合候選版，且不得呼叫 GitHub API。若 ZIP 完整但原始整合 manifest 不可用，測試確認 Core 嘗試後備 API，並在模擬來源未提供後備資料時不會寫入整合。
+
+這是模擬目錄／HTTP 的測試，不代表已正式列入目錄，也未驗證瀏覽器安裝後進入設定、更新、重啟提示或備份還原。
