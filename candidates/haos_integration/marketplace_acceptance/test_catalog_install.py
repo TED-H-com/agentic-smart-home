@@ -5,8 +5,13 @@ import json
 import os
 from pathlib import Path
 import runpy
+import sys
+from unittest.mock import patch
 
 import pytest
+
+from homeassistant.helpers import entity_registry
+from homeassistant.setup import async_setup_component
 
 from . import github_api_calls, mocked_response
 from .const import REPOSITORY_INTEGRATION
@@ -62,12 +67,14 @@ def projected_source(tmp_path_factory):
 async def test_agentic_catalog_install(
     hass,
     hass_ws_client,
+    hass_client,
     marketplace,
     aioclient_mock,
     response_mocker,
     config_dir,
     projected_source,
     manifest_present,
+    monkeypatch,
 ):
     """An admin uses the native install command without a GitHub connection."""
     version, component, files, bundle, raw = projected_source
@@ -94,6 +101,8 @@ async def test_agentic_catalog_install(
         )
         response_mocker.add(url, response, keep=True)
 
+    # Do not reuse the upstream test suite's shared custom_components namespace.
+    monkeypatch.delitem(sys.modules, "custom_components", raising=False)
     client = await hass_ws_client(hass)
     aioclient_mock.mock_calls.clear()
     await client.send_json_auto_id(
@@ -122,8 +131,82 @@ async def test_agentic_catalog_install(
             if path.is_file() and "__pycache__" not in path.parts
         }
         assert actual == expected
+        # Fresh discovery is separate from saving the config entry.
+        assert not repository.pending_restart
+        await exercise_setup_handoff(hass, hass_client, installed.name)
+        archive_requests = [
+            str(url)
+            for _, url, _, _ in aioclient_mock.mock_calls
+            if str(url) == archive_url
+        ]
+        assert archive_requests == [archive_url]
+        assert not github_api_calls(aioclient_mock)
     else:
         assert not result["success"], result
         assert not repository.data.installed
         assert not installed.exists()
         assert github_api_calls(aioclient_mock), requested
+
+
+async def exercise_setup_handoff(hass, hass_client, domain):
+    """Dismiss native setup, reopen it without reinstalling, then read explicitly."""
+    assert await async_setup_component(hass, "config", {})
+    registry = entity_registry.async_get(hass)
+    sources = [
+        registry.async_get_or_create(
+            "sensor",
+            "catalog_handoff_fixture",
+            name,
+            original_name=label,
+            original_device_class="temperature",
+        ).entity_id
+        for name, label in (("chosen", "Catalog Hallway"), ("canary", "Catalog Office"))
+    ]
+    for entity, value in zip(sources, ("23.5", "19.5"), strict=True):
+        hass.states.async_set(
+            entity, value, {"device_class": "temperature", "unit_of_measurement": "°C"}
+        )
+
+    client = await hass_client()
+    flow_url = "/api/config/config_entries/flow"
+    options_url = "/api/config/config_entries/options/flow"
+    reads = []
+    original_get = type(hass.states).get
+
+    def tracked_get(states, entity_id):
+        if entity_id in sources:
+            reads.append(entity_id)
+        return original_get(states, entity_id)
+
+    async def post(url, payload):
+        response = await client.post(url, json=payload)
+        assert response.status == HTTPStatus.OK, await response.text()
+        return await response.json()
+
+    with patch.object(type(hass.states), "get", tracked_get):
+        assert not hass.config_entries.async_entries(domain)
+        shown = await post(flow_url, {"handler": domain})
+        assert shown["type"] == "form"
+        dismissed = await client.delete(f"{flow_url}/{shown['flow_id']}")
+        assert dismissed.status == HTTPStatus.OK
+        assert not hass.config_entries.async_entries(domain)
+        assert reads == []
+
+        handlers = await client.get("/api/config/config_entries/flow_handlers")
+        assert handlers.status == HTTPStatus.OK
+        assert domain in await handlers.json()
+        reopened = await post(flow_url, {"handler": domain})
+        assert reopened["type"] == "form" and reopened["flow_id"] != shown["flow_id"]
+        saved = await post(f"{flow_url}/{reopened['flow_id']}", {"entity": sources[0]})
+        assert saved["type"] == "create_entry"
+        (entry,) = hass.config_entries.async_entries(domain)
+        assert entry.state.value == "loaded"
+        assert reads == []
+
+        prompt = await post(options_url, {"handler": entry.entry_id})
+        assert prompt["type"] == "form"
+        assert reads == []
+        result = await post(f"{options_url}/{prompt['flow_id']}", {})
+        assert result["reason"] == "read_complete"
+        assert result["description_placeholders"]["sample"] == "23&#46;5 &#176;C"
+        assert reads == [sources[0]]

@@ -32,4 +32,6 @@ python3 scripts/rehearse-haos-source.py --verify-source-zip <排演完整commit>
 
 `Offline Marketplace install candidate` 工作流程在固定版 Core 2026.12.2 的原生測試套件中，使用暫存 Git 標籤的 ZIP 和同一標籤的兩個原始 manifest，從管理員的 Marketplace 安裝命令測試首次安裝。GitHub 帳號未連線；測試要求版本與五個落地檔案完全符合候選版，且不得呼叫 GitHub API。若 ZIP 完整但原始整合 manifest 不可用，測試確認 Core 嘗試後備 API，並在模擬來源未提供後備資料時不會寫入整合。
 
-這是模擬目錄／HTTP 的測試，不代表已正式列入目錄，也未驗證瀏覽器安裝後進入設定、更新、重啟提示或備份還原。
+首次安裝成功後，測試也透過 Core 原生設定介面取消未儲存的設定，從可用整合重新開啟設定並選擇感測器，全程只下載一次套件。安裝、關閉或儲存設定都不會讀值；只有明確確認「讀取一次」才會取得選定來源。
+
+這是模擬目錄／HTTP 的測試，不代表已正式列入目錄。尚未驗證原版 HAOS 瀏覽器中的安裝交接、其他情況下的重啟提示、更新或備份還原。
