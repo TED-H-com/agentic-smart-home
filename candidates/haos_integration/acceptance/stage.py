@@ -3,6 +3,7 @@
 import base64
 import io
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -26,7 +27,25 @@ def source_files(include_lab):
         yield LAB, ROOT / "acceptance" / "seed_components" / LAB, SEED_FILES
 
 
-def payload(include_lab):
+def candidate_data(folder, file, update):
+    """Produce synthetic B only in the dedicated stock restart fixture."""
+    data = (folder / file).read_bytes()
+    if not update:
+        return data
+    if file == "manifest.json":
+        manifest = json.loads(data)
+        major, minor, patch = map(int, manifest["version"].split("."))
+        manifest["version"] = f"{major}.{minor}.{patch + 1}"
+        return (json.dumps(manifest, indent=2) + "\n").encode()
+    if file == "config_flow.py":
+        old = b'"sample": _dialog_text(value.display())'
+        if data.count(old) != 1:
+            raise RuntimeError("synthetic version marker no longer matches the fixture")
+        return data.replace(old, old + b' + " fixture B"')
+    return data
+
+
+def payload(include_lab, update=False):
     target = io.BytesIO()
     with tarfile.open(fileobj=target, mode="w:gz") as archive:
         for domain, folder, files in source_files(include_lab):
@@ -36,7 +55,7 @@ def payload(include_lab):
             ):
                 raise RuntimeError("unexpected package files")
             for file in files:
-                data = (folder / file).read_bytes()
+                data = candidate_data(folder, file, update) if domain == DOMAIN else (folder / file).read_bytes()
                 item = tarfile.TarInfo(f"{domain}/{file}")
                 item.mode = 0o644
                 item.size = len(data)
@@ -61,9 +80,11 @@ def read_until(sock, pattern, limit=18):
 
 
 def main():
-    if (os.getenv("GITHUB_ACTIONS"), os.getenv("GITHUB_REPOSITORY"), os.getenv("GITHUB_REF")) != (
-        "true", "TED-H-com/agentic-smart-home", "refs/heads/candidate/haos-native-temperature"
-    ):
+    branch = os.getenv("GITHUB_REF")
+    update_branch = "refs/heads/candidate/haos-stock-version-restart"
+    if (os.getenv("GITHUB_ACTIONS"), os.getenv("GITHUB_REPOSITORY")) != (
+        "true", "TED-H-com/agentic-smart-home"
+    ) or branch not in ("refs/heads/candidate/haos-native-temperature", update_branch):
         raise SystemExit("Refusing to run outside this disposable GitHub Actions branch")
     target = Path(os.environ["RUNNER_TEMP"])
     pid = int((target / "haos-qemu.pid").read_text())
@@ -88,12 +109,12 @@ def main():
             if result[1] != b"0":
                 raise RuntimeError("fixture command failed in the disposable guest")
 
-        def verify_bytes():
+        def verify_bytes(update=False):
             folder = ROOT / "custom_components" / DOMAIN
             for file in FILES:
-                expected = hashlib.sha256((folder / file).read_bytes()).hexdigest()
+                expected = hashlib.sha256(candidate_data(folder, file, update)).hexdigest()
                 guest_path = f"/config/custom_components/{DOMAIN}/{file}"
-                # The guest hashes the actual extracted file. No code is rewritten.
+                # The guest hashes the extracted file against the exact fixture input.
                 checked(f'docker exec homeassistant sh -c \'test "$(sha256sum {guest_path} | cut -d" " -f1)" = "{expected}"\'')
                 print(f"Candidate SHA-256 {file} {expected}", flush=True)
 
@@ -104,8 +125,25 @@ def main():
                 160,
             )
 
+        def transfer(include_lab, update=False):
+            encoded = payload(include_lab, update)
+            checked("umask 077; : > /tmp/agentic-consent-fixture.b64")
+            for i in range(0, len(encoded), 400):
+                checked(f"printf '%s' '{encoded[i:i+400]}' >> /tmp/agentic-consent-fixture.b64")
+            checked("docker exec homeassistant mkdir -p /config/custom_components && "
+                    "base64 -d /tmp/agentic-consent-fixture.b64 | "
+                    "docker exec -i homeassistant tar -xzf - -C /config/custom_components")
+            checked("rm -f /tmp/agentic-consent-fixture.b64")
+
         candidate_dir = f"/config/custom_components/{DOMAIN}"
         args = sys.argv[1:]
+        if args == ["--stage-version-b"]:
+            if branch != update_branch:
+                raise RuntimeError("synthetic version requires the dedicated branch")
+            verify_bytes()
+            transfer(include_lab=False, update=True)
+            verify_bytes(update=True)
+            return
         if args == ["--verify"]:
             verify_bytes()
             return
@@ -140,14 +178,7 @@ def main():
             checked(f"docker exec homeassistant test ! -e /config/custom_components/{LAB}")
         else:
             checked(f"docker exec homeassistant test -f /config/custom_components/{LAB}/manifest.json")
-        encoded = payload(include_lab=not args)
-        checked("umask 077; : > /tmp/agentic-consent-fixture.b64")
-        for i in range(0, len(encoded), 400):
-            checked(f"printf '%s' '{encoded[i:i+400]}' >> /tmp/agentic-consent-fixture.b64")
-        checked("docker exec homeassistant mkdir -p /config/custom_components && "
-                "base64 -d /tmp/agentic-consent-fixture.b64 | "
-                "docker exec -i homeassistant tar -xzf - -C /config/custom_components")
-        checked("rm -f /tmp/agentic-consent-fixture.b64")
+        transfer(include_lab=not args)
         verify_bytes()
         if not args:
             restart()

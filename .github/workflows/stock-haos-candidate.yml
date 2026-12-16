@@ -3,10 +3,11 @@ on:
   push:
     branches:
       - candidate/haos-native-temperature
+      - candidate/haos-stock-version-restart
 permissions:
   contents: read
 concurrency:
-  group: haos-native-candidate
+  group: haos-native-candidate-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   stock-haos:
@@ -101,10 +102,13 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/haos-ui" --no-audit --no-fund --ignore-scripts playwright@1.66.0
           "$RUNNER_TEMP/haos-ui/node_modules/.bin/playwright" install chromium
       - name: Verify original candidate in stock HAOS
-        timeout-minutes: 12
+        timeout-minutes: 15
         run: |
           export HAOS_PLAYWRIGHT="$RUNNER_TEMP/haos-ui/node_modules/playwright/index.mjs"
           node --check candidates/haos_integration/acceptance/journey.mjs
+          if test "$GITHUB_REF" = refs/heads/candidate/haos-stock-version-restart; then
+            export HAOS_TEST_VERSION_RESTART=1
+          fi
           node candidates/haos_integration/acceptance/journey.mjs
       - name: Stop the disposable guest
         if: always()
