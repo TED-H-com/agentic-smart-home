@@ -331,13 +331,16 @@ try {
   const listCandidate = async () => (await json(entriesPath,{token})).filter(entry=>entry.domain===candidate);
   const labSensorHealthy = async () => await until(()=>json("/api/states/" + sources[1][0],{token}),
     sample=>sample?.state===sources[1][2] && sample.attributes?.device_class==="temperature");
-  async function restartCore() {
-    const before=stage("--core-process");
+  async function waitForRestart(before) {
     assert(/^[1-9]\d+ \d\S+$/.test(before),"no initial Core process marker");
-    stage("--restart");
     const after=await until(()=>stage("--core-process"),value=>value!==before && /^[1-9]\d+ \d\S+$/.test(value),15);
     assert(after!==before,"Core process did not change");
     return until(()=>json("/api/config",{token}),cfg=>cfg.state==="RUNNING" && cfg.version===version,20);
+  }
+  async function restartCore() {
+    const before=stage("--core-process");
+    stage("--restart");
+    return waitForRestart(before);
   }
   async function deliberateRead(id, label = "Candidate Hallway", sample = "23&#46;5 &#176;C") {
     const form=await json(optionsPath,{token,data:{handler:id}});
@@ -461,14 +464,38 @@ try {
     await deliberateRead(freshChoice.result.entry_id,"Candidate Office","19&#46;5 &#176;C");
     console.log("PASS: hash verified staged synthetic B, but explicit read still executed A.");
 
-    phase = "restart stock Core and verify executing B with the preserved selection";
-    await restartCore();
+    phase = "recover the seeded native restart repair from a fresh admin tab";
+    await json("/api/services/" + fixture + "/create_restart_fixture",{token,data:{}});
+    const repairs = await login(username,password,{width:390,height:844},"restart-recovery");
+    await repairs.goto(base + "/config/repairs",{waitUntil:"domcontentloaded"});
+    const title = "Restart required for Agentic Smart Home";
+    await repairs.locator("ha-config-repairs").getByText(title,{exact:true}).click();
+    await repairs.getByText("Restart Home Assistant to finish installing or updating Agentic Smart Home.",
+      {exact:true}).waitFor({state:"visible"});
+    assert(stage("--core-process")===firstProcess,"opening the repair restarted Core before confirmation");
+    await repairs.getByRole("button",{name:"Restart",exact:true}).click();
+
+    phase = "wait for stock Core to restart from the confirmed repair";
+    await waitForRestart(firstProcess);
     await until(listCandidate, entries=>entries.length===1 &&
       entries[0].entry_id===freshChoice.result.entry_id && entries[0].state==="loaded",20);
     await labSensorHealthy();
-    await deliberateRead(freshChoice.result.entry_id,"Candidate Office","19&#46;5 &#176;C fixture B");
-    console.log("PASS: new stock Core process executed synthetic B after explicit confirmation with the same entry and selection.");
-    console.log("Not tested here: Marketplace transport, Repairs restart, or sensor accessor call counts.");
+    phase = "continue in the same browser tab without a manual refresh";
+    await repairs.waitForFunction(() => document.querySelector("home-assistant")?.hass?.connection?.connected);
+    await repairs.evaluate((domain) => {
+      history.pushState(null, "", "/config/integrations/integration/" + domain);
+      window.dispatchEvent(new CustomEvent("location-changed",{detail:{replace:false}}));
+    },candidate);
+    const row = repairs.locator("ha-config-entry-row");
+    const readDialog = repairs.locator("dialog-data-entry-flow");
+    await row.locator("ha-icon-button").first().click();
+    await readDialog.getByText("Confirm to read Candidate Office / Portable probe / Temperature once.",
+      {exact:true}).waitFor({state:"visible"});
+    assert(await readDialog.getByText(/fixture B/).count()===0,"fixture B visible before explicit read");
+    await readDialog.getByText("Read once",{exact:true}).click();
+    await readDialog.getByText("Value in Home Assistant: 19.5 °C fixture B.",{exact:true}).waitFor({state:"visible"});
+    console.log("PASS: fresh admin tab confirmed the seeded native Repairs restart once; the same tab recovered and rendered synthetic B only after explicit confirmation.");
+    console.log("Not tested here: Marketplace transport, generation of the repair by a Marketplace update, or sensor accessor call counts.");
   } else {
     console.log("Not tested here: read-call counts, two-version update, published installer or physical devices.");
   }

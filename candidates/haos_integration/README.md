@@ -38,4 +38,4 @@ python3 scripts/rehearse-haos-source.py --verify-source-zip <排演完整commit>
 
 同一個離線測試也透過「設定 → 更新」使用的更新服務安裝下一個測試版本，不指定版本，也不呼叫 GitHub API。新版檔案與 Marketplace 的安裝記錄更新後，原本載入的舊版仍在執行，原本的感測器設定也保留；Home Assistant 會針對該版本顯示需要重啟的修復項目。這不是實際重啟驗證，不能據此宣稱新版已載入。
 
-`candidate/haos-stock-version-restart` 是專用的一次性 HAOS 測試分支。測試先完成既有原版 HAOS 驗收，再用本機測試資料手動寫入合成 B（只改版本號及測試讀值標記）。記錄 A、B 各五個檔案的雜湊、重啟前後的程序變化，以及原本感測器設定。只有明確讀取會呈現執行版本的測試標記。這一段不使用 Marketplace 下載或 Repairs，不能代替兩者的瀏覽器驗收。
+`candidate/haos-stock-version-restart` 是專用的一次性 HAOS 測試分支。測試先完成既有原版 HAOS 驗收，再用本機測試資料手動寫入合成 B（只改版本號及測試讀值標記）。記錄 A、B 各五個檔案的雜湊、重啟前後的程序變化，以及原本感測器設定。只有明確讀取會呈現執行版本的測試標記。測試專用整合會建立與 Marketplace 同類型的修復項目，讓管理員關閉原分頁後，在新分頁確認重啟，並在同一分頁接續讀取。它不會測試 Marketplace 下載或更新如何產生修復項目，不能代替實際目錄驗收。
