@@ -78,7 +78,9 @@ async function until(get, match, attempts = 20) {
 try {
   assert(process.env.GITHUB_ACTIONS === "true" &&
     process.env.GITHUB_REPOSITORY === "TED-H-com/agentic-smart-home" &&
-    process.env.GITHUB_REF === "refs/heads/candidate/haos-native-temperature", "not the isolated candidate runner");
+    process.env.GITHUB_REF === (process.env.HAOS_TEST_VERSION_RESTART === "1"
+      ? "refs/heads/candidate/haos-stock-version-restart"
+      : "refs/heads/candidate/haos-native-temperature"), "not the isolated candidate runner");
   phase = "stock HAOS test-owner onboarding";
   const steps = await json("/api/onboarding");
   assert(steps.some((step) => step.step === "user" && step.done === false), "not a fresh guest");
