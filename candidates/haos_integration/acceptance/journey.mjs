@@ -6,6 +6,11 @@ import { pathToFileURL } from "node:url";
 const base = "http://127.0.0.1:18123";
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let phase = "preview revision check";
+let recoveryPhaseStarted;
+function recoveryPhase(label) {
+  phase = "restart recovery: " + label;
+  recoveryPhaseStarted = Date.now();
+}
 let ws;
 let browser;
 
@@ -107,7 +112,7 @@ try {
   phase = "launch Chromium";
   const {chromium} = await import(pathToFileURL(process.env.HAOS_PLAYWRIGHT).href);
   browser = await chromium.launch({headless:true});
-  async function login(user, pass, viewport, role, locale = "en-US", tracker = null) {
+  async function login(user, pass, viewport, role, locale = "en-US", tracker = null, persist = false) {
     phase = role + " browser: open stock Home Assistant";
     const context = await browser.newContext({viewport, locale, serviceWorkers:"block"});
     if (tracker) {
@@ -137,6 +142,13 @@ try {
     await userControl.fill(user);
     await passwordControl.fill(pass);
 
+    if (persist) {
+      phase = role + " browser: enable Keep me logged in";
+      const remember = authFlow.locator("ha-checkbox").filter({hasText:"Keep me logged in"});
+      await remember.waitFor({state:"visible"});
+      if (!(await remember.evaluate(element=>element.checked))) await remember.click();
+      assert(await remember.evaluate(element=>element.checked),"native sign in persistence not selected");
+    }
     phase = role + " browser: submit Home Assistant login";
     const submit = authFlow.locator("form .action ha-button").first();
     await submit.click();
@@ -172,7 +184,8 @@ try {
     assert(record.device_id && record.area_id === null,"fixture should inherit its device area");
   }
 
-  const page = await login(username,password,{width:390,height:844},"candidate-owner");
+  const verifyVersionRestart = process.env.HAOS_TEST_VERSION_RESTART === "1";
+  const page = await login(username,password,{width:390,height:844},"candidate-owner","en-US",null,verifyVersionRestart);
   phase = "choose the intended source by inherited area at phone width";
   await page.goto(base + "/config/integrations/dashboard/add?domain=" + candidate,{waitUntil:"domcontentloaded"});
   await page.locator("dialog-box [slot=primaryAction]").first().click();
@@ -324,7 +337,20 @@ try {
   // Park the verified non-owner session across Core restarts without a live WebSocket.
   tracker.phase = "idle";
   await delegated.goto("about:blank");
-  for (const openPage of [page,standard]) await openPage.context().close();
+  let ownerId;
+  if (verifyVersionRestart) {
+    recoveryPhase("verify the original owner session is persistent");
+    await page.waitForFunction(() => {
+      const user = document.querySelector("home-assistant")?.hass?.user;
+      return user?.is_owner === true && user.is_admin === true && localStorage.getItem("hassTokens") !== null;
+    });
+    ownerId = await page.evaluate(() => document.querySelector("home-assistant").hass.user.id);
+    await page.goto("about:blank");
+    recoveryPhaseStarted = undefined;
+  } else {
+    await page.context().close();
+  }
+  await standard.context().close();
   const version = "2026.12.2";
   const stage = flag => execFileSync("python3",["candidates/haos_integration/acceptance/stage.py",flag],
     {timeout:185000,encoding:"utf8",stdio:["ignore","pipe","ignore"]}).trim();
@@ -453,9 +479,9 @@ try {
   await recoverBox.getByText("Home Assistant 中的數值：19.5 °C。",{exact:true}).waitFor({state:"visible"});
   console.log("PASS: exact candidate showed the localized recovery hint; native reconfigure kept the entry, rejected the old prompt and explicitly read Office.");
 
-  if (process.env.HAOS_TEST_VERSION_RESTART === "1") {
+  if (verifyVersionRestart) {
     await recoveryAdmin.context().close();
-    phase = "verify old code still executes with synthetic B files on disk";
+    recoveryPhase("verify old code still executes with synthetic B files on disk");
     const firstProcess = stage("--core-process");
     const receipt = stage("--stage-version-b");
     assert((receipt.match(/Candidate SHA-256 /g) || []).length===10, "missing A or B file hash receipts");
@@ -464,24 +490,42 @@ try {
     await deliberateRead(freshChoice.result.entry_id,"Candidate Office","19&#46;5 &#176;C");
     console.log("PASS: hash verified staged synthetic B, but explicit read still executed A.");
 
-    phase = "recover the seeded native restart repair from a fresh admin tab";
+    recoveryPhase("seed the native fixable repair");
     await json("/api/services/" + fixture + "/create_restart_fixture",{token,data:{}});
-    const repairs = await login(username,password,{width:390,height:844},"restart-recovery");
+    recoveryPhase("reopen a tab in the existing owner browser");
+    const repairs = await page.context().newPage();
+    repairs.setDefaultTimeout(18000);
+    await page.close();
     await repairs.goto(base + "/config/repairs",{waitUntil:"domcontentloaded"});
+    recoveryPhase("confirm the reopened tab has the same authenticated owner");
+    await repairs.waitForFunction((id) => {
+      const user = document.querySelector("home-assistant")?.hass?.user;
+      return user?.id === id && user?.is_owner === true && user.is_admin === true;
+    },ownerId);
+    recoveryPhase("confirm the reopened tab has a live Home Assistant connection");
+    await repairs.waitForFunction(() => document.querySelector("home-assistant")?.hass?.connection?.connected);
+    assert((await pageApi(repairs,"GET","/api/")).ok,"fresh tab authenticated API unavailable");
     const title = "Restart required for Agentic Smart Home";
+    recoveryPhase("open the native Repairs list item");
     await repairs.locator("ha-config-repairs").getByText(title,{exact:true}).click();
+    recoveryPhase("find the native Restart confirmation");
     await repairs.getByText("Restart Home Assistant to finish installing or updating Agentic Smart Home.",
       {exact:true}).waitFor({state:"visible"});
     assert(stage("--core-process")===firstProcess,"opening the repair restarted Core before confirmation");
     await repairs.getByRole("button",{name:"Restart",exact:true}).click();
 
-    phase = "wait for stock Core to restart from the confirmed repair";
+    recoveryPhase("wait for a different stock Core process after confirmation");
     await waitForRestart(firstProcess);
     await until(listCandidate, entries=>entries.length===1 &&
       entries[0].entry_id===freshChoice.result.entry_id && entries[0].state==="loaded",20);
     await labSensorHealthy();
-    phase = "continue in the same browser tab without a manual refresh";
-    await repairs.waitForFunction(() => document.querySelector("home-assistant")?.hass?.connection?.connected);
+    recoveryPhase("verify the same tab reconnected without login or manual refresh");
+    await repairs.waitForFunction((id) => {
+      const hass = document.querySelector("home-assistant")?.hass;
+      return hass?.connection?.connected && hass.user?.id === id;
+    },ownerId);
+    await until(()=>pageApi(repairs,"GET","/api/"),result=>result.ok,8);
+    recoveryPhase("open the saved selection without manually refreshing the tab");
     await repairs.evaluate((domain) => {
       history.pushState(null, "", "/config/integrations/integration/" + domain);
       window.dispatchEvent(new CustomEvent("location-changed",{detail:{replace:false}}));
@@ -492,6 +536,7 @@ try {
     await readDialog.getByText("Confirm to read Candidate Office / Portable probe / Temperature once.",
       {exact:true}).waitFor({state:"visible"});
     assert(await readDialog.getByText(/fixture B/).count()===0,"fixture B visible before explicit read");
+    recoveryPhase("confirm once and render synthetic B");
     await readDialog.getByText("Read once",{exact:true}).click();
     await readDialog.getByText("Value in Home Assistant: 19.5 °C fixture B.",{exact:true}).waitFor({state:"visible"});
     console.log("PASS: fresh admin tab confirmed the seeded native Repairs restart once; the same tab recovered and rendered synthetic B only after explicit confirmation.");
@@ -501,7 +546,8 @@ try {
   }
 } catch (error) {
   const msg = String(error?.message ?? "");
-  console.error("FAIL [" + phase + "]: " + (/^(HTTP \d{3}|[a-zA-Z .-]{6,95})$/.test(msg) ? msg : "operation failed"));
+  const elapsed = recoveryPhaseStarted === undefined ? "" : " after " + (Date.now()-recoveryPhaseStarted) + " ms";
+  console.error("FAIL [" + phase + elapsed + "]: " + (/^(HTTP \d{3}|[a-zA-Z .-]{6,95})$/.test(msg) ? msg : "operation failed"));
   process.exitCode = 1;
 } finally {
   ws?.close();
