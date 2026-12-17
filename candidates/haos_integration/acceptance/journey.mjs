@@ -505,9 +505,31 @@ try {
     recoveryPhase("confirm the reopened tab has a live Home Assistant connection");
     await repairs.waitForFunction(() => document.querySelector("home-assistant")?.hass?.connection?.connected);
     assert((await pageApi(repairs,"GET","/api/")).ok,"fresh tab authenticated API unavailable");
-    const title = "Restart required for Agentic Smart Home";
-    recoveryPhase("open the native Repairs list item");
-    await repairs.locator("ha-config-repairs").getByText(title,{exact:true}).click();
+    const issueId = "restart_required_agentic_fixture_tags/fixture-b";
+    recoveryPhase("verify the stock Repairs API lists the seeded issue");
+    const list = await call({type:"repairs/list_issues"});
+    const issue = list.issues.find(item=>item.domain==="marketplace" && item.issue_id===issueId);
+    assert(issue?.is_fixable===true && issue.ignored===false &&
+      issue.translation_key==="restart_required" &&
+      issue.translation_placeholders?.name==="Agentic Smart Home","seeded fixable repair absent from native registry");
+    recoveryPhase("verify the stock Core provides the native repair localization");
+    const translations = await call({type:"frontend/get_translations",language:"en",category:"issues",integration:["marketplace"]});
+    const titleKey = "component.marketplace.issues.restart_required.title";
+    assert(translations.resources?.[titleKey]?.includes("{name}"),"native Marketplace title translation unavailable");
+
+    recoveryPhase("wait for the native Repairs dashboard");
+    await repairs.locator("ha-config-repairs-dashboard").waitFor({state:"visible"});
+    recoveryPhase("wait for the native Repairs dashboard to render the registered item");
+    const itemSelector = "ha-config-repairs ha-list-item-button";
+    // Identify the native row by its bound issue, independently of translation.
+    const issueIndex = await until(
+      ()=>repairs.locator(itemSelector).evaluateAll((rows,id)=>rows.findIndex(
+        row=>row.issue?.domain==="marketplace" && row.issue.issue_id===id),issueId),
+      index=>index>=0,6);
+    const item = repairs.locator(itemSelector).nth(issueIndex);
+    recoveryPhase("verify and open the localized native Repairs list item");
+    await item.getByText("Restart required for Agentic Smart Home",{exact:true}).waitFor({state:"visible"});
+    await item.click();
     recoveryPhase("find the native Restart confirmation");
     await repairs.getByText("Restart Home Assistant to finish installing or updating Agentic Smart Home.",
       {exact:true}).waitFor({state:"visible"});
