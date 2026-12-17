@@ -78,7 +78,9 @@ async function until(get, match, attempts = 20) {
 try {
   assert(process.env.GITHUB_ACTIONS === "true" &&
     process.env.GITHUB_REPOSITORY === "TED-H-com/agentic-smart-home" &&
-    process.env.GITHUB_REF === "refs/heads/candidate/haos-native-temperature", "not the isolated candidate runner");
+    process.env.GITHUB_REF === (process.env.HAOS_TEST_VERSION_RESTART === "1"
+      ? "refs/heads/candidate/haos-stock-version-restart"
+      : "refs/heads/candidate/haos-native-temperature"), "not the isolated candidate runner");
   phase = "stock HAOS test-owner onboarding";
   const steps = await json("/api/onboarding");
   assert(steps.some((step) => step.step === "user" && step.done === false), "not a fresh guest");
@@ -337,9 +339,9 @@ try {
     assert(after!==before,"Core process did not change");
     return until(()=>json("/api/config",{token}),cfg=>cfg.state==="RUNNING" && cfg.version===version,20);
   }
-  async function deliberateRead(id) {
+  async function deliberateRead(id, label = "Candidate Hallway", sample = "23&#46;5 &#176;C") {
     const form=await json(optionsPath,{token,data:{handler:id}});
-    assert(form.type==="form" && form.description_placeholders?.sensor?.includes("Candidate Hallway"),
+    assert(form.type==="form" && form.description_placeholders?.sensor?.includes(label),
       "saved contextual selection did not survive");
     const read=await json(optionsPath+"/"+form.flow_id,{token,data:{}});
     const reason = read.reason;
@@ -349,7 +351,7 @@ try {
     }
     assert(reason==="read_complete","confirmed candidate read did not complete");
     // This is the raw Options API field. The browser test above checks rendered punctuation.
-    assert(read.description_placeholders?.sample==="23&#46;5 &#176;C",
+    assert(read.description_placeholders?.sample===sample,
       "confirmed candidate API sample does not match the selected fixture");
   }
 
@@ -448,7 +450,28 @@ try {
   await recoverBox.getByText("Home Assistant 中的數值：19.5 °C。",{exact:true}).waitFor({state:"visible"});
   console.log("PASS: exact candidate showed the localized recovery hint; native reconfigure kept the entry, rejected the old prompt and explicitly read Office.");
 
-  console.log("Not tested here: read-call counts (separate instrumented Core job), two-version candidate update, published installer or physical devices.");
+  if (process.env.HAOS_TEST_VERSION_RESTART === "1") {
+    await recoveryAdmin.context().close();
+    phase = "verify old code still executes with synthetic B files on disk";
+    const firstProcess = stage("--core-process");
+    const receipt = stage("--stage-version-b");
+    assert((receipt.match(/Candidate SHA-256 /g) || []).length===10, "missing A or B file hash receipts");
+    console.log("Verified A then B hashes:\n" + receipt);
+    assert(stage("--core-process")===firstProcess,"staging unexpectedly restarted Core");
+    await deliberateRead(freshChoice.result.entry_id,"Candidate Office","19&#46;5 &#176;C");
+    console.log("PASS: hash verified staged synthetic B, but explicit read still executed A.");
+
+    phase = "restart stock Core and verify executing B with the preserved selection";
+    await restartCore();
+    await until(listCandidate, entries=>entries.length===1 &&
+      entries[0].entry_id===freshChoice.result.entry_id && entries[0].state==="loaded",20);
+    await labSensorHealthy();
+    await deliberateRead(freshChoice.result.entry_id,"Candidate Office","19&#46;5 &#176;C fixture B");
+    console.log("PASS: new stock Core process executed synthetic B after explicit confirmation with the same entry and selection.");
+    console.log("Not tested here: Marketplace transport, Repairs restart, or sensor accessor call counts.");
+  } else {
+    console.log("Not tested here: read-call counts, two-version update, published installer or physical devices.");
+  }
 } catch (error) {
   const msg = String(error?.message ?? "");
   console.error("FAIL [" + phase + "]: " + (/^(HTTP \d{3}|[a-zA-Z .-]{6,95})$/.test(msg) ? msg : "operation failed"));
