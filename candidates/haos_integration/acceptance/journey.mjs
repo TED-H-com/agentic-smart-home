@@ -496,7 +496,7 @@ try {
     const repairs = await page.context().newPage();
     repairs.setDefaultTimeout(18000);
     await page.close();
-    await repairs.goto(base + "/config/repairs",{waitUntil:"domcontentloaded"});
+    await repairs.goto(base + "/config/dashboard",{waitUntil:"domcontentloaded"});
     recoveryPhase("confirm the reopened tab has the same authenticated owner");
     await repairs.waitForFunction((id) => {
       const user = document.querySelector("home-assistant")?.hass?.user;
@@ -517,8 +517,15 @@ try {
     const titleKey = "component.marketplace.issues.restart_required.title";
     assert(translations.resources?.[titleKey]?.includes("{name}"),"native Marketplace title translation unavailable");
 
-    recoveryPhase("wait for the native Repairs dashboard");
-    await repairs.locator("ha-config-repairs-dashboard").waitFor({state:"visible"});
+    recoveryPhase("open the native Repairs link in Settings");
+    const settings = repairs.locator("ha-config-dashboard");
+    await settings.waitFor({state:"attached"});
+    await settings.locator('a[href="/config/repairs?historyBack=1"]').click();
+    recoveryPhase("wait for native routing to the Repairs page");
+    await repairs.waitForURL(url=>url.pathname==="/config/repairs");
+    await repairs.locator("ha-config-repairs-dashboard").waitFor({state:"attached"});
+    recoveryPhase("wait for Repairs to render its native subpage");
+    await repairs.locator("ha-config-repairs-dashboard hass-subpage").waitFor({state:"visible"});
     recoveryPhase("wait for the native Repairs dashboard to render the registered item");
     const itemSelector = "ha-config-repairs ha-list-item-button";
     // Identify the native row by its bound issue, independently of translation.
