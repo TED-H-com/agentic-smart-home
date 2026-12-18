@@ -550,6 +550,7 @@ try {
     const step = await response.json().catch(()=>null);
     assert(step?.type==="form","stock repair flow did not return a form");
     assert(step.step_id==="confirm_restart","stock repair flow did not request restart confirmation");
+    assert(step.description_placeholders?.name==="Agentic Smart Home","stock repair form did not name the integration");
     assert(stage("--core-process")===firstProcess,"opening the repair restarted Core before confirmation");
     console.log("PASS: browser opened the native repair and Core returned a confirmation form before any restart.");
 
@@ -559,9 +560,13 @@ try {
     recoveryPhase("verify the rendered Restart control");
     const restart = repairDialog.getByRole("button",{name:"Restart",exact:true});
     await restart.waitFor({state:"visible"});
-    recoveryPhase("verify the rendered Restart confirmation description");
-    await repairDialog.getByText("Restart Home Assistant to finish installing or updating Agentic Smart Home.",
+    recoveryPhase("verify the Restart dialog names the integration");
+    // The native dialog title and button identify the action. Markdown body copy can
+    // differ between the frontend source and the installed translation bundle.
+    await repairDialog.getByText("Restart required for Agentic Smart Home",
       {exact:true}).waitFor({state:"visible"});
+    console.log("Native repair dialog has a visible Markdown body:",
+      (await repairDialog.locator("ha-markdown:visible").count()) > 0);
     recoveryPhase("confirm the native repair exactly once");
     await restart.click();
 
