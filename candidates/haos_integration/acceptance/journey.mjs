@@ -585,9 +585,19 @@ try {
     console.log("PASS: actual Core process changed; original loaded entry and same owner tab reconnected.");
     recoveryPhase("wait for the completed Repairs dialog to dismiss");
     await repairDialog.waitFor({state:"hidden"});
-    recoveryPhase("return to native Settings without manually refreshing");
-    await repairs.goBack({waitUntil:"domcontentloaded"});
-    await repairs.waitForURL(url=>url.pathname==="/config/dashboard");
+    recoveryPhase("verify reconnect did not reload the browser document");
+    assert(await repairs.evaluate(()=>performance.timeOrigin)===documentBeforeRestart,
+      "browser document changed during Core reconnect");
+    recoveryPhase("leave Repairs using Home Assistant's Back control");
+    // Native Back clears dialog history and falls back to the System parent.
+    // Browser history alone may pop the already-dismissed dialog, not the page.
+    await repairs.locator("ha-config-repairs-dashboard hass-subpage ha-icon-button-arrow-prev a").click();
+    await repairs.waitForURL(url=>["/config","/config/dashboard","/config/system"].includes(url.pathname));
+    if (new URL(repairs.url()).pathname==="/config/system") {
+      recoveryPhase("return from System to native Settings");
+      await repairs.locator("ha-config-system-navigation hass-subpage ha-icon-button-arrow-prev a").click();
+      await repairs.waitForURL(url=>["/config","/config/dashboard"].includes(url.pathname));
+    }
     recoveryPhase("open Devices and services from native Settings");
     await settings.locator('a[href="/config/integrations"]').click();
     await repairs.waitForURL(url=>url.pathname.startsWith("/config/integrations"));
