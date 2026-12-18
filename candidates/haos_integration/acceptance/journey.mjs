@@ -536,12 +536,34 @@ try {
     const item = repairs.locator(itemSelector).nth(issueIndex);
     recoveryPhase("verify and open the localized native Repairs list item");
     await item.getByText("Restart required for Agentic Smart Home",{exact:true}).waitFor({state:"visible"});
-    await item.click();
-    recoveryPhase("find the native Restart confirmation");
-    await repairs.getByText("Restart Home Assistant to finish installing or updating Agentic Smart Home.",
-      {exact:true}).waitFor({state:"visible"});
+    recoveryPhase("open the selected repair using its native button");
+    const creation = repairs.waitForResponse(response=>{
+      const url = new URL(response.url());
+      return url.origin===base && url.pathname==="/api/repairs/issues/fix" &&
+        response.request().method()==="POST";
+    }).catch(()=>null);
+    await item.locator("button").click();
+    recoveryPhase("verify the browser initiated the stock repair flow");
+    const response = await creation;
+    assert(response!==null,"no fix flow response after native repair click");
+    assert(response.ok(),"stock repair flow HTTP " + response.status());
+    const step = await response.json().catch(()=>null);
+    assert(step?.type==="form","stock repair flow did not return a form");
+    assert(step.step_id==="confirm_restart","stock repair flow did not request restart confirmation");
     assert(stage("--core-process")===firstProcess,"opening the repair restarted Core before confirmation");
-    await repairs.getByRole("button",{name:"Restart",exact:true}).click();
+    console.log("PASS: browser opened the native repair and Core returned a confirmation form before any restart.");
+
+    recoveryPhase("wait for the native repair dialog to attach");
+    const repairDialog = repairs.locator("dialog-data-entry-flow");
+    await repairDialog.waitFor({state:"attached"});
+    recoveryPhase("verify the rendered Restart control");
+    const restart = repairDialog.getByRole("button",{name:"Restart",exact:true});
+    await restart.waitFor({state:"visible"});
+    recoveryPhase("verify the rendered Restart confirmation description");
+    await repairDialog.getByText("Restart Home Assistant to finish installing or updating Agentic Smart Home.",
+      {exact:true}).waitFor({state:"visible"});
+    recoveryPhase("confirm the native repair exactly once");
+    await restart.click();
 
     recoveryPhase("wait for a different stock Core process after confirmation");
     await waitForRestart(firstProcess);
@@ -576,7 +598,7 @@ try {
 } catch (error) {
   const msg = String(error?.message ?? "");
   const elapsed = recoveryPhaseStarted === undefined ? "" : " after " + (Date.now()-recoveryPhaseStarted) + " ms";
-  console.error("FAIL [" + phase + elapsed + "]: " + (/^(HTTP \d{3}|[a-zA-Z .-]{6,95})$/.test(msg) ? msg : "operation failed"));
+  console.error("FAIL [" + phase + elapsed + "]: " + (/^((?:stock repair flow )?HTTP \d{3}|[a-zA-Z .-]{6,95})$/.test(msg) ? msg : "operation failed"));
   process.exitCode = 1;
 } finally {
   ws?.close();
