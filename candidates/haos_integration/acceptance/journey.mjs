@@ -567,6 +567,7 @@ try {
       {exact:true}).waitFor({state:"visible"});
     console.log("Native repair dialog has a visible Markdown body:",
       (await repairDialog.locator("ha-markdown:visible").count()) > 0);
+    const documentBeforeRestart = await repairs.evaluate(()=>performance.timeOrigin);
     recoveryPhase("confirm the native repair exactly once");
     await restart.click();
 
@@ -581,20 +582,32 @@ try {
       return hass?.connection?.connected && hass.user?.id === id;
     },ownerId);
     await until(()=>pageApi(repairs,"GET","/api/"),result=>result.ok,8);
-    recoveryPhase("open the saved selection without manually refreshing the tab");
-    await repairs.evaluate((domain) => {
-      history.pushState(null, "", "/config/integrations/integration/" + domain);
-      window.dispatchEvent(new CustomEvent("location-changed",{detail:{replace:false}}));
-    },candidate);
-    const row = repairs.locator("ha-config-entry-row");
+    console.log("PASS: actual Core process changed; original loaded entry and same owner tab reconnected.");
+    recoveryPhase("wait for the completed Repairs dialog to dismiss");
+    await repairDialog.waitFor({state:"hidden"});
+    recoveryPhase("return to native Settings without manually refreshing");
+    await repairs.goBack({waitUntil:"domcontentloaded"});
+    await repairs.waitForURL(url=>url.pathname==="/config/dashboard");
+    recoveryPhase("open Devices and services from native Settings");
+    await settings.locator('a[href="/config/integrations"]').click();
+    await repairs.waitForURL(url=>url.pathname.startsWith("/config/integrations"));
+    recoveryPhase("open the candidate integration from its native card");
+    const integrationPath = "/config/integrations/integration/" + candidate;
+    await repairs.locator(`ha-integration-card a[href="${integrationPath}"]`).click();
+    await repairs.waitForURL(url=>url.pathname===integrationPath);
+    recoveryPhase("open Configure on the same saved entry");
+    const row = repairs.locator(`ha-config-entry-row[data-entry-id="${freshChoice.result.entry_id}"]`);
     const readDialog = repairs.locator("dialog-data-entry-flow");
-    await row.locator("ha-icon-button").first().click();
+    await row.getByRole("button",{name:"Configure",exact:true}).click();
+    recoveryPhase("verify the same familiar sensor in the reopened prompt");
     await readDialog.getByText("Confirm to read Candidate Office / Portable probe / Temperature once.",
       {exact:true}).waitFor({state:"visible"});
     assert(await readDialog.getByText(/fixture B/).count()===0,"fixture B visible before explicit read");
     recoveryPhase("confirm once and render synthetic B");
     await readDialog.getByText("Read once",{exact:true}).click();
     await readDialog.getByText("Value in Home Assistant: 19.5 °C fixture B.",{exact:true}).waitFor({state:"visible"});
+    assert(await repairs.evaluate(()=>performance.timeOrigin)===documentBeforeRestart,
+      "browser document changed during restart recovery");
     console.log("PASS: fresh admin tab confirmed the seeded native Repairs restart once; the same tab recovered and rendered synthetic B only after explicit confirmation.");
     console.log("Not tested here: Marketplace transport, generation of the repair by a Marketplace update, or sensor accessor call counts.");
   } else {
