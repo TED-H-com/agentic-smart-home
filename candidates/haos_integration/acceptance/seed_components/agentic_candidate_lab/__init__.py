@@ -1,6 +1,9 @@
 """Synthetic lab readings and metadata; never shipped in the candidate."""
 
-from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
+from homeassistant.helpers import (
+    area_registry as ar, device_registry as dr, entity_registry as er,
+    issue_registry as ir, service,
+)
 
 DOMAIN = "agentic_candidate_lab"
 
@@ -42,4 +45,20 @@ async def async_setup_entry(hass, entry):
     hass.states.async_set(source.entity_id, "20.5", {
         "friendly_name": "Workshop thermostat", "device_class": "temperature", "unit_of_measurement": "°C",
     })
+    async def create_restart_fixture(_call):
+        # Seed the same repair type as Marketplace, without downloading or restarting.
+        ir.async_create_issue(
+            hass,
+            "marketplace",
+            "restart_required_agentic_fixture_tags/fixture-b",
+            is_fixable=True,
+            issue_domain="agentic_smart_home",
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="restart_required",
+            translation_placeholders={"name": "Agentic Smart Home"},
+        )
+
+    service.async_register_admin_service(
+        hass, DOMAIN, "create_restart_fixture", create_restart_fixture
+    )
     return True
