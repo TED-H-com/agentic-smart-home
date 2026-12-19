@@ -87,7 +87,9 @@ def projected_source(tmp_path_factory):
 
 @pytest.mark.parametrize("github_token", [None])
 @pytest.mark.parametrize(
-    "manifest_present", [True, False], ids=["catalog", "missing-raw-manifest"]
+    "manifest_present,operation",
+    [(True, "update"), (True, "remove"), (False, None)],
+    ids=["catalog", "native-removal", "missing-raw-manifest"],
 )
 async def test_agentic_catalog_install(
     hass,
@@ -101,6 +103,7 @@ async def test_agentic_catalog_install(
     config_dir,
     projected_source,
     manifest_present,
+    operation,
     monkeypatch,
 ):
     """An admin uses the native install command without a GitHub connection."""
@@ -159,20 +162,35 @@ async def test_agentic_catalog_install(
         ]
         assert archive_requests == [archive_url]
         assert not github_api_calls(aioclient_mock)
-        await exercise_native_update(
-            hass,
-            repository,
-            response_mocker,
-            aioclient_mock,
-            source,
-            installed,
-            component,
-            updated,
-            entry,
-            sources,
-            hass_storage,
-            hass_admin_user.id,
-        )
+        if operation == "update":
+            await exercise_native_update(
+                hass,
+                repository,
+                response_mocker,
+                aioclient_mock,
+                source,
+                installed,
+                component,
+                updated,
+                entry,
+                sources,
+                hass_storage,
+                hass_admin_user.id,
+            )
+        else:
+            await exercise_native_removal(
+                hass,
+                hass_client,
+                client,
+                repository,
+                aioclient_mock,
+                installed,
+                component,
+                files,
+                version,
+                entry,
+                sources,
+            )
     else:
         assert not result["success"], result
         assert not repository.data.installed
@@ -324,6 +342,84 @@ async def exercise_native_update(
     assert not hasattr(loaded_a, "CATALOG_TEST_VERSION_B")
     assert hass.config_entries.async_entries(installed.name) == [entry]
     assert entry.state.value == "loaded" and dict(entry.data) == selection
+
+
+async def exercise_native_removal(
+    hass,
+    hass_client,
+    websocket,
+    repository,
+    aioclient_mock,
+    installed,
+    component,
+    files,
+    version,
+    entry,
+    sources,
+):
+    """Separate withdrawal of the saved selection from native file uninstall."""
+    domain = installed.name
+    issue_id = f"{RESTART_ISSUE_PREFIX}{repository.data.id}_uninstall"
+    registry = issue_registry.async_get(hass)
+    assert registry.async_get_issue("marketplace", issue_id) is None
+    client = await hass_client()
+    options = "/api/config/config_entries/options/flow"
+    entries = "/api/config/config_entries/entry"
+    reads = []
+    original_get = type(hass.states).get
+
+    def tracked_get(states, entity_id):
+        if entity_id in sources:
+            reads.append(entity_id)
+        return original_get(states, entity_id)
+
+    async def uninstall():
+        await websocket.send_json_auto_id(
+            {"type": "marketplace/repository/uninstall", "repository": repository.data.id}
+        )
+        return await websocket.receive_json()
+
+    aioclient_mock.mock_calls.clear()
+    with patch.object(type(hass.states), "get", tracked_get):
+        blocked = await uninstall()
+        assert not blocked["success"]
+        assert blocked["error"]["code"] == "repository_in_use"
+        assert repository.data.installed and repository.data.installed_version == version
+        assert hass.config_entries.async_entries(domain) == [entry]
+        assert entry.state.value == "loaded"
+        assert_installed_bytes(installed, component, files)
+        assert registry.async_get_issue("marketplace", issue_id) is None
+
+        prompt = await client.post(options, json={"handler": entry.entry_id})
+        assert prompt.status == HTTPStatus.OK
+        flow = await prompt.json()
+        assert flow["type"] == "form"
+        deleted = await client.delete(f"{entries}/{entry.entry_id}")
+        assert deleted.status == HTTPStatus.OK
+        await hass.async_block_till_done()
+        assert not hass.config_entries.async_entries(domain)
+        assert_installed_bytes(installed, component, files)
+        assert repository.data.installed
+        stale = await client.post(f"{options}/{flow['flow_id']}", json={})
+        if stale.status == HTTPStatus.OK:
+            assert (await stale.json())["reason"] == "new_confirmation"
+        else:
+            assert stale.status == HTTPStatus.NOT_FOUND
+        assert reads == []
+
+        removed = await uninstall()
+        assert removed["success"], removed
+        await hass.async_block_till_done()
+
+    assert reads == []
+    assert not github_api_calls(aioclient_mock)
+    assert not installed.exists()
+    assert not repository.data.installed
+    assert not hass.config_entries.async_entries(domain)
+    repair = registry.async_get_issue("marketplace", issue_id)
+    assert repair is not None and repair.is_fixable
+    assert repair.translation_key == "restart_required_uninstall"
+    assert repair.issue_domain == domain
 
 
 def assert_installed_bytes(installed, component, files):
