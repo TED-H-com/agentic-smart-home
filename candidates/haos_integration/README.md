@@ -8,6 +8,8 @@
 
 目前的 [HAOS App 預覽](../../README.md) 和 [通路驗收](../../docs/HAOS-INSTALL-ACCEPTANCE.md) 不變。
 
+**使用排解 / Troubleshooting:** [溫度讀取與問題回報 / Reading a temperature and reporting a problem](TROUBLESHOOTING.md)。
+
 ## 分發封裝排演（不發佈）
 
 從包含排演檔案的固定 commit 產生本機 ZIP 與 SHA-256 清單：
