@@ -6,7 +6,7 @@
 
 ## English
 
-Once an administrator has configured the integration, go to **Settings → Devices & services → Agentic Smart Home → Configure**. Check the sensor name and select **Read once**. You’ll see the value currently held by Home Assistant, not a new measurement requested from the device.
+Once an administrator has configured the integration, go to **Settings → Devices & services → Agentic Smart Home**, then select the **Configure** gear. Check the sensor name and select **Read once**. You’ll see the value currently held by Home Assistant, not a new measurement requested from the device.
 
 | What you see | What to do |
 | --- | --- |
@@ -18,11 +18,24 @@ Once an administrator has configured the integration, go to **Settings → Devic
 
 Removing the integration entry clears the current selection. Restoring an older Home Assistant backup can restore that selection; check it before confirming another read. Do not restore a whole backup just to retry a temporarily unavailable sensor.
 
-If a test still fails, record the Home Assistant Core version, the candidate version or commit, the screen where it stopped, and what you expected. Before sharing, remove sensor names and values, household details, local addresses, credentials, and any tokens. Do not attach a full backup or raw logs.
+### Report a test problem
+
+Copy this template if a test still fails. An approximate time or “unknown” is fine.
+
+```text
+Home Assistant Core version:
+Candidate version or commit:
+Screen or action where it stopped:
+Outcome (e.g. timed out):
+Approximate elapsed seconds:
+Expected next screen or result:
+```
+
+Before sharing, remove sensor names and values, household details, local addresses and paths, credentials, and tokens. Do not attach full backups or raw logs.
 
 ## 繁體中文
 
-管理員完成整合設定後，開啟「設定 → 裝置與服務 → Agentic Smart Home → 設定」。確認感測器名稱後，按「讀取一次」。畫面顯示的是 Home Assistant 目前保存的值，不會要求裝置重新量測。
+管理員完成整合設定後，開啟「設定 → 裝置與服務 → Agentic Smart Home」，再按「設定」齒輪。確認感測器名稱後，按「讀取一次」。畫面顯示的是 Home Assistant 目前保存的值，不會要求裝置重新量測。
 
 | 畫面情況 | 處理方式 |
 | --- | --- |
@@ -34,4 +47,17 @@ If a test still fails, record the Home Assistant Core version, the candidate ver
 
 移除整合項目會清除目前的選擇。還原較舊的 Home Assistant 備份可能帶回原本的選擇，請在下次確認讀取前核對。不必為了暫時沒有數值而還原整份備份。
 
-若測試仍失敗，請記錄 Home Assistant Core 版本、候選版版本或 commit、停在哪個畫面，以及預期結果。分享前移除感測器名稱與數值、家中資訊、本機位址、登入資料和權杖。請勿附上完整備份或原始記錄。
+### 回報測試問題
+
+如果測試仍失敗，可複製這份範本。時間填大約秒數即可，不知道就填「不確定」。
+
+```text
+Home Assistant Core 版本：
+候選版版本或 commit：
+停住的畫面或操作：
+實際結果（例如逾時）：
+約經過幾秒：
+預期下一個畫面或結果：
+```
+
+分享前請移除感測器名稱與數值、家中資訊、本機位址和路徑、登入資料及權杖。請勿附上完整備份或原始記錄。
