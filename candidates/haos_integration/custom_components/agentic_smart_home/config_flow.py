@@ -119,7 +119,9 @@ class ReadOnceFlow(OptionsFlow):
 
     async def async_step_init(self, user_input=None):
         entry = self.hass.config_entries.async_get_entry(self._entry_id)
-        if entry is None or entry.state is not ConfigEntryState.LOADED:
+        if entry is None:
+            return self.async_abort(reason="selection_removed")
+        if entry.state is not ConfigEntryState.LOADED:
             return self.async_abort(reason="new_confirmation")
         selection = entry.runtime_data
         selected = selection.selected

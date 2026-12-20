@@ -415,7 +415,7 @@ async def exercise_native_removal(
                 and active_flow.handler == entry.entry_id
                 and hass.config_entries.async_get_entry(entry.entry_id) is None
                 and result["type"] == "abort"
-                and result["reason"] == "new_confirmation"
+                and result["reason"] == "selection_removed"
             ):
                 assert not checked_stale_receipt
                 checked_stale_receipt = True
@@ -429,7 +429,7 @@ async def exercise_native_removal(
         ):
             stale = await client.post(f"{options}/{flow['flow_id']}", json={})
         assert stale.status == HTTPStatus.OK
-        assert (await stale.json())["reason"] == "new_confirmation"
+        assert (await stale.json())["reason"] == "selection_removed"
         assert checked_stale_receipt and reads == []
 
         removed = await uninstall()

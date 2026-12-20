@@ -35,6 +35,7 @@
       "read_unavailable": "目前沒有可讀取的數值，請稍後再試。",
       "read_complete": "Home Assistant 中的數值：{sample}。",
       "read_unsupported": "不支援這個讀值，請用「重新設定」改選溫度感測器。",
+      "selection_removed": "這項選擇已移除，未讀取任何數值。",
       "selection_unavailable": "已儲存的感測器不再符合條件，請用「重新設定」改選溫度感測器。"
     }
   }
