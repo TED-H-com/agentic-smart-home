@@ -211,8 +211,17 @@ async def verify(config_dir):
             assert unescape(sample["description_placeholders"]["sample"]) == "19.5 °C"
             lookup.assert_called_once_with(hass.states, sibling.entity_id)
             print("PASS: exact candidate reconfigure kept the entry, made no early lookup, rejected the stale prompt and sampled only the replacement.")
-        await hass.config_entries.async_remove(entry.entry_id)
-        assert not hass.config_entries.async_entries(DOMAIN)
+        with patch.object(type(hass.states), "get", autospec=True,
+                          side_effect=type(hass.states).get) as lookup:
+            removed_prompt = await options.async_init(entry.entry_id)
+            assert removed_prompt["type"] is FlowResultType.FORM
+            await hass.config_entries.async_remove(entry.entry_id)
+            assert not hass.config_entries.async_entries(DOMAIN)
+            result = await options.async_configure(removed_prompt["flow_id"], {})
+            assert result["reason"] == "selection_removed"
+            assert not result.get("description_placeholders")
+            lookup.assert_not_called()
+        print("PASS: deleted selection receives its own no-read result.")
         print("PASS: unmodified candidate; metadata-only eligibility/setup/open/cancel, one explicit selected lookup, no other source lookups, no-value and invalid-value handling, and revocation.")
     finally:
         await hass.async_stop(force=True)

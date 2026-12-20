@@ -35,6 +35,7 @@
       "read_unavailable": "No value is available. Try again later.",
       "read_complete": "Value in Home Assistant: {sample}.",
       "read_unsupported": "This reading isn’t supported. Use Reconfigure to choose another temperature sensor.",
+      "selection_removed": "This selection was removed. No value was read.",
       "selection_unavailable": "The saved sensor is no longer eligible. Use Reconfigure to choose another temperature sensor."
     }
   }
