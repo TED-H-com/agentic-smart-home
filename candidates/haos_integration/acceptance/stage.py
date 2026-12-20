@@ -84,7 +84,11 @@ def main():
     update_branch = "refs/heads/candidate/haos-stock-version-restart"
     if (os.getenv("GITHUB_ACTIONS"), os.getenv("GITHUB_REPOSITORY")) != (
         "true", "TED-H-com/agentic-smart-home"
-    ) or branch not in ("refs/heads/candidate/haos-native-temperature", update_branch):
+    ) or branch not in (
+        "refs/heads/candidate/haos-native-temperature",
+        "refs/heads/candidate/haos-selection-removed",
+        update_branch,
+    ):
         raise SystemExit("Refusing to run outside this disposable GitHub Actions branch")
     target = Path(os.environ["RUNNER_TEMP"])
     pid = int((target / "haos-qemu.pid").read_text())

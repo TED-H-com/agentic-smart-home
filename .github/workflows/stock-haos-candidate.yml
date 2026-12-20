@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - candidate/haos-native-temperature
+      - candidate/haos-selection-removed
       - candidate/haos-stock-version-restart
 permissions:
   contents: read

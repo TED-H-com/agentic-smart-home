@@ -78,9 +78,11 @@ async function until(get, match, attempts = 20) {
 try {
   assert(process.env.GITHUB_ACTIONS === "true" &&
     process.env.GITHUB_REPOSITORY === "TED-H-com/agentic-smart-home" &&
-    process.env.GITHUB_REF === (process.env.HAOS_TEST_VERSION_RESTART === "1"
-      ? "refs/heads/candidate/haos-stock-version-restart"
-      : "refs/heads/candidate/haos-native-temperature"), "not the isolated candidate runner");
+    (process.env.HAOS_TEST_VERSION_RESTART === "1"
+      ? process.env.GITHUB_REF === "refs/heads/candidate/haos-stock-version-restart"
+      : ["refs/heads/candidate/haos-native-temperature",
+          "refs/heads/candidate/haos-selection-removed"].includes(process.env.GITHUB_REF)),
+    "not the isolated candidate runner");
   phase = "stock HAOS test-owner onboarding";
   const steps = await json("/api/onboarding");
   assert(steps.some((step) => step.step === "user" && step.done === false), "not a fresh guest");
@@ -470,7 +472,45 @@ try {
     console.log("PASS: new stock Core process executed synthetic B after explicit confirmation with the same entry and selection.");
     console.log("Not tested here: Marketplace transport, Repairs restart, or sensor accessor call counts.");
   } else {
-    console.log("Not tested here: read-call counts, two-version update, published installer or physical devices.");
+    phase = "open another native Read once prompt on the saved sensor";
+    await recoverBox.getByRole("button",{name:"關閉",exact:true}).first().click();
+    await recoverBox.waitFor({state:"hidden"});
+    await recoverRow.locator("ha-icon-button").first().click();
+    await recoverBox.getByText("確認後，只讀取「Candidate Office / Portable probe / Temperature」一次。",{exact:true})
+      .waitFor({state:"visible"});
+    const originalDocument = await recoveryAdmin.evaluate(()=>performance.timeOrigin);
+
+    phase = "remove the saved setting from a second authenticated tab";
+    const remover = await recoveryAdmin.context().newPage();
+    await remover.goto(base + "/config/integrations/integration/" + candidate,{waitUntil:"domcontentloaded"});
+    await remover.waitForFunction(()=>{
+      const hass = document.querySelector("home-assistant")?.hass;
+      return hass?.user?.is_admin === true && hass?.connection?.connected;
+    });
+    // Test the native entry deletion API from the second browser tab. This
+    // manually staged fixture does not exercise the Marketplace uninstall offer.
+    const removed = await pageApi(remover,"DELETE",entriesPath + "/" + freshChoice.result.entry_id);
+    assert(removed.ok,"second tab could not remove the saved entry");
+    assert((await listCandidate()).length===0,"selection still exists after deletion");
+    assert(stage("--verify").split("\n").length===5,"candidate files changed during selection deletion");
+
+    phase = "submit the original visible prompt without reloading";
+    await recoverBox.getByRole("button",{name:"讀取一次",exact:true}).click();
+    const message = recoverBox.getByText("這項選擇已移除，未讀取任何數值。",{exact:true});
+    await message.waitFor({state:"visible"});
+    assert(await message.count()===1 &&
+      await recoverBox.getByText(/Home Assistant 中的數值|selection_removed|Traceback/).count()===0,
+      "deleted selection showed a duplicate, reading, or internal error");
+    const close = recoverBox.getByRole("button",{name:"關閉",exact:true}).first();
+    await close.waitFor({state:"visible"});
+    assert(await recoverBox.getByRole("button",{name:"讀取一次",exact:true}).count()===0,
+      "removed selection still offers a read");
+    assert(await recoveryAdmin.evaluate(()=>performance.timeOrigin)===originalDocument,
+      "read tab reloaded after the selection was removed");
+    await close.click();
+    await recoverBox.waitFor({state:"hidden"});
+    console.log("PASS: old zh-Hant browser prompt reports selection removed with no displayed value; entry is absent and files remain.");
+    console.log("Not tested here: removal confirmation UI, Marketplace uninstall offer, read-call counts, two-version update, published installer or physical devices.");
   }
 } catch (error) {
   const msg = String(error?.message ?? "");
