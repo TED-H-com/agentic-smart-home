@@ -84,7 +84,11 @@ def main():
     update_branch = "refs/heads/candidate/haos-stock-version-restart"
     if (os.getenv("GITHUB_ACTIONS"), os.getenv("GITHUB_REPOSITORY")) != (
         "true", "TED-H-com/agentic-smart-home"
-    ) or branch not in ("refs/heads/candidate/haos-native-temperature", update_branch):
+    ) or branch not in (
+        "refs/heads/candidate/haos-native-temperature",
+        "refs/heads/candidate/haos-selection-removed",
+        update_branch,
+    ):
         raise SystemExit("Refusing to run outside this disposable GitHub Actions branch")
     target = Path(os.environ["RUNNER_TEMP"])
     pid = int((target / "haos-qemu.pid").read_text())
@@ -172,7 +176,38 @@ def main():
         if args not in ([], ["--reinstall"]):
             raise RuntimeError("unknown candidate acceptance operation")
 
-        checked("docker exec homeassistant python3 -c 'from homeassistant.const import __version__; assert __version__ == \"2026.12.2\"'")
+        target_core = os.environ.get("HAOS_EXPECTED_CORE", "")
+        target_frontend = os.environ.get("HAOS_EXPECTED_FRONTEND", "")
+        if not (re.fullmatch(r"\d{4}\.\d+\.\d+", target_core) and
+                re.fullmatch(r"\d{8}\.\d+", target_frontend)):
+            raise SystemExit("FAIL [guest versions]: missing or invalid fixture pins")
+        phase = "reinstall" if args else "initial staging"
+        started = time.monotonic()
+        # Emit only the two numeric versions, not the guest console or metadata.
+        command = (
+            "docker exec homeassistant python3 -c '"
+            "from homeassistant.const import __version__; "
+            "from importlib.metadata import version; "
+            'print("FIXTURE_VERSIONS", __version__, version("home-assistant-frontend"))'
+            "'"
+        )
+        console.sendall((command + "\n").encode())
+        try:
+            observed = read_until(console, rb"\r?\nFIXTURE_VERSIONS (\d{4}\.\d+\.\d+) (\d{8}\.\d+)\r?\n")
+        except RuntimeError:
+            raise SystemExit(
+                f"FAIL [{phase} version receipt]: guest_version_unavailable; "
+                f"elapsed={time.monotonic() - started:.1f}s"
+            ) from None
+        core, frontend = (group.decode("ascii") for group in observed.groups())
+        print(
+            f"Guest versions [{phase}]: Core {core} (expected {target_core}); "
+            f"frontend {frontend} (expected {target_frontend}); "
+            f"elapsed={time.monotonic() - started:.1f}s",
+            flush=True,
+        )
+        if (core, frontend) != (target_core, target_frontend):
+            raise SystemExit(f"FAIL [{phase} version receipt]: guest_version_mismatch")
         checked(f"docker exec homeassistant test ! -e {candidate_dir}")
         if not args:
             checked(f"docker exec homeassistant test ! -e /config/custom_components/{LAB}")
