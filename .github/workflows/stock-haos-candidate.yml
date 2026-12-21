@@ -16,6 +16,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
+      # A newly bootstrapped guest on the removal lane currently runs Core .3.
+      # Keep the existing .2 evidence distinct; never accept a rolling version.
+      HAOS_EXPECTED_CORE: ${{ github.ref == 'refs/heads/candidate/haos-selection-removed' && '2026.12.3' || '2026.12.2' }}
+      HAOS_EXPECTED_FRONTEND: ${{ github.ref == 'refs/heads/candidate/haos-selection-removed' && '20261125.7' || '20261125.5' }}
       HAOS_IMAGE: https://github.com/home-assistant/operating-system/releases/download/18.4/haos_ova-18.4.qcow2.xz
       HAOS_SHA256: 756ec485b1b153099ca53e88a5eebd63a801d56b791afe5c6d63ef94a35dc02d
     steps:
@@ -82,8 +86,8 @@ jobs:
           done
           echo 'Core onboarding did not become ready before the deadline.' >&2
           exit 1
-      - name: Pin Core and stage immutable candidate and lab sources
-        timeout-minutes: 8
+      - name: Verify exact guest versions and stage immutable candidate and lab sources
+        timeout-minutes: 4
         run: python3 -u candidates/haos_integration/acceptance/stage.py
       - name: Wait for Core after fixture staging
         run: |

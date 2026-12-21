@@ -176,30 +176,38 @@ def main():
         if args not in ([], ["--reinstall"]):
             raise RuntimeError("unknown candidate acceptance operation")
 
-        target_core = "2026.12.2"
-        core_version_command = (
-            "docker exec homeassistant python3 -c "
-            "'from homeassistant.const import __version__; print(__version__)'"
+        target_core = os.environ.get("HAOS_EXPECTED_CORE", "")
+        target_frontend = os.environ.get("HAOS_EXPECTED_FRONTEND", "")
+        if not (re.fullmatch(r"\d{4}\.\d+\.\d+", target_core) and
+                re.fullmatch(r"\d{8}\.\d+", target_frontend)):
+            raise SystemExit("FAIL [guest versions]: missing or invalid fixture pins")
+        phase = "reinstall" if args else "initial staging"
+        started = time.monotonic()
+        # Emit only the two numeric versions, not the guest console or metadata.
+        command = (
+            "docker exec homeassistant python3 -c '"
+            "from homeassistant.const import __version__; "
+            "from importlib.metadata import version; "
+            'print("FIXTURE_VERSIONS", __version__, version("home-assistant-frontend"))'
+            "'"
         )
-        if not args:
-            # HAOS itself is pinned, but fresh onboarding can bootstrap the
-            # current Core patch. Set the fixture's exact target before staging.
-            console.sendall((
-                'core_version=$(' + core_version_command + ') && '
-                r"""printf '\nCORE_VERSION %s\n' "$core_version" """
-                + "\n"
-            ).encode())
-            observed = read_until(console, rb"\r?\nCORE_VERSION (\d{4}\.\d+\.\d+)\r?\n")
-            current_core = observed[1].decode("ascii")
-            print(f"Disposable Core before staging: {current_core}; target: {target_core}", flush=True)
-            if current_core != target_core:
-                checked(f"ha core update --version {target_core} --no-progress", 240)
-        checked(
-            "(for attempt in 1 2 3 4 5 6 7 8 9 10; do "
-            f'test "$({core_version_command})" = "{target_core}" && exit 0; '
-            "sleep 3; done; exit 1)",
-            65,
+        console.sendall((command + "\n").encode())
+        try:
+            observed = read_until(console, rb"\r?\nFIXTURE_VERSIONS (\d{4}\.\d+\.\d+) (\d{8}\.\d+)\r?\n")
+        except RuntimeError:
+            raise SystemExit(
+                f"FAIL [{phase} version receipt]: guest_version_unavailable; "
+                f"elapsed={time.monotonic() - started:.1f}s"
+            ) from None
+        core, frontend = (group.decode("ascii") for group in observed.groups())
+        print(
+            f"Guest versions [{phase}]: Core {core} (expected {target_core}); "
+            f"frontend {frontend} (expected {target_frontend}); "
+            f"elapsed={time.monotonic() - started:.1f}s",
+            flush=True,
         )
+        if (core, frontend) != (target_core, target_frontend):
+            raise SystemExit(f"FAIL [{phase} version receipt]: guest_version_mismatch")
         checked(f"docker exec homeassistant test ! -e {candidate_dir}")
         if not args:
             checked(f"docker exec homeassistant test ! -e /config/custom_components/{LAB}")

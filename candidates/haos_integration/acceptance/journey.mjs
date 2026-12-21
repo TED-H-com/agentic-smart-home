@@ -83,6 +83,8 @@ try {
       : ["refs/heads/candidate/haos-native-temperature",
           "refs/heads/candidate/haos-selection-removed"].includes(process.env.GITHUB_REF)),
     "not the isolated candidate runner");
+  const version = process.env.HAOS_EXPECTED_CORE;
+  assert(/^\d{4}\.\d+\.\d+$/.test(version ?? ""), "missing or invalid Core fixture pin");
   phase = "stock HAOS test-owner onboarding";
   const steps = await json("/api/onboarding");
   assert(steps.some((step) => step.step === "user" && step.done === false), "not a fresh guest");
@@ -158,7 +160,7 @@ try {
   const entriesPath = "/api/config/config_entries/entry";
   const optionsPath = "/api/config/config_entries/options/flow";
   const config = await json("/api/config",{token});
-  assert(config.version === "2026.12.2","unexpected Core version");
+  assert(config.version === version,"unexpected Core version");
   const setup = await json(flowPath,{token,data:{handler:fixture}});
   assert(setup.type === "form","lab setup missing");
   assert((await json(flowPath + "/" + setup.flow_id,{token,data:{}})).type === "create_entry","lab setup failed");
@@ -327,7 +329,6 @@ try {
   tracker.phase = "idle";
   await delegated.goto("about:blank");
   for (const openPage of [page,standard]) await openPage.context().close();
-  const version = "2026.12.2";
   const stage = flag => execFileSync("python3",["candidates/haos_integration/acceptance/stage.py",flag],
     {timeout:185000,encoding:"utf8",stdio:["ignore","pipe","ignore"]}).trim();
   const listCandidate = async () => (await json(entriesPath,{token})).filter(entry=>entry.domain===candidate);
@@ -471,7 +472,8 @@ try {
     await deliberateRead(freshChoice.result.entry_id,"Candidate Office","19&#46;5 &#176;C fixture B");
     console.log("PASS: new stock Core process executed synthetic B after explicit confirmation with the same entry and selection.");
     console.log("Not tested here: Marketplace transport, Repairs restart, or sensor accessor call counts.");
-  } else {
+  } else if (process.env.GITHUB_REF === "refs/heads/candidate/haos-selection-removed") {
+    const removalStarted = performance.now();
     phase = "open another native Read once prompt on the saved sensor";
     await recoverBox.getByRole("button",{name:"關閉",exact:true}).first().click();
     await recoverBox.waitFor({state:"hidden"});
@@ -480,6 +482,8 @@ try {
       .waitFor({state:"visible"});
     const originalDocument = await recoveryAdmin.evaluate(()=>performance.timeOrigin);
 
+    console.log("Removal fixture prompt ready: " + Math.round(performance.now() - removalStarted) + " ms.");
+    const deletionStarted = performance.now();
     phase = "remove the saved setting from a second authenticated tab";
     const remover = await recoveryAdmin.context().newPage();
     await remover.goto(base + "/config/integrations/integration/" + candidate,{waitUntil:"domcontentloaded"});
@@ -494,6 +498,8 @@ try {
     assert((await listCandidate()).length===0,"selection still exists after deletion");
     assert(stage("--verify").split("\n").length===5,"candidate files changed during selection deletion");
 
+    console.log("Removal fixture deletion confirmed: " + Math.round(performance.now() - deletionStarted) + " ms.");
+    const resultStarted = performance.now();
     phase = "submit the original visible prompt without reloading";
     await recoverBox.getByRole("button",{name:"讀取一次",exact:true}).click();
     const message = recoverBox.getByText("這項選擇已移除，未讀取任何數值。",{exact:true});
@@ -509,6 +515,7 @@ try {
       "read tab reloaded after the selection was removed");
     await close.click();
     await recoverBox.waitFor({state:"hidden"});
+    console.log("Removal fixture visible result closed: " + Math.round(performance.now() - resultStarted) + " ms.");
     console.log("PASS: old zh-Hant browser prompt reports selection removed with no displayed value; entry is absent and files remain.");
     console.log("Not tested here: removal confirmation UI, Marketplace uninstall offer, read-call counts, two-version update, published installer or physical devices.");
   }
