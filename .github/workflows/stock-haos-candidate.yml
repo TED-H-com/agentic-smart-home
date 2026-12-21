@@ -82,8 +82,8 @@ jobs:
           done
           echo 'Core onboarding did not become ready before the deadline.' >&2
           exit 1
-      - name: Stage immutable candidate and separate lab sources
-        timeout-minutes: 4
+      - name: Pin Core and stage immutable candidate and lab sources
+        timeout-minutes: 8
         run: python3 -u candidates/haos_integration/acceptance/stage.py
       - name: Wait for Core after fixture staging
         run: |

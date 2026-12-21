@@ -176,7 +176,30 @@ def main():
         if args not in ([], ["--reinstall"]):
             raise RuntimeError("unknown candidate acceptance operation")
 
-        checked("docker exec homeassistant python3 -c 'from homeassistant.const import __version__; assert __version__ == \"2026.12.2\"'")
+        target_core = "2026.12.2"
+        core_version_command = (
+            "docker exec homeassistant python3 -c "
+            "'from homeassistant.const import __version__; print(__version__)'"
+        )
+        if not args:
+            # HAOS itself is pinned, but fresh onboarding can bootstrap the
+            # current Core patch. Set the fixture's exact target before staging.
+            console.sendall((
+                'core_version=$(' + core_version_command + ') && '
+                r"""printf '\nCORE_VERSION %s\n' "$core_version" """
+                + "\n"
+            ).encode())
+            observed = read_until(console, rb"\r?\nCORE_VERSION (\d{4}\.\d+\.\d+)\r?\n")
+            current_core = observed[1].decode("ascii")
+            print(f"Disposable Core before staging: {current_core}; target: {target_core}", flush=True)
+            if current_core != target_core:
+                checked(f"ha core update --version {target_core} --no-progress", 240)
+        checked(
+            "(for attempt in 1 2 3 4 5 6 7 8 9 10; do "
+            f'test "$({core_version_command})" = "{target_core}" && exit 0; '
+            "sleep 3; done; exit 1)",
+            65,
+        )
         checked(f"docker exec homeassistant test ! -e {candidate_dir}")
         if not args:
             checked(f"docker exec homeassistant test ! -e /config/custom_components/{LAB}")
