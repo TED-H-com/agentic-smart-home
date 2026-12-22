@@ -1,12 +1,32 @@
 """Exercise the packaged integration through a fresh Core server and Chromium."""
+import json
 import os
 import secrets
+import subprocess
+import time
 from ipaddress import IPv4Address
 from urllib.parse import urlsplit
 
+from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
 
 DOMAIN = "agentic_discovery"
+
+
+def restart_lab(host: IPv4Address) -> None:
+    """Restart only the labelled, unpublished container that serves this test."""
+    container = os.environ["DISCOVERY_TEST_CONTAINER"]
+    info = json.loads(subprocess.check_output(["docker", "inspect", "--type", "container", container]))[0]
+    networks = info["NetworkSettings"]["Networks"]
+    if (
+        info["Id"] != container or info["Config"]["Labels"].get("agentic.discovery.lab") != "true"
+        or info["HostConfig"]["PortBindings"] or len(networks) != 1
+        or next(iter(networks.values()))["IPAddress"] != str(host)
+        or not next(iter(networks)).startswith("discovery-test-")
+    ):
+        raise RuntimeError("Refusing to restart a non-lab container")
+    subprocess.run(["docker", "restart", "--timeout", "45", container], timeout=60, check=True,
+                   stdout=subprocess.DEVNULL)
 
 
 def run():
@@ -92,7 +112,33 @@ def run():
         dialog.get_by_text("0 linked enabled devices", exact=False).first.wait_for()
         print("PASS: admin diagnostics download, anonymous denial and native options rendered")
         print("PASS: fresh owner, Chromium integration page, Assist listing, bilingual chat and options refresh")
+        saved = post(options + "/" + form["flow_id"], {"domains": ["ipp"]})
+        assert saved["type"] == "create_entry"
         browser.close()
+        restart_lab(host)
+        # A new connection and an existing owner credential must reach the
+        # same saved entry. No new onboarding or configuration POST.
+        client_after_boot = playwright.request.new_context(extra_http_headers=headers)
+        try:
+            for _ in range(90):
+                try:
+                    status = client_after_boot.get(base + "/api/config", timeout=3000)
+                except PlaywrightError:
+                    time.sleep(1)
+                    continue
+                if status.ok and status.json()["state"] == "RUNNING":
+                    break
+                time.sleep(1)
+            else:
+                raise AssertionError("Core did not resume the authenticated session")
+            restored = client_after_boot.get(url)
+            assert restored.ok, restored.status
+            record = restored.json()["data"]
+            assert record["entry_state"] == "loaded" and record["approved_families"] == ["ipp"]
+            assert not record["setup_in_progress"]
+            print("PASS: cold Core restart preserved owner access, entry identity and IPP permission")
+        finally:
+            client_after_boot.dispose()
 
 
 if __name__ == "__main__":

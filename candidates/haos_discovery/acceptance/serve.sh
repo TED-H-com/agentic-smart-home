@@ -30,12 +30,13 @@ conversation:
 zeroconf:
 YAML
 bridge=$(docker network create --internal "discovery-test-${work##*/}")
-container=$(docker run -d --rm --network "$bridge" --cap-drop ALL \
+container=$(docker run -d --rm --label agentic.discovery.lab=true --network "$bridge" --cap-drop ALL \
   --security-opt no-new-privileges --user "$(id -u):$(id -g)" -e HOME=/config \
   -v "$work/config:/config" --entrypoint python3 \
   "ghcr.io/home-assistant/home-assistant:$version" -m homeassistant --skip-pip --config /config)
 address=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$container")
 [[ "$address" =~ ^[0-9]+(\.[0-9]+){3}$ ]]
+export DISCOVERY_TEST_CONTAINER="$container"
 export DISCOVERY_TEST_URL="http://$address:8123"
 for _ in {1..90}; do
   if curl --noproxy '*' -fs --max-time 2 "$DISCOVERY_TEST_URL/api/onboarding" | grep -q '"user"'; then
