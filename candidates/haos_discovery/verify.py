@@ -228,10 +228,18 @@ async def verify(directory):
             {"handler": "unknown"},
         ):
             assert entry.runtime_data.candidate({**observed, **changed}) is None
+        stale = await entries.options.async_init(entry.entry_id)
+        stale_selection = await entries.options.async_init(entry.entry_id)
         await policy([])
+        rejected = await entries.options.async_configure(stale["flow_id"], {"domains": ["ipp"]})
+        assert rejected["reason"] == "stale" and not entry.options["domains"]
         assert (await call("connect_home", authorized))["loaded"] == 0
         assert len(entries.async_entries("ipp")) == 2
         await policy(["ipp"])
+        rejected = await entries.options.async_configure(
+            stale_selection["flow_id"], {"domains": ["ipp"], "devices": [third]}
+        )
+        assert rejected["reason"] == "stale" and flow.async_get(third)
         with patch.object(flow, "async_configure", side_effect=TimeoutError("sensitive")) as failing:
             failed = await call("connect_home", authorized)
             assert failed["uncertain"] == 1 and "sensitive" not in str(failed)

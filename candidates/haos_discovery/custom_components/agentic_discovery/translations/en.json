@@ -22,6 +22,7 @@
       }
     },
     "abort": {
+      "stale": "Another session changed permissions. Reopen settings to review the current choices.",
       "unavailable": "Enable the integration and reopen setup.",
       "review": "Save permissions separately. Reopen and choose up to 16 devices.",
       "busy": "Another setup is running.",

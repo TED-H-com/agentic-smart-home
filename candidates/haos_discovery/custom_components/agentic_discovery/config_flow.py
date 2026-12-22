@@ -51,6 +51,7 @@ class DiscoveryFlow(ConfigFlow, domain=DOMAIN):
 class DiscoveryOptions(OptionsFlow):
     _targets: dict[str, Candidate] | None = None
     _api: DiscoveryAPI | None = None
+    _policy: object = None
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if self.config_entry.state is not ConfigEntryState.LOADED:
@@ -59,8 +60,12 @@ class DiscoveryOptions(OptionsFlow):
         saved = self.config_entry.options.get("domains", [])
         if self._api is not None and self._api is not api:
             return self.async_abort(reason="unavailable")
+        # Core replaces this immutable mapping on each saved policy change.
+        if self._api is not None and self._policy is not self.config_entry.options:
+            return self.async_abort(reason="stale")
         if user_input is None:
             self._api = api
+            self._policy = self.config_entry.options
             discovered, eligible = api.snapshot()
             if self._targets is None:
                 self._targets = {c.flow_id: c for c in eligible}
