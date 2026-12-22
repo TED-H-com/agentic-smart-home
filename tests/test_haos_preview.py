@@ -57,3 +57,19 @@ class TestIngressPreview(unittest.TestCase):
 
     def test_unknown_paths_are_not_served(self):
         self.assertEqual(self.request(self.ingress_handler(), "/missing")[0], 404)
+
+    def test_get_and_head_share_ingress_headers_without_echoing_queries(self):
+        handler = self.ingress_handler()
+        for route in ("/", "/healthz"):
+            with self.subTest(route=route):
+                target = route + "?token=private-marker"
+                status, headers, body = self.request(handler, target)
+                head_status, head, empty = self.request(handler, target, "HEAD")
+                self.assertEqual((status, head_status, empty), (200, 200, b""))
+                self.assertEqual(int(head["Content-Length"]), len(body))
+                self.assertNotIn(b"private-marker", body)
+                for field in ("Content-Type", "Cache-Control", "X-Content-Type-Options",
+                              "Content-Length", "Content-Security-Policy"):
+                    self.assertEqual(headers[field], head[field])
+        self.assertEqual(self.request(handler, "fake://[broken/")[0], 400)
+        self.assertEqual(self.request(app.PreviewHandler, "/healthz", "HEAD")[0], 403)
