@@ -6,6 +6,11 @@ import { pathToFileURL } from "node:url";
 const base = "http://127.0.0.1:18123";
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let phase = "preview revision check";
+let recoveryPhaseStarted;
+function recoveryPhase(label) {
+  phase = "restart recovery: " + label;
+  recoveryPhaseStarted = Date.now();
+}
 let ws;
 let browser;
 
@@ -79,7 +84,7 @@ try {
   assert(process.env.GITHUB_ACTIONS === "true" &&
     process.env.GITHUB_REPOSITORY === "TED-H-com/agentic-smart-home" &&
     (process.env.HAOS_TEST_VERSION_RESTART === "1"
-      ? process.env.GITHUB_REF === "refs/heads/candidate/haos-stock-version-restart"
+      ? ["refs/heads/candidate/haos-stock-version-restart", "refs/heads/candidate/haos-stock-keyboard"].includes(process.env.GITHUB_REF)
       : ["refs/heads/candidate/haos-native-temperature",
           "refs/heads/candidate/haos-native-delete-confirmation"].includes(process.env.GITHUB_REF)),
     "not the isolated candidate runner");
@@ -111,7 +116,7 @@ try {
   phase = "launch Chromium";
   const {chromium} = await import(pathToFileURL(process.env.HAOS_PLAYWRIGHT).href);
   browser = await chromium.launch({headless:true});
-  async function login(user, pass, viewport, role, locale = "en-US", tracker = null) {
+  async function login(user, pass, viewport, role, locale = "en-US", tracker = null, persist = false) {
     phase = role + " browser: open stock Home Assistant";
     const context = await browser.newContext({viewport, locale, serviceWorkers:"block"});
     if (tracker) {
@@ -141,6 +146,13 @@ try {
     await userControl.fill(user);
     await passwordControl.fill(pass);
 
+    if (persist) {
+      phase = role + " browser: enable Keep me logged in";
+      const remember = authFlow.locator("ha-checkbox").filter({hasText:"Keep me logged in"});
+      await remember.waitFor({state:"visible"});
+      if (!(await remember.evaluate(element=>element.checked))) await remember.click();
+      assert(await remember.evaluate(element=>element.checked),"native sign in persistence not selected");
+    }
     phase = role + " browser: submit Home Assistant login";
     const submit = authFlow.locator("form .action ha-button").first();
     await submit.click();
@@ -176,7 +188,8 @@ try {
     assert(record.device_id && record.area_id === null,"fixture should inherit its device area");
   }
 
-  const page = await login(username,password,{width:390,height:844},"candidate-owner");
+  const verifyVersionRestart = process.env.HAOS_TEST_VERSION_RESTART === "1";
+  const page = await login(username,password,{width:390,height:844},"candidate-owner","en-US",null,verifyVersionRestart);
   phase = "choose the intended source by inherited area at phone width";
   await page.goto(base + "/config/integrations/dashboard/add?domain=" + candidate,{waitUntil:"domcontentloaded"});
   await page.locator("dialog-box [slot=primaryAction]").first().click();
@@ -328,19 +341,35 @@ try {
   // Park the verified non-owner session across Core restarts without a live WebSocket.
   tracker.phase = "idle";
   await delegated.goto("about:blank");
-  for (const openPage of [page,standard]) await openPage.context().close();
+  let ownerId;
+  if (verifyVersionRestart) {
+    recoveryPhase("verify the original owner session is persistent");
+    await page.waitForFunction(() => {
+      const user = document.querySelector("home-assistant")?.hass?.user;
+      return user?.is_owner === true && user.is_admin === true && localStorage.getItem("hassTokens") !== null;
+    });
+    ownerId = await page.evaluate(() => document.querySelector("home-assistant").hass.user.id);
+    await page.goto("about:blank");
+    recoveryPhaseStarted = undefined;
+  } else {
+    await page.context().close();
+  }
+  await standard.context().close();
   const stage = flag => execFileSync("python3",["candidates/haos_integration/acceptance/stage.py",flag],
     {timeout:185000,encoding:"utf8",stdio:["ignore","pipe","ignore"]}).trim();
   const listCandidate = async () => (await json(entriesPath,{token})).filter(entry=>entry.domain===candidate);
   const labSensorHealthy = async () => await until(()=>json("/api/states/" + sources[1][0],{token}),
     sample=>sample?.state===sources[1][2] && sample.attributes?.device_class==="temperature");
-  async function restartCore() {
-    const before=stage("--core-process");
+  async function waitForRestart(before) {
     assert(/^[1-9]\d+ \d\S+$/.test(before),"no initial Core process marker");
-    stage("--restart");
     const after=await until(()=>stage("--core-process"),value=>value!==before && /^[1-9]\d+ \d\S+$/.test(value),15);
     assert(after!==before,"Core process did not change");
     return until(()=>json("/api/config",{token}),cfg=>cfg.state==="RUNNING" && cfg.version===version,20);
+  }
+  async function restartCore() {
+    const before=stage("--core-process");
+    stage("--restart");
+    return waitForRestart(before);
   }
   async function deliberateRead(id, label = "Candidate Hallway", sample = "23&#46;5 &#176;C") {
     const form=await json(optionsPath,{token,data:{handler:id}});
@@ -453,9 +482,9 @@ try {
   await recoverBox.getByText("Home Assistant 中的數值：19.5 °C。",{exact:true}).waitFor({state:"visible"});
   console.log("PASS: exact candidate showed the localized recovery hint; native reconfigure kept the entry, rejected the old prompt and explicitly read Office.");
 
-  if (process.env.HAOS_TEST_VERSION_RESTART === "1") {
+  if (verifyVersionRestart) {
     await recoveryAdmin.context().close();
-    phase = "verify old code still executes with synthetic B files on disk";
+    recoveryPhase("verify old code still executes with synthetic B files on disk");
     const firstProcess = stage("--core-process");
     const receipt = stage("--stage-version-b");
     assert((receipt.match(/Candidate SHA-256 /g) || []).length===10, "missing A or B file hash receipts");
@@ -464,14 +493,181 @@ try {
     await deliberateRead(freshChoice.result.entry_id,"Candidate Office","19&#46;5 &#176;C");
     console.log("PASS: hash verified staged synthetic B, but explicit read still executed A.");
 
-    phase = "restart stock Core and verify executing B with the preserved selection";
-    await restartCore();
+    recoveryPhase("seed the native fixable repair");
+    await json("/api/services/" + fixture + "/create_restart_fixture",{token,data:{}});
+    recoveryPhase("reopen a tab in the existing owner browser");
+    const repairs = await page.context().newPage();
+    repairs.setDefaultTimeout(18000);
+    await page.close();
+    // Establish the exact native control and load its route bundle before
+    // restart. Neither history depth nor the current translation selects it.
+    const integrationPath = "/config/integrations/integration/" + candidate;
+    const row = repairs.locator(`ha-config-entry-row[data-entry-id="${freshChoice.result.entry_id}"]`);
+    const optionsButton = row.locator('ha-icon-button[slot="end"]').first();
+    async function route(path) {
+      await repairs.evaluate(destination => {
+        history.pushState({from:location.pathname}, "", destination);
+        window.dispatchEvent(new CustomEvent("location-changed", {detail:{replace:false}}));
+      }, path);
+      await repairs.waitForURL(url => url.pathname === path);
+    }
+    await repairs.goto(base + integrationPath,{waitUntil:"domcontentloaded"});
+    await optionsButton.waitFor({state:"visible"});
+    assert(await row.evaluate(el=>el.data.entry.supports_options),"options unavailable");
+    await route("/config/dashboard");
+    recoveryPhase("confirm the reopened tab has the same authenticated owner");
+    await repairs.waitForFunction((id) => {
+      const user = document.querySelector("home-assistant")?.hass?.user;
+      return user?.id === id && user?.is_owner === true && user.is_admin === true;
+    },ownerId);
+    recoveryPhase("confirm the reopened tab has a live Home Assistant connection");
+    await repairs.waitForFunction(() => document.querySelector("home-assistant")?.hass?.connection?.connected);
+    assert((await pageApi(repairs,"GET","/api/")).ok,"fresh tab authenticated API unavailable");
+    const issueId = "restart_required_agentic_fixture_tags/fixture-b";
+    recoveryPhase("verify the stock Repairs API lists the seeded issue");
+    const list = await call({type:"repairs/list_issues"});
+    const issue = list.issues.find(item=>item.domain==="marketplace" && item.issue_id===issueId);
+    assert(issue?.is_fixable===true && issue.ignored===false &&
+      issue.translation_key==="restart_required" &&
+      issue.translation_placeholders?.name==="Agentic Smart Home","seeded fixable repair absent from native registry");
+    recoveryPhase("verify the stock Core provides the native repair localization");
+    const translations = await call({type:"frontend/get_translations",language:"en",category:"issues",integration:["marketplace"]});
+    const titleKey = "component.marketplace.issues.restart_required.title";
+    assert(translations.resources?.[titleKey]?.includes("{name}"),"native Marketplace title translation unavailable");
+
+    recoveryPhase("open the native Repairs link in Settings");
+    const settings = repairs.locator("ha-config-dashboard");
+    await settings.waitFor({state:"attached"});
+    await settings.locator('a[href="/config/repairs?historyBack=1"]').click();
+    recoveryPhase("wait for native routing to the Repairs page");
+    await repairs.waitForURL(url=>url.pathname==="/config/repairs");
+    await repairs.locator("ha-config-repairs-dashboard").waitFor({state:"attached"});
+    recoveryPhase("wait for Repairs to render its native subpage");
+    await repairs.locator("ha-config-repairs-dashboard hass-subpage").waitFor({state:"visible"});
+    recoveryPhase("wait for the native Repairs dashboard to render the registered item");
+    const itemSelector = "ha-config-repairs ha-list-item-button";
+    // Identify the native row by its bound issue, independently of translation.
+    const issueIndex = await until(
+      ()=>repairs.locator(itemSelector).evaluateAll((rows,id)=>rows.findIndex(
+        row=>row.issue?.domain==="marketplace" && row.issue.issue_id===id),issueId),
+      index=>index>=0,6);
+    const item = repairs.locator(itemSelector).nth(issueIndex);
+    recoveryPhase("verify and open the localized native Repairs list item");
+    await item.getByText("Restart required for Agentic Smart Home",{exact:true}).waitFor({state:"visible"});
+    recoveryPhase("open the selected repair using its native button");
+    const creation = repairs.waitForResponse(response=>{
+      const url = new URL(response.url());
+      return url.origin===base && url.pathname==="/api/repairs/issues/fix" &&
+        response.request().method()==="POST";
+    }).catch(()=>null);
+    await item.locator("button").click();
+    recoveryPhase("verify the browser initiated the stock repair flow");
+    const response = await creation;
+    assert(response!==null,"no fix flow response after native repair click");
+    assert(response.ok(),"stock repair flow HTTP " + response.status());
+    const step = await response.json().catch(()=>null);
+    assert(step?.type==="form","stock repair flow did not return a form");
+    assert(step.step_id==="confirm_restart","stock repair flow did not request restart confirmation");
+    assert(step.description_placeholders?.name==="Agentic Smart Home","stock repair form did not name the integration");
+    assert(stage("--core-process")===firstProcess,"opening the repair restarted Core before confirmation");
+    console.log("PASS: browser opened the native repair and Core returned a confirmation form before any restart.");
+
+    recoveryPhase("wait for the native repair dialog to attach");
+    const repairDialog = repairs.locator("dialog-data-entry-flow");
+    await repairDialog.waitFor({state:"attached"});
+    recoveryPhase("verify the rendered Restart control");
+    const restart = repairDialog.getByRole("button",{name:"Restart",exact:true});
+    await restart.waitFor({state:"visible"});
+    recoveryPhase("verify the Restart dialog names the integration");
+    // The native dialog title and button identify the action. Markdown body copy can
+    // differ between the frontend source and the installed translation bundle.
+    await repairDialog.getByText("Restart required for Agentic Smart Home",
+      {exact:true}).waitFor({state:"visible"});
+    console.log("Native repair dialog has a visible Markdown body:",
+      (await repairDialog.locator("ha-markdown:visible").count()) > 0);
+    const documentBeforeRestart = await repairs.evaluate(()=>performance.timeOrigin);
+    recoveryPhase("confirm the native repair exactly once");
+    await restart.click();
+
+    recoveryPhase("wait for a different stock Core process after confirmation");
+    await waitForRestart(firstProcess);
     await until(listCandidate, entries=>entries.length===1 &&
       entries[0].entry_id===freshChoice.result.entry_id && entries[0].state==="loaded",20);
     await labSensorHealthy();
-    await deliberateRead(freshChoice.result.entry_id,"Candidate Office","19&#46;5 &#176;C fixture B");
-    console.log("PASS: new stock Core process executed synthetic B after explicit confirmation with the same entry and selection.");
-    console.log("Not tested here: Marketplace transport, Repairs restart, or sensor accessor call counts.");
+    recoveryPhase("verify the same tab reconnected without login or manual refresh");
+    await repairs.waitForFunction((id) => {
+      const hass = document.querySelector("home-assistant")?.hass;
+      return hass?.connection?.connected && hass.user?.id === id;
+    },ownerId);
+    await until(()=>pageApi(repairs,"GET","/api/"),result=>result.ok,8);
+    console.log("PASS: actual Core process changed; original loaded entry and same owner tab reconnected.");
+    recoveryPhase("close the finished Repairs dialog after the verified restart");
+    // The outer dialog-data-entry-flow has no layout box even when its
+    // nested modal traps focus. Close the real modal, never submit again.
+    const repairModal = repairDialog.locator("ha-dialog[open]");
+    // Both the shadow fallback and the slotted icon carry data-dialog.
+    // Only the flow's own header control is actionable.
+    const repairClose = repairModal.locator(
+      'ha-icon-button[slot="headerNavigationIcon"][data-dialog="close"]'
+    );
+    console.log("Repair modal and slotted close controls", await repairModal.count(), await repairClose.count());
+    if (await repairModal.count()) {
+      recoveryPhase("dismiss the slotted native repair header");
+      await repairClose.click();
+      await repairModal.waitFor({state:"detached"});
+      await repairDialog.locator('ha-icon-button[slot="headerNavigationIcon"]').waitFor({state:"hidden"});
+      console.log("Closed the lingering native repair via its header control.");
+    }
+    recoveryPhase("verify reconnect did not reload the browser document");
+    assert(await repairs.evaluate(()=>performance.timeOrigin)===documentBeforeRestart,
+      "browser document changed during Core reconnect");
+    recoveryPhase("route the recovered document to the saved integration");
+    // Dialog history may consume Back. Use the pinned frontend's same-document
+    // route event after dismissal, without reloading or configuring via API.
+    await route(integrationPath);
+    recoveryPhase("wait for the preserved row to reattach");
+    await row.waitFor({state:"attached"});
+    assert(await row.evaluate(el=>el.data.entry.supports_options),"saved entry lost options");
+    recoveryPhase("wait for the native options control");
+    await optionsButton.waitFor({state:"visible"});
+    const readDialog = repairs.locator("dialog-data-entry-flow");
+    // Observe the real control in the same document. Record only element
+    // names, never page contents, tokens, user names or network payloads.
+    const configure = optionsButton.locator("button");
+    recoveryPhase("observe native Configure after reconnect");
+    await configure.waitFor({state:"visible"});
+    await configure.scrollIntoViewIfNeeded();
+    const observed = await configure.evaluate(button => {
+      const rect = button.getBoundingClientRect();
+      const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+      const path = [];
+      let node = document.elementFromPoint(x,y);
+      while (node && path.length < 32) {
+        path.push(node.localName);
+        const child = node.shadowRoot?.elementFromPoint(x,y);
+        if (!child || child === node) break;
+        node = child;
+      }
+      return {path, disabled:button.disabled, width:rect.width, height:rect.height};
+    });
+    console.log("Native Configure hit test", JSON.stringify(observed));
+    assert(!observed.disabled, "native Configure disabled after restart");
+    recoveryPhase("focus the saved entry Configure button");
+    await configure.focus();
+    assert(await configure.evaluate(el=>el.matches(":focus")), "Configure focus blocked");
+    recoveryPhase("open saved entry options from the keyboard");
+    await repairs.keyboard.press("Enter");
+    recoveryPhase("verify the same familiar sensor in the reopened prompt");
+    await readDialog.getByText("Confirm to read Candidate Office / Portable probe / Temperature once.",
+      {exact:true}).waitFor({state:"visible"});
+    assert(await readDialog.getByText(/fixture B/).count()===0,"fixture B visible before explicit read");
+    recoveryPhase("confirm once and render synthetic B");
+    await readDialog.getByText("Read once",{exact:true}).click();
+    await readDialog.getByText("Value in Home Assistant: 19.5 °C fixture B.",{exact:true}).waitFor({state:"visible"});
+    assert(await repairs.evaluate(()=>performance.timeOrigin)===documentBeforeRestart,
+      "browser document changed during restart recovery");
+    console.log("PASS: fresh admin tab confirmed the seeded native Repairs restart once; the same tab recovered and rendered synthetic B only after explicit confirmation.");
+    console.log("Not tested here: Marketplace transport, generation of the repair by a Marketplace update, or sensor accessor call counts.");
   } else if (process.env.GITHUB_REF === "refs/heads/candidate/haos-native-delete-confirmation") {
     const removalStarted = performance.now();
     phase = "open another native Read once prompt on the saved sensor";
@@ -558,7 +754,8 @@ try {
   }
 } catch (error) {
   const msg = String(error?.message ?? "");
-  console.error("FAIL [" + phase + "]: " + (/^(HTTP \d{3}|[a-zA-Z .-]{6,95})$/.test(msg) ? msg : "operation failed"));
+  const elapsed = recoveryPhaseStarted === undefined ? "" : " after " + (Date.now()-recoveryPhaseStarted) + " ms";
+  console.error("FAIL [" + phase + elapsed + "]: " + (/^((?:stock repair flow )?HTTP \d{3}|[a-zA-Z .-]{6,95})$/.test(msg) ? msg : "operation failed"));
   process.exitCode = 1;
 } finally {
   ws?.close();
