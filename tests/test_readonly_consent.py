@@ -3,7 +3,6 @@ import unittest
 
 from prototypes.readonly_consent import FixtureConsent, Reading
 
-
 SELECTED = "sensor.preview_temperature"
 CANARY = "sensor.preview_canary"
 

@@ -1,13 +1,15 @@
 """Check the rehearsal against the committed candidate and reject layout drift."""
 
 import importlib.util
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 from zipfile import ZipFile
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/rehearse-haos-source.py"
 SPEC = importlib.util.spec_from_file_location("rehearsal", SCRIPT)
+if SPEC is None or SPEC.loader is None:
+    raise ImportError("Missing test target")
 rehearsal = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(rehearsal)
 
@@ -47,15 +49,14 @@ class SourceRehearsal(unittest.TestCase):
             ([*entries, f"100644 blob fake\t{rehearsal.BASE}{rehearsal.COMPONENT}extra.py".encode()], "Unexpected"),
             (entries[:-1], "Missing paths"),
         ):
-            def fake_git(*args, **kwargs):
+            def fake_git(*args, listing=listing, **kwargs):
                 return {
                     "cat-file": b"commit\n" if args[1] == "-t" else b"{}",
                     "ls-tree": b"\0".join(listing),
                 }[args[0]]
 
-            with self.subTest(message=message), patch.object(rehearsal, "git", fake_git):
-                with self.assertRaisesRegex(ValueError, message):
-                    rehearsal.collect("a" * 40)
+            with self.subTest(message=message), patch.object(rehearsal, "git", fake_git), self.assertRaisesRegex(ValueError, message):
+                rehearsal.collect("a" * 40)
 
     def test_tagged_git_export_checks_inventory_and_file_hashes(self):
         git = rehearsal.git
@@ -114,7 +115,7 @@ class SourceRehearsal(unittest.TestCase):
         git = rehearsal.git
         commit = git("rev-parse", "HEAD").decode().strip()
         for corruption in ("wrong-id", "short", "extra"):
-            def corrupt(*args, **kwargs):
+            def corrupt(*args, corruption=corruption, **kwargs):
                 data = git(*args, **kwargs)
                 if args != ("cat-file", "--batch"):
                     return data
@@ -124,6 +125,5 @@ class SourceRehearsal(unittest.TestCase):
                     return data[:-2]
                 return data + b"extra"
 
-            with self.subTest(corruption=corruption), patch.object(rehearsal, "git", corrupt):
-                with self.assertRaises(ValueError):
-                    rehearsal.collect(commit)
+            with self.subTest(corruption=corruption), patch.object(rehearsal, "git", corrupt), self.assertRaises(ValueError):
+                rehearsal.collect(commit)

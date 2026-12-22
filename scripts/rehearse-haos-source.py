@@ -3,12 +3,12 @@
 
 import argparse
 import hashlib
-from io import BytesIO
 import json
-from pathlib import Path
 import re
 import stat
 import subprocess
+from io import BytesIO
+from pathlib import Path
 from zipfile import ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -74,7 +74,7 @@ def collect(commit, repo=ROOT):
         raise ValueError("Rehearsal must use the source layout, with no ZIP asset or version-floor claim")
     readme = files["README.md"].decode("utf-8")
     # This first draft intentionally uses no links, badges, HTML or exclude markers.
-    if any(c in readme for c in "[]<>") or re.search(r"https?://", readme, re.I):
+    if any(c in readme for c in "[]<>") or re.search(r"https?://", readme, re.IGNORECASE):
         raise ValueError("Keep the rehearsal README link- and marker-free")
     return files
 
