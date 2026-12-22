@@ -3,6 +3,7 @@
 
 import argparse
 import hashlib
+from io import BytesIO
 import json
 from pathlib import Path
 import re
@@ -29,8 +30,8 @@ PROJECTION = {name: name for name in RUNTIME}
 PROJECTION.update({DRAFT + name: name for name in ("README.md", "hacs.json")})
 
 
-def git(*args, repo=ROOT):
-    return subprocess.check_output(["git", "-C", str(repo), *args])
+def git(*args, repo=ROOT, stdin=None):
+    return subprocess.check_output(["git", "-C", str(repo), *args], input=stdin)
 
 
 def collect(commit, repo=ROOT):
@@ -39,7 +40,7 @@ def collect(commit, repo=ROOT):
         raise ValueError("Pass the full commit SHA, not a branch or tag")
     if git("cat-file", "-t", commit, repo=repo).strip() != b"commit":
         raise ValueError("Input must be a commit")
-    files = {}
+    objects = {}
     tracked = git("ls-tree", "-rz", commit, "--", BASE + COMPONENT, BASE + DRAFT, repo=repo)
     for record in tracked.split(b"\0"):
         if not record:
@@ -49,9 +50,23 @@ def collect(commit, repo=ROOT):
         source = path.decode("utf-8").removeprefix(BASE)
         if source not in PROJECTION or (mode, kind) != (b"100644", b"blob"):
             raise ValueError(f"Unexpected path or file mode: {source}")
-        files[PROJECTION[source]] = git("cat-file", "blob", oid.decode("ascii"), repo=repo)
-    if set(files) != set(PROJECTION.values()):
-        raise ValueError(f"Missing paths: {sorted(set(PROJECTION.values()) - files.keys())}")
+        objects[PROJECTION[source]] = oid
+    if set(objects) != set(PROJECTION.values()):
+        raise ValueError(f"Missing paths: {sorted(set(PROJECTION.values()) - objects.keys())}")
+
+    # Git frames binary payloads by byte count, not by line or delimiter.
+    request = b"".join(oid + b"\n" for oid in objects.values())
+    stream = BytesIO(git("cat-file", "--batch", repo=repo, stdin=request))
+    files = {}
+    for name, expected in objects.items():
+        actual, kind, size = stream.readline().split()
+        if actual != expected or kind != b"blob" or not size.isdigit():
+            raise ValueError(f"Unexpected Git object: {name}")
+        files[name] = stream.read(int(size))
+        if len(files[name]) != int(size) or stream.read(1) != b"\n":
+            raise ValueError(f"Truncated Git object: {name}")
+    if stream.read(1):
+        raise ValueError("Unexpected extra Git objects")
     manifest = json.loads(files[COMPONENT + "manifest.json"])
     if manifest.get("domain") != DOMAIN or not manifest.get("version") or not manifest.get("name"):
         raise ValueError("Expected the versioned candidate manifest")

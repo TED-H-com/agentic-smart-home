@@ -107,3 +107,23 @@ class SourceRehearsal(unittest.TestCase):
             )
             with self.assertRaisesRegex(ValueError, "changed the bytes of README.md"):
                 rehearsal.verify_source_zip(changed, draft)
+
+    def test_batch_rejects_wrong_identity_and_truncation(self):
+        from unittest.mock import patch
+
+        git = rehearsal.git
+        commit = git("rev-parse", "HEAD").decode().strip()
+        for corruption in ("wrong-id", "short", "extra"):
+            def corrupt(*args, **kwargs):
+                data = git(*args, **kwargs)
+                if args != ("cat-file", "--batch"):
+                    return data
+                if corruption == "wrong-id":
+                    return b"wrong" + data
+                if corruption == "short":
+                    return data[:-2]
+                return data + b"extra"
+
+            with self.subTest(corruption=corruption), patch.object(rehearsal, "git", corrupt):
+                with self.assertRaises(ValueError):
+                    rehearsal.collect(commit)
