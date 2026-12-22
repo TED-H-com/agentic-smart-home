@@ -3,7 +3,7 @@ on:
   push:
     branches:
       - candidate/haos-native-temperature
-      - candidate/haos-selection-removed
+      - candidate/haos-native-delete-confirmation
       - candidate/haos-stock-version-restart
 permissions:
   contents: read
@@ -18,8 +18,8 @@ jobs:
     env:
       # A newly bootstrapped guest on the removal lane currently runs Core .3.
       # Keep the existing .2 evidence distinct; never accept a rolling version.
-      HAOS_EXPECTED_CORE: ${{ github.ref == 'refs/heads/candidate/haos-selection-removed' && '2026.12.3' || '2026.12.2' }}
-      HAOS_EXPECTED_FRONTEND: ${{ github.ref == 'refs/heads/candidate/haos-selection-removed' && '20261125.7' || '20261125.5' }}
+      HAOS_EXPECTED_CORE: ${{ github.ref == 'refs/heads/candidate/haos-native-delete-confirmation' && '2026.12.3' || '2026.12.2' }}
+      HAOS_EXPECTED_FRONTEND: ${{ github.ref == 'refs/heads/candidate/haos-native-delete-confirmation' && '20261125.7' || '20261125.5' }}
       HAOS_IMAGE: https://github.com/home-assistant/operating-system/releases/download/18.4/haos_ova-18.4.qcow2.xz
       HAOS_SHA256: 756ec485b1b153099ca53e88a5eebd63a801d56b791afe5c6d63ef94a35dc02d
     steps:
