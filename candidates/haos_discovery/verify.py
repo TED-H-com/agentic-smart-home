@@ -281,7 +281,13 @@ async def verify(directory):
             await talk("cancel", chat)
             await talk("confirm add", chat)
             assert chat_setup.await_count == 1
-        native = await entries.options.async_init(entry.entry_id)
+        with (
+            patch.object(flow, "async_progress", wraps=flow.async_progress) as scans,
+            patch.object(flow, "async_get", wraps=flow.async_get) as fetches,
+        ):
+            native = await entries.options.async_init(entry.entry_id)
+            scans.assert_called_once()
+            fetches.assert_not_called()
         seventh = await printer(7)
         with patch("homeassistant.components.ipp.async_setup_entry", return_value=None) as ui_setup:
             outcome = await entries.options.async_configure(

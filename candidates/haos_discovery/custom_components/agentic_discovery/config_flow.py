@@ -11,7 +11,6 @@ from homeassistant.config_entries import (
     OptionsFlow,
 )
 from homeassistant.core import callback
-from homeassistant.data_entry_flow import UnknownFlow
 from homeassistant.helpers.selector import (
     SelectOptionDict,
     SelectSelector,
@@ -62,21 +61,18 @@ class DiscoveryOptions(OptionsFlow):
             return self.async_abort(reason="unavailable")
         if user_input is None:
             self._api = api
+            discovered, eligible = api.snapshot()
             if self._targets is None:
-                self._targets = {c.flow_id: c for c in api.snapshot()[1]}
+                self._targets = {c.flow_id: c for c in eligible}
             choices: list[SelectOptionDict] = []
-            for target in self._targets.values():
-                try:
-                    info = self.hass.config_entries.flow.async_get(target.flow_id)
-                except UnknownFlow:
-                    continue
-                if api.candidate(info) != target:
+            for target, info in eligible.items():
+                if self._targets.get(target.flow_id) != target:
                     continue
                 names = info["context"].get("title_placeholders", {})
                 name = names.get("name") or names.get("model") or target.domain
                 label = f"{target.domain} · {str(name)[:60]} · {target.unique_id[-6:]}"
                 choices.append({"label": label, "value": target.flow_id})
-            counts = api.report().data
+            counts = api.counts(discovered, len(eligible))
             return self.async_show_form(
                 step_id="init", data_schema=_schema(saved, choices),
                 description_placeholders={

@@ -1,4 +1,5 @@
 """Local Home Assistant Assist agent for trusted household setup."""
+from itertools import islice
 from time import monotonic
 
 from homeassistant.components import conversation
@@ -68,7 +69,7 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
             return "已取消待確認的要求。" if zh else "Pending request cancelled."
         if action == "connect":
             _, ready = api.snapshot()
-            targets = tuple(ready[:BATCH_LIMIT])
+            targets = tuple(islice(ready, BATCH_LIMIT))
             if not targets:
                 return ("沒有已授權的待加入裝置。請查看裝置與服務。" if zh else
                         "No approved discoveries. Review Devices & services.")

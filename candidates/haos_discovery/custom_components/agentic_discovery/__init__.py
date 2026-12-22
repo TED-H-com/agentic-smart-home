@@ -1,6 +1,7 @@
 """Admin-only discovery and enrollment via Home Assistant's own flow manager."""
 
 import asyncio
+from collections import Counter
 from dataclasses import dataclass, field
 from time import monotonic
 
@@ -99,13 +100,13 @@ class DiscoveryAPI(llm.API):
             return None
         return Candidate(flow["flow_id"], domain, source, uid)
 
-    def snapshot(self) -> tuple[int, list[Candidate]]:
+    def snapshot(self) -> tuple[int, dict[Candidate, ConfigFlowResult]]:
         pending = [
             f for f in self.hass.config_entries.flow.async_progress()
             if f["context"].get("source") in DISCOVERY_SOURCES
         ]
         self.attempted.intersection_update(f["flow_id"] for f in pending)
-        ready = [item for f in pending if (item := self.candidate(f))]
+        ready = {item: f for f in pending if (item := self.candidate(f))}
         return len(pending), ready
 
     async def enroll(
@@ -120,11 +121,10 @@ class DiscoveryAPI(llm.API):
             return llm.ToolResult(data={"busy": True, "loaded": 0}, error=True)
         self.busy = True
         try:
-            total, ready = self.snapshot()
-            manual = total - len(ready)
-            if reviewed is not None:
-                allowed = set(ready)
-                ready = [item for item in dict.fromkeys(reviewed) if item in allowed]
+            total, eligible = self.snapshot()
+            manual = total - len(eligible)
+            ready = (list(eligible) if reviewed is None else
+                     [item for item in dict.fromkeys(reviewed) if item in eligible])
             manager = self.hass.config_entries.flow
             loaded = pending = uncertain = skipped = 0
             for item in ready[:BATCH_LIMIT]:
@@ -240,13 +240,19 @@ class DiscoveryAPI(llm.API):
         ble.update({"scanners": scanners, "advertisements": advertisements})
         return protocols
 
+    def counts(self, discovered: int, ready: int) -> dict[str, int]:
+        return {
+            "registered": len(device_registry.async_get(self.hass).devices),
+            "discovered": discovered, "ready": ready, "manual": discovered - ready,
+        }
+
     def report(self) -> llm.ToolResult:
         discovered, ready = self.snapshot()
+        families = Counter(item.domain for item in ready)
         return llm.ToolResult(data={
-            "registered": len(device_registry.async_get(self.hass).devices),
-            "discovered": discovered, "ready": len(ready), "manual": discovered - len(ready),
+            **self.counts(discovered, len(ready)),
             "supported_core": SUPPORTED, "protocols": self.protocols(),
-            "by_integration": {key: sum(c.domain == key for c in ready) for key in RULES},
+            "by_integration": {key: families[key] for key in RULES},
         })
 
 class Scan(llm.Tool):
