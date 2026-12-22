@@ -12,6 +12,17 @@ from homeassistant.helpers.selector import EntitySelector, EntitySelectorConfig
 from . import DOMAIN, ReadFailure, Selection, candidate_ids, selected_entry, source_entry
 
 
+def _loaded_selection(entry: ConfigEntry[Selection]) -> tuple[Selection, str] | None:
+    """Bind both dialogs to the same loaded lifetime and saved registry ID."""
+    if entry.state is not ConfigEntryState.LOADED:
+        return None
+    selection = entry.runtime_data
+    selected = selection.selected
+    if selected is None or selected != entry.data.get("registry_id"):
+        return None
+    return selection, selected
+
+
 class AgenticSmartHomeFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
     _replace_from: tuple[Selection, str] | None = None
@@ -63,13 +74,9 @@ class AgenticSmartHomeFlow(ConfigFlow, domain=DOMAIN):
             entry = self._get_reconfigure_entry()
         except UnknownEntry:
             return self.async_abort(reason="new_confirmation")
-        if entry.state is not ConfigEntryState.LOADED:
+        current = _loaded_selection(entry)
+        if current is None:
             return self.async_abort(reason="new_confirmation")
-        selection = entry.runtime_data
-        saved = entry.data.get("registry_id")
-        if saved is None or saved != selection.selected:
-            return self.async_abort(reason="new_confirmation")
-        current = (selection, saved)
         if self._replace_from is not None and self._replace_from != current:
             return self.async_abort(reason="new_confirmation")
 
@@ -121,12 +128,10 @@ class ReadOnceFlow(OptionsFlow):
         entry = self.hass.config_entries.async_get_entry(self._entry_id)
         if entry is None:
             return self.async_abort(reason="selection_removed")
-        if entry.state is not ConfigEntryState.LOADED:
+        binding = _loaded_selection(entry)
+        if binding is None:
             return self.async_abort(reason="new_confirmation")
-        selection = entry.runtime_data
-        selected = selection.selected
-        if selected is None or selected != entry.data.get("registry_id"):
-            return self.async_abort(reason="new_confirmation")
+        selection, selected = binding
         source = selected_entry(self.hass, selected)
         if source is None:
             return self.async_abort(reason="selection_unavailable")
