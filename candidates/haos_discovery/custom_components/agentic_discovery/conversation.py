@@ -32,6 +32,7 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
 
     def __init__(self, entry: ConfigEntry[DiscoveryAPI]) -> None:
         self.entry = entry
+        self.api = entry.runtime_data
         self.pending: dict[tuple[str | None, str], Proposal] = {}
         self._attr_unique_id = entry.entry_id
 
@@ -69,7 +70,7 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
         context = request.as_llm_context(DOMAIN)
         key = (request.context.user_id, thread)
         previous = self.pending.pop(key, None)
-        api = self.entry.runtime_data
+        api = self.api
         await api.check_access(context)
         action = classify(request.text)
         now = monotonic()

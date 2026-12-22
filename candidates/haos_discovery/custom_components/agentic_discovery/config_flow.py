@@ -57,21 +57,24 @@ class DiscoveryOptions(OptionsFlow):
     _policy: object = None
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        if self.config_entry.state is not ConfigEntryState.LOADED:
+        entry = self.config_entry
+        if entry.state is not ConfigEntryState.LOADED:
             return self.async_abort(reason="unavailable")
-        api: DiscoveryAPI = self.config_entry.runtime_data
-        saved = self.config_entry.options.get("domains", [])
+        api: DiscoveryAPI = entry.runtime_data
+        saved = entry.options.get("domains", [])
         if self._api is not None and self._api is not api:
             return self.async_abort(reason="unavailable")
         # Core replaces this immutable mapping on each saved policy change.
-        if self._api is not None and self._policy is not self.config_entry.options:
+        if self._api is not None and self._policy is not entry.options:
             return self.async_abort(reason="stale")
         errors = {}
         if user_input and user_input.get("refresh"):
             if user_input.get("devices") or set(user_input["domains"]) != set(saved):
                 return self.async_abort(reason="separate_refresh")
             status = await api.refresh(None)
-            if api is not self.config_entry.runtime_data or self._policy is not self.config_entry.options:
+            if entry.state is not ConfigEntryState.LOADED:
+                return self.async_abort(reason="unavailable")
+            if api is not entry.runtime_data or self._policy is not entry.options:
                 return self.async_abort(reason="stale")
             if status != "requested":
                 errors["base"] = status
@@ -79,7 +82,7 @@ class DiscoveryOptions(OptionsFlow):
             user_input = None
         if user_input is None:
             self._api = api
-            self._policy = self.config_entry.options
+            self._policy = entry.options
             discovered, eligible = api.snapshot()
             if self._targets is None:
                 self._targets = {c.flow_id: c for c in eligible}
@@ -87,7 +90,7 @@ class DiscoveryOptions(OptionsFlow):
             for target, info in eligible.items():
                 if self._targets.get(target.flow_id) != target:
                     continue
-                names = info["context"].get("title_placeholders", {})
+                names = info["context"].get("title_placeholders") or {}
                 name = names.get("name") or names.get("model") or target.domain
                 label = f"{target.domain} · {str(name)[:60]} · {target.unique_id[-6:]}"
                 choices.append({"label": label, "value": target.flow_id})

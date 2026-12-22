@@ -341,6 +341,15 @@ async def verify(directory):
             assert outcome["reason"] == "batch" and outcome["description_placeholders"]["loaded"] == "1"
             assert ui_setup.await_count == 1 and entries.async_entry_for_domain_unique_id("ipp", "private-id-6")
             assert flow.async_get(seventh) and entry.options == {"domains": ["ipp"]}
+        partial = [
+            {**f, "context": {**f["context"], "title_placeholders": None}}
+            if f["flow_id"] == seventh else f for f in flow.async_progress()
+        ]
+        with patch.object(flow, "async_progress", return_value=partial):
+            fallback = await entries.options.async_init(entry.entry_id)
+            assert fallback["type"] is FlowResultType.FORM
+            entries.options.async_abort(fallback["flow_id"])
+
         await printer(8)
         await printer(9)
         with (
@@ -379,6 +388,18 @@ async def verify(directory):
         # Replace only hardware contact and platform startup.
         await policy(["wled", "yeelight", "shelly"])
         await exercise_drivers(hass, authorized)
+        # Unloading deletes runtime_data before an in-progress form resumes.
+        dashboard = await entries.options.async_init(entry.entry_id)
+
+        async def unload_during_refresh(context):
+            assert await entries.async_unload(entry.entry_id)
+            return "requested"
+
+        with patch.object(entry.runtime_data, "refresh", side_effect=unload_during_refresh):
+            stopped_form = await entries.options.async_configure(
+                dashboard["flow_id"], {"domains": entry.options["domains"], "refresh": True}
+            )
+            assert stopped_form["reason"] == "unavailable", stopped_form
         await entries.async_remove(entry.entry_id)
         try:
             await call("connect_home", authorized)
