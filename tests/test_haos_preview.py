@@ -1,6 +1,7 @@
 import http.client
 import importlib.util
 from pathlib import Path
+import socket
 import threading
 import unittest
 
@@ -12,7 +13,7 @@ SPEC.loader.exec_module(app)
 
 class TestIngressPreview(unittest.TestCase):
     def request(self, handler, path="/", method="GET", headers=None):
-        with app.HTTPServer(("127.0.0.1", 0), handler) as server:
+        with app.IngressServer(("127.0.0.1", 0), handler) as server:
             thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02})
             thread.start()
             conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=2)
@@ -73,3 +74,27 @@ class TestIngressPreview(unittest.TestCase):
                     self.assertEqual(headers[field], head[field])
         self.assertEqual(self.request(handler, "fake://[broken/")[0], 400)
         self.assertEqual(self.request(app.PreviewHandler, "/healthz", "HEAD")[0], 403)
+
+    def test_incomplete_client_does_not_block_health(self):
+        accepted = threading.Event()
+
+        class Handler(self.ingress_handler()):
+            def setup(self):
+                super().setup()
+                accepted.set()
+
+        with app.IngressServer(("127.0.0.1", 0), Handler) as server:
+            thread = threading.Thread(target=server.serve_forever, args=(0.02,))
+            thread.start()
+            try:
+                with socket.create_connection(server.server_address, timeout=2):
+                    self.assertTrue(accepted.wait(2))
+                    conn = http.client.HTTPConnection(*server.server_address, timeout=2)
+                    try:
+                        conn.request("GET", "/healthz")
+                        self.assertEqual(conn.getresponse().read(), b'{"status":"ok"}\n')
+                    finally:
+                        conn.close()
+            finally:
+                server.shutdown()
+                thread.join()

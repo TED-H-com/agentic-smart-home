@@ -1,13 +1,38 @@
 """Read-only ingress preview. Does not talk to Core or Supervisor APIs."""
 from http import HTTPStatus
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import signal
 import sys
+from threading import BoundedSemaphore
 from urllib.parse import urlsplit
 
 INGRESS_PEER = "172.30.32.2"
 PAGE = Path(__file__).with_name("index.html").read_bytes()
+
+
+class IngressServer(ThreadingHTTPServer):
+    """Keep stalled requests independent without creating unbounded threads."""
+
+    def __init__(self, address, handler):
+        self._slots = BoundedSemaphore(16)
+        super().__init__(address, handler)
+
+    def process_request(self, request, client_address):
+        if not self._slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self._slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._slots.release()
 
 
 class PreviewHandler(BaseHTTPRequestHandler):
@@ -61,7 +86,7 @@ class PreviewHandler(BaseHTTPRequestHandler):
 
 def main():
     signal.signal(signal.SIGTERM, lambda *_args: sys.exit(0))
-    with HTTPServer(("0.0.0.0", 8099), PreviewHandler) as server:
+    with IngressServer(("0.0.0.0", 8099), PreviewHandler) as server:
         print("Agentic Smart Home preview is ready for HA ingress.", flush=True)
         server.serve_forever()
 
