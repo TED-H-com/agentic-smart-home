@@ -81,13 +81,13 @@ def read_until(sock, pattern, limit=18):
 
 def main():
     branch = os.getenv("GITHUB_REF")
-    update_branches = ("refs/heads/candidate/haos-stock-version-restart", "refs/heads/candidate/haos-repairs-wave2")
+    update_branch = "refs/heads/candidate/haos-stock-version-restart"
     if (os.getenv("GITHUB_ACTIONS"), os.getenv("GITHUB_REPOSITORY")) != (
         "true", "TED-H-com/agentic-smart-home"
     ) or branch not in (
         "refs/heads/candidate/haos-native-temperature",
         "refs/heads/candidate/haos-native-delete-confirmation",
-        *update_branches,
+        update_branch,
     ):
         raise SystemExit("Refusing to run outside this disposable GitHub Actions branch")
     target = Path(os.environ["RUNNER_TEMP"])
@@ -142,7 +142,7 @@ def main():
         candidate_dir = f"/config/custom_components/{DOMAIN}"
         args = sys.argv[1:]
         if args == ["--stage-version-b"]:
-            if branch not in update_branches:
+            if branch != update_branch:
                 raise RuntimeError("synthetic version requires the dedicated branch")
             verify_bytes()
             transfer(include_lab=False, update=True)
