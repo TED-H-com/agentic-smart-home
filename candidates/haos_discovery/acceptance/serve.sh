@@ -12,10 +12,13 @@ bridge=
 container=
 printer=
 cleanup() {
-  if [[ -n "$container" ]]; then docker rm -f "$container" >/dev/null; fi
-  if [[ -n "$printer" ]]; then docker rm -f "$printer" >/dev/null; fi
-  if [[ -n "$bridge" ]]; then docker network rm "$bridge" >/dev/null; fi
-  rm -rf -- "$work"
+  local result=$?
+  for id in "$container" "$printer"; do
+    if [[ -n "$id" ]]; then docker rm -f "$id" >/dev/null || result=1; fi
+  done
+  if [[ -n "$bridge" ]]; then docker network rm "$bridge" >/dev/null || result=1; fi
+  rm -rf -- "$work" || result=1
+  exit "$result"
 }
 trap cleanup EXIT
 scripts/package-discovery.sh > "$work/discovery.zip"
@@ -36,7 +39,7 @@ printer=$(docker run -d --network "$bridge" --cap-drop ALL --security-opt no-new
   --user "$(id -u):$(id -g)" -e DISCOVERY_PRINTER_LAB=1 \
   -v "$PWD/candidates/haos_discovery/acceptance:/lab:ro" --entrypoint python3 \
   "ghcr.io/home-assistant/home-assistant:$version" /lab/printer.py)
-container=$(docker run -d --rm --label agentic.discovery.lab=true --network "$bridge" --cap-drop ALL \
+container=$(docker run -d --label agentic.discovery.lab=true --network "$bridge" --cap-drop ALL \
   --security-opt no-new-privileges --user "$(id -u):$(id -g)" -e HOME=/config \
   -v "$work/config:/config" --entrypoint python3 \
   "ghcr.io/home-assistant/home-assistant:$version" -m homeassistant --skip-pip --config /config)
@@ -49,6 +52,12 @@ for _ in {1..90}; do
     echo "PASS: fresh Core $version ready on the isolated bridge"
     if (( $# )); then
       "$@" || { docker logs --tail 10 "$printer" >&2; exit 1; }
+      docker logs "$container" > "$work/core.log" 2>&1
+      if grep -Eq 'ERROR .*\[(custom_components.agentic_discovery|homeassistant.components.(radio_browser|ipp))[] .]' "$work/core.log"; then
+        echo "Core logged a discovery, printer or radio setup error" >&2
+        exit 1
+      fi
+      echo "PASS: no discovery, IPP or radio setup errors"
     fi
     exit 0
   fi

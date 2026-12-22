@@ -154,6 +154,13 @@ def run():
         state_url = base + "/api/states/" + sensor
         assert http.get(state_url, headers=headers).json()["state"] == "idle"
         print("PASS: Assist confirmed one native IPP setup, refused replay and read the real driver state")
+        # Onboarding also installs an internet radio catalog. Finish its
+        # pending setup on this offline bridge before restarting the lab.
+        radio_url = base + "/api/config/config_entries/entry?domain=radio_browser"
+        [radio] = http.get(radio_url, headers=headers).json()
+        assert radio["source"] == "onboarding" and radio["domain"] == "radio_browser"
+        call({"type": "config_entries/disable", "entry_id": radio["entry_id"], "disabled_by": "user"})
+        assert http.get(radio_url, headers=headers).json()[0]["disabled_by"] == "user"
         browser.close()
         restart_lab(host)
         # A new connection and an existing owner credential must reach the
