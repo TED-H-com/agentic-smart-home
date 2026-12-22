@@ -12,6 +12,10 @@ from homeassistant.auth.const import GROUP_ID_ADMIN, GROUP_ID_USER
 from homeassistant.bootstrap import async_setup_hass
 from homeassistant.components import conversation
 from homeassistant.components.ipp.const import CONF_LEGACY_TLS
+from homeassistant.components.shelly import config_flow as shelly
+from homeassistant.components.wled.config_flow import WLEDFlowHandler
+from homeassistant.components.yeelight.config_flow import YeelightConfigFlow
+from homeassistant.components.yeelight.scanner import YeelightScanner
 from homeassistant.config_entries import SOURCE_USER, SOURCE_ZEROCONF, ConfigEntryState
 from homeassistant.const import __version__
 from homeassistant.core import Context
@@ -26,10 +30,6 @@ DOMAIN = "agentic_discovery"
 
 
 async def exercise_drivers(hass, api):
-    from homeassistant.components.shelly import config_flow as shelly
-    from homeassistant.components.wled.config_flow import WLEDFlowHandler
-    from homeassistant.components.yeelight.config_flow import YeelightConfigFlow
-
     devices = (
         ("wled", "Lamp", "_wled._tcp.local."),
         ("yeelight", "yeelink-light-12345678", "_miio._udp.local."),
@@ -40,6 +40,8 @@ async def exercise_drivers(hass, api):
         mocks.enter_context(patch.object(WLEDFlowHandler, "_async_get_device", return_value=SimpleNamespace(
             info=SimpleNamespace(mac_address="02:00:00:00:00:01", name="Lamp")
         )))
+        mocks.enter_context(patch.object(YeelightScanner, "_async_build_source_set",
+                                         return_value={IPv4Address("127.0.0.1")}))
         mocks.enter_context(patch.object(YeelightConfigFlow, "_async_try_connect", return_value="color"))
         mocks.enter_context(patch.object(shelly.ShellyConfigFlow, "_async_get_info",
                                           return_value={shelly.CONF_MAC: "020000000003"}))
@@ -164,6 +166,12 @@ async def verify(directory):
             assert "pending flows" in reply
             assert browser.return_value.__aexit__.await_count == 2
 
+        # Use Core's real mDNS instance on loopback with no external devices.
+        with patch.object(hass.config, "components", {*hass.config.components, "zeroconf"}):
+            entry.runtime_data.next_refresh = 0
+            shared = await zeroconf.async_get_instance(hass)
+            assert await entry.runtime_data.refresh(api.llm_context) == "requested"
+            assert shared is await zeroconf.async_get_instance(hass) and not shared.done
         for question, expected in [
             ("Pair Zigbee", "coordinator"), ("pair matter", "QR"), ("pair bluetooth", "adapter")
         ]:
