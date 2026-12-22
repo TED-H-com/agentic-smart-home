@@ -4,8 +4,11 @@ import asyncio
 from dataclasses import dataclass, field
 
 from homeassistant.config_entries import (
-    ConfigEntry, ConfigEntryState, ConfigFlowResult, DEFAULT_DISCOVERY_UNIQUE_ID,
+    DEFAULT_DISCOVERY_UNIQUE_ID,
     DISCOVERY_SOURCES,
+    ConfigEntry,
+    ConfigEntryState,
+    ConfigFlowResult,
 )
 from homeassistant.const import __version__
 from homeassistant.core import HomeAssistant
@@ -112,7 +115,9 @@ class Scan(llm.Tool):
     def __init__(self, api: DiscoveryAPI) -> None:
         self.api = api
 
-    async def async_call(self, hass, tool_input, llm_context):
+    async def async_call(
+        self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext
+    ) -> llm.ToolResult:
         await self.api.check_access(llm_context)
         discovered, ready = self.api.snapshot()
         return llm.ToolResult(data={
@@ -131,7 +136,9 @@ class Connect(llm.Tool):
     def __init__(self, api: DiscoveryAPI) -> None:
         self.api = api
 
-    async def async_call(self, hass, tool_input, llm_context):
+    async def async_call(
+        self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext
+    ) -> llm.ToolResult:
         api = self.api
         await api.check_access(llm_context)
         if api.busy or (api.inflight is not None and not api.inflight.done()):
@@ -156,18 +163,26 @@ class Connect(llm.Tool):
                     )
                     api.inflight = task
                     task.add_done_callback(api.finished)
-                    async with asyncio.timeout(15):
-                        result = await asyncio.shield(task)
                 except UnknownFlow:
                     skipped += 1
                     continue
-                except Exception:
-                    # A driver can fail after writing. Never return its error
-                    # text (which can contain credentials) or retry the same flow.
+                # Waiting on the task leaves an already-submitted write with
+                # Core even if the caller disappears or our deadline expires.
+                done, _ = await asyncio.wait({task}, timeout=15)
+                if not done:
                     uncertain += 1
-                    if api.inflight is not None and not api.inflight.done():
-                        break
+                    break
+                if task.cancelled():
+                    uncertain += 1
                     continue
+                if (error := task.exception()) is not None:
+                    if isinstance(error, UnknownFlow):
+                        skipped += 1
+                    else:
+                        # Never echo driver exceptions to the model.
+                        uncertain += 1
+                    continue
+                result = task.result()
                 if result["type"] is not FlowResultType.CREATE_ENTRY:
                     skipped += 1
                 elif result["result"].state is ConfigEntryState.LOADED:
