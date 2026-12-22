@@ -105,6 +105,16 @@ def run():
         data = report.json()["data"]
         assert data["approved_families"] == [] and data["mdns_available"]
         assert data["verification"]["linked"] == 0 and entry_id not in str(data)
+        for _ in range(30):
+            flows = call({"type": "config_entries/flow/progress"})
+            if any(f["handler"] == "ipp" and f["step_id"] == "zeroconf_confirm" for f in flows):
+                break
+            time.sleep(1)
+        else:
+            raise AssertionError("No IPP confirmation from the isolated mDNS advertisement")
+        discovery = http.get(url, headers=headers).json()["data"]["discovery"]
+        assert discovery["discovered"] > 0 and discovery["ready"] == 0, discovery
+        print("PASS: real multicast found the IPP endpoint, no authorization by default")
         row = page.locator(f'ha-config-entry-row[data-entry-id="{entry_id}"]')
         button = row.locator('ha-icon-button[slot="end"] button')
         button.press("Enter")

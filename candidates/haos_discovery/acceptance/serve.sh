@@ -10,8 +10,10 @@ esac
 work=$(mktemp -d)
 bridge=
 container=
+printer=
 cleanup() {
   if [[ -n "$container" ]]; then docker rm -f "$container" >/dev/null; fi
+  if [[ -n "$printer" ]]; then docker rm -f "$printer" >/dev/null; fi
   if [[ -n "$bridge" ]]; then docker network rm "$bridge" >/dev/null; fi
   rm -rf -- "$work"
 }
@@ -30,6 +32,10 @@ conversation:
 zeroconf:
 YAML
 bridge=$(docker network create --internal "discovery-test-${work##*/}")
+printer=$(docker run -d --network "$bridge" --cap-drop ALL --security-opt no-new-privileges \
+  --user "$(id -u):$(id -g)" -e DISCOVERY_PRINTER_LAB=1 \
+  -v "$PWD/candidates/haos_discovery/acceptance:/lab:ro" --entrypoint python3 \
+  "ghcr.io/home-assistant/home-assistant:$version" /lab/printer.py)
 container=$(docker run -d --rm --label agentic.discovery.lab=true --network "$bridge" --cap-drop ALL \
   --security-opt no-new-privileges --user "$(id -u):$(id -g)" -e HOME=/config \
   -v "$work/config:/config" --entrypoint python3 \
@@ -41,7 +47,9 @@ export DISCOVERY_TEST_URL="http://$address:8123"
 for _ in {1..90}; do
   if curl --noproxy '*' -fs --max-time 2 "$DISCOVERY_TEST_URL/api/onboarding" | grep -q '"user"'; then
     echo "PASS: fresh Core $version ready on the isolated bridge"
-    if (( $# )); then "$@"; fi
+    if (( $# )); then
+      "$@" || { docker logs --tail 10 "$printer" >&2; exit 1; }
+    fi
     exit 0
   fi
   sleep 1
