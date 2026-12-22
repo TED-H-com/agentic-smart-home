@@ -10,7 +10,7 @@ from homeassistant.config_entries import (
     ConfigEntryState,
     ConfigFlowResult,
 )
-from homeassistant.const import __version__
+from homeassistant.const import Platform, __version__
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType, UnknownFlow
 from homeassistant.exceptions import Unauthorized
@@ -216,8 +216,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry[DiscoveryAPI
     api = DiscoveryAPI(hass=hass, id=DOMAIN, name="Agentic Home Discovery", requires_admin=True, entry=entry)
     entry.runtime_data = api
     entry.async_on_unload(llm.async_register_api(hass, api))
+    await hass.config_entries.async_forward_entry_setups(entry, [Platform.CONVERSATION])
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry[DiscoveryAPI]) -> bool:
-    return True
+    return await hass.config_entries.async_unload_platforms(entry, [Platform.CONVERSATION])

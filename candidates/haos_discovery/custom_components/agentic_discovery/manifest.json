@@ -2,6 +2,7 @@
   "domain": "agentic_discovery",
   "name": "Agentic Home Discovery",
   "config_flow": true,
+  "dependencies": ["conversation"],
   "documentation": "https://github.com/TED-H-com/agentic-smart-home#readme",
   "iot_class": "local_push",
   "single_config_entry": true,

@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from homeassistant.auth.const import GROUP_ID_ADMIN, GROUP_ID_USER
 from homeassistant.bootstrap import async_setup_hass
+from homeassistant.components import conversation
 from homeassistant.components.ipp.const import CONF_LEGACY_TLS
 from homeassistant.config_entries import SOURCE_USER, SOURCE_ZEROCONF, ConfigEntryState
 from homeassistant.const import __version__
@@ -73,8 +74,18 @@ async def verify(directory):
             await entries.options.async_configure(options["flow_id"], {"domains": domains})
             assert entry.options["domains"] == domains
 
+        async def talk(text, thread=None, language="en"):
+            result = await conversation.async_converse(
+                hass, text, thread, api.llm_context.context, language=language, agent_id=entry.entry_id
+            )
+            return result.conversation_id, result.response.speech["plain"]["speech"]
+
         await printer(1)
         await printer(2)
+        thread, spoken = await talk("scan home")
+        assert thread and "2 pending" in spoken and "Private" not in spoken, spoken
+        _, spoken = await talk("掃描家裡的設備", language="zh-Hant")
+        assert "待設定 2" in spoken, spoken
         report = await call("scan_home")
         assert report["discovered"] == 2 and report["ready"] == 0
         assert "private" not in str(report).lower() and "192.0.2" not in str(report)
