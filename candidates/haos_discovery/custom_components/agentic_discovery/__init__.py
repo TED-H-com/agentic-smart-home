@@ -105,6 +105,76 @@ class DiscoveryAPI(llm.API):
         ready = [item for f in pending if (item := self.candidate(f))]
         return len(pending), ready
 
+    async def enroll(
+        self, context: llm.LLMContext | None, reviewed: tuple[Candidate, ...] | None = None
+    ) -> llm.ToolResult:
+        """Only Core's admin options flow may submit a reviewed batch without chat."""
+        if context is not None:
+            await self.check_access(context)
+        elif reviewed is None:
+            raise Unauthorized()
+        if self.busy or (self.inflight is not None and not self.inflight.done()):
+            return llm.ToolResult(data={"busy": True, "loaded": 0}, error=True)
+        self.busy = True
+        try:
+            total, ready = self.snapshot()
+            manual = total - len(ready)
+            if reviewed is not None:
+                allowed = set(ready)
+                ready = [item for item in dict.fromkeys(reviewed) if item in allowed]
+            manager = self.hass.config_entries.flow
+            loaded = pending = uncertain = skipped = 0
+            for item in ready[:BATCH_LIMIT]:
+                if context is not None:
+                    await self.check_access(context)
+                if self.entry.state is not ConfigEntryState.LOADED or self.entry.runtime_data is not self:
+                    break
+                try:
+                    if self.candidate(manager.async_get(item.flow_id)) != item:
+                        skipped += 1
+                        continue
+                    # Fence replays even on a timeout or caller cancellation.
+                    self.attempted.add(item.flow_id)
+                    # Core inserts an entry before first refresh and schedules
+                    # its save afterward. Only bound the wait, never that write.
+                    task = self.hass.async_create_task(
+                        manager.async_configure(item.flow_id, {}), "complete native discovery"
+                    )
+                    self.inflight = task
+                    task.add_done_callback(self.finished)
+                except UnknownFlow:
+                    skipped += 1
+                    continue
+                # Waiting on the task leaves an already-submitted write with
+                # Core even if the caller disappears or our deadline expires.
+                done, _ = await asyncio.wait({task}, timeout=15)
+                if not done:
+                    uncertain += 1
+                    break
+                if task.cancelled():
+                    uncertain += 1
+                    continue
+                if (error := task.exception()) is not None:
+                    if isinstance(error, UnknownFlow):
+                        skipped += 1
+                    else:
+                        # Never echo driver exceptions to the model.
+                        uncertain += 1
+                    continue
+                result = task.result()
+                if result["type"] is not FlowResultType.CREATE_ENTRY:
+                    skipped += 1
+                elif result["result"].state is ConfigEntryState.LOADED:
+                    loaded += 1
+                else:
+                    pending += 1
+            return llm.ToolResult(data={
+                "loaded": loaded, "created_not_loaded": pending, "uncertain": uncertain,
+                "manual": manual + skipped, "remaining": len(ready) - loaded - pending - uncertain - skipped,
+            })
+        finally:
+            self.busy = False
+
 
 class Scan(llm.Tool):
     name = "scan_home"
@@ -139,62 +209,7 @@ class Connect(llm.Tool):
     async def async_call(
         self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext
     ) -> llm.ToolResult:
-        api = self.api
-        await api.check_access(llm_context)
-        if api.busy or (api.inflight is not None and not api.inflight.done()):
-            return llm.ToolResult(data={"busy": True, "loaded": 0}, error=True)
-        api.busy = True
-        try:
-            total, ready = api.snapshot()
-            manager = hass.config_entries.flow
-            loaded = pending = uncertain = skipped = 0
-            for item in ready[:BATCH_LIMIT]:
-                await api.check_access(llm_context)
-                try:
-                    if api.candidate(manager.async_get(item.flow_id)) != item:
-                        skipped += 1
-                        continue
-                    # Fence replays even on a timeout or caller cancellation.
-                    api.attempted.add(item.flow_id)
-                    # Core inserts an entry before first refresh and schedules
-                    # its save afterward. Only bound the wait, never that write.
-                    task = hass.async_create_task(
-                        manager.async_configure(item.flow_id, {}), "complete native discovery"
-                    )
-                    api.inflight = task
-                    task.add_done_callback(api.finished)
-                except UnknownFlow:
-                    skipped += 1
-                    continue
-                # Waiting on the task leaves an already-submitted write with
-                # Core even if the caller disappears or our deadline expires.
-                done, _ = await asyncio.wait({task}, timeout=15)
-                if not done:
-                    uncertain += 1
-                    break
-                if task.cancelled():
-                    uncertain += 1
-                    continue
-                if (error := task.exception()) is not None:
-                    if isinstance(error, UnknownFlow):
-                        skipped += 1
-                    else:
-                        # Never echo driver exceptions to the model.
-                        uncertain += 1
-                    continue
-                result = task.result()
-                if result["type"] is not FlowResultType.CREATE_ENTRY:
-                    skipped += 1
-                elif result["result"].state is ConfigEntryState.LOADED:
-                    loaded += 1
-                else:
-                    pending += 1
-            return llm.ToolResult(data={
-                "loaded": loaded, "created_not_loaded": pending, "uncertain": uncertain,
-                "manual": total - len(ready) + skipped, "remaining": len(ready) - loaded - pending - uncertain - skipped,
-            })
-        finally:
-            api.busy = False
+        return await self.api.enroll(llm_context)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry[DiscoveryAPI]) -> bool:

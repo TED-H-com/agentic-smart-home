@@ -81,6 +81,8 @@ async def verify(directory):
         assert {tool.name for tool in api.tools} == {"scan_home"}
         await policy(["ipp"])
         authorized = await agent(GROUP_ID_ADMIN)
+        restricted = await entry.runtime_data.enroll(authorized.llm_context, ())
+        assert restricted.data["loaded"] == 0 and not entries.async_entries("ipp")
         assert (await call("scan_home", authorized))["ready"] == 2
         with patch("homeassistant.components.ipp.async_setup_entry", return_value=None) as setup:
             outcome = await call("connect_home", authorized)
