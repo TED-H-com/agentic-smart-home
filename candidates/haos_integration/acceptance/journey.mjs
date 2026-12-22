@@ -604,13 +604,20 @@ try {
     recoveryPhase("close the finished Repairs dialog after the verified restart");
     // The outer dialog-data-entry-flow has no layout box even when its
     // nested modal traps focus. Close the real modal, never submit again.
-    const repairClose = repairDialog.locator('ha-icon-button[data-dialog="close"]');
-    if (await repairClose.isVisible()) {
+    const repairModal = repairDialog.locator("ha-dialog[open]");
+    // Both the shadow fallback and the slotted icon carry data-dialog.
+    // Only the flow's own header control is actionable.
+    const repairClose = repairModal.locator(
+      'ha-icon-button[slot="headerNavigationIcon"][data-dialog="close"]'
+    );
+    console.log("Repair modal and slotted close controls", await repairModal.count(), await repairClose.count());
+    if (await repairModal.count()) {
+      recoveryPhase("dismiss the slotted native repair header");
       await repairClose.click();
+      await repairModal.waitFor({state:"detached"});
+      await repairDialog.locator('ha-icon-button[slot="headerNavigationIcon"]').waitFor({state:"hidden"});
       console.log("Closed the lingering native repair via its header control.");
     }
-    await repairClose.waitFor({state:"hidden"});
-    await repairDialog.locator("ha-dialog").waitFor({state:"detached"});
     recoveryPhase("verify reconnect did not reload the browser document");
     assert(await repairs.evaluate(()=>performance.timeOrigin)===documentBeforeRestart,
       "browser document changed during Core reconnect");
