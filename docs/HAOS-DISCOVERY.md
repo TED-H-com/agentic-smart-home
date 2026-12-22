@@ -26,7 +26,15 @@ unzip -l agentic-discovery.zip
 
 內建代理只處理剛才提議的裝置。後來出現的裝置需要另一個要求。系統在每次提交前重新核對授權、裝置身分和設定步驟。撤權會讓舊提議和舊表單失效。已送交 Core 的作業仍可完成。清空類別不會移除既有裝置。
 
+## 從偵測到核對
+
+以一台 IPP 印表機為例。未授權時，設定頁與「掃描家裡的設備」會顯示「IPP × 1」。這是待設定流程的數量，可能有重複公告。確認來源可信任後，勾選 IPP 並儲存。向 Agentic Home 說「全部加入」，確認只有預期的類別及筆數，再說「確認加入」。也可以重開設定，只選擇這台印表機。
+
+如有兩筆相同類別與識別碼的公告，請先在 HA 核對。若確認前裝置消失或步驟改變，回覆會將它計入「需核對」。同一對話中途取消時，尚未完成的探索不會重新提出加入要求。已送出的設定仍可完成。
+
 ## 查核與復原
+
+- 在整合選單下載診斷檔。管理員可在 `data` 查看 `approved_families`、`mdns_available`、`setup_in_progress`、`discovery.unapproved` 和 `verification`。此整合提供類別與統計，HA 的外層檔案另含系統資訊。分享前請先檢查內容。
 
 - 要求「驗證設定」可查看支援類別中已載入與未載入的設定筆數，以及關聯的啟用裝置數。登錄資料不能證明實機在線。請到裝置頁核對。
 - 每筆最多等候 15 秒，整批共用 30 秒。先檢查 `uncertain` 和 `created_not_loaded`，確認實際狀態後再要求處理 `remaining`。同次整合載入期間，已送出的流程不會自動重送。
@@ -42,6 +50,8 @@ As an administrator, try “scan home” for current counts or “refresh discov
 Say “discover and add all” or “add approved devices”. Check the count and families, then reply “confirm add” or “cancel” in the same thread within 90 seconds. Only the proposed targets qualify, up to 128. To pick up to 16 individual devices, reopen the integration settings after saving permissions. External agents with the optional API can call `connect_home` directly for up to 16 eligible entries without a second prompt.
 
 Each setup gets at most 15 seconds within a 30-second batch wait. Submitted work can finish after a disconnect. Check uncertain results in Devices & services before continuing. Clearing permissions invalidates open reviews and leaves existing entries in place. “Verify setup” checks registry counts. Confirm connectivity on the device page. Use “pair Matter”, “pair Zigbee” or “pair Bluetooth” for native setup guidance. Keep pairing codes out of chat.
+
+If a scan shows “IPP × 1” under unapproved families, review the source before granting IPP. Check the count again after saving. Conflicting identifiers block automatic setup. If a discovery disappears, Assist counts it for manual review. An administrator can download diagnostics from the integration menu. Compare `data.discovery.unapproved` with `data.verification.loaded` and `data.verification.linked`. Inspect HA’s system metadata before sharing the file.
 
 ## 離線驗證與瀏覽器驗收
 
@@ -61,4 +71,4 @@ for v in 2026.12.2 2026.12.3; do
 done
 ```
 
-瀏覽器測試使用真正的 Core、前端、WebSocket 和設定 API。裝置、藍牙廣播與模型串流使用模擬資料。驗收範圍不含住宅設備、外部模型帳戶或廠商配對憑證。
+瀏覽器測試使用真正的 Core、前端、WebSocket 和設定 API。[雙版本驗收紀錄](https://github.com/TED-H-com/agentic-smart-home/actions/runs/51166526602) 包含虛擬印表機的網路公告、原生 IPP 驅動讀取、未授權檢查、兩輪對話、重送拒絕與重啟後的同一感測器讀回。測試在內部網路使用獨立容器，會停用該測試帳號首次設定時建立的網路電台目錄。其他設備、藍牙廣播與模型串流使用模擬資料。驗收範圍不含住宅設備、外部模型帳戶或廠商配對憑證。
