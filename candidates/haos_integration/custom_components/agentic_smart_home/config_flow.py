@@ -1,15 +1,27 @@
 """Home Assistant native setup, reconfigure, and explicit read confirmation."""
 
 import probatio
-
 from homeassistant.config_entries import (
-    ConfigEntry, ConfigEntryState, ConfigFlow, OptionsFlow, UnknownEntry,
+    ConfigEntry,
+    ConfigEntryState,
+    ConfigFlow,
+    OptionsFlow,
+    UnknownEntry,
 )
 from homeassistant.core import callback
-from homeassistant.helpers import area_registry as ar, device_registry as dr
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.selector import EntitySelector, EntitySelectorConfig
 
-from . import DOMAIN, ReadFailure, Selection, candidate_ids, decode_temperature, selected_entry, source_entry
+from . import (
+    DOMAIN,
+    ReadFailure,
+    Selection,
+    candidate_ids,
+    decode_temperature,
+    selected_entry,
+    source_entry,
+)
 
 
 def _loaded_selection(entry: ConfigEntry[Selection]) -> tuple[Selection, str] | None:

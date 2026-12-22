@@ -2,23 +2,27 @@
 
 import asyncio
 import hashlib
-from html import unescape
 import json
-from pathlib import Path
 import shutil
 import tempfile
+from html import unescape
+from pathlib import Path
 from unittest.mock import patch
 
 import probatio
-
 from homeassistant.bootstrap import async_setup_hass
-from homeassistant.config_entries import ConfigEntryState, SOURCE_RECONFIGURE, SOURCE_USER
+from homeassistant.config_entries import (
+    SOURCE_RECONFIGURE,
+    SOURCE_USER,
+    ConfigEntryState,
+)
 from homeassistant.const import __version__
 from homeassistant.data_entry_flow import FlowResultType, UnknownFlow
-from homeassistant.helpers import (
-    area_registry as ar, config_validation as cv, device_registry as dr,
-    entity_registry as er, translation,
-)
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import translation
 from homeassistant.runner import RuntimeConfig, create_event_loop
 
 DOMAIN = "agentic_smart_home"
@@ -96,12 +100,34 @@ async def verify(config_dir):
 
         flow = hass.config_entries.flow
         options = hass.config_entries.options
+        # Registry and state reserve entity names independently.
+        stale_picker = await flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+        previous = sibling
+        registry.async_remove(previous.entity_id)
+        hass.states.async_remove(previous.entity_id)
+        sibling = registry.async_get_or_create(
+            "sensor", "synthetic_candidate_test", "replacement",
+            suggested_object_id="candidate_sibling", original_name="Temperature",
+            original_device_class="temperature",
+        )
+        assert sibling.entity_id == previous.entity_id and sibling.id != previous.id
+        report(sibling.entity_id, "19.5")
+        await hass.async_block_till_done()
+
         with patch.object(type(hass.states), "get", autospec=True,
                           side_effect=type(hass.states).get) as lookup:
+            rejected = await flow.async_configure(stale_picker["flow_id"], {"entity": sibling.entity_id})
+            assert rejected["reason"] == "candidate_changed"
+            assert not hass.config_entries.async_entries(DOMAIN)
+            lookup.assert_not_called()
             form = await flow.async_init(DOMAIN, context={"source": SOURCE_USER})
             assert form["type"] is FlowResultType.FORM
             fields = probatio.to_field_list(form["data_schema"], custom_serializer=cv.custom_serializer)
-            selector = next(field["selector"]["entity"] for field in fields if field["name"] == "entity")
+            assert isinstance(fields, list)
+            field = next(f for f in fields if f["name"] == "entity")
+            control = field["selector"]
+            assert isinstance(control, dict)
+            selector = control["entity"]
             assert set(selector["include_entities"]) == {chosen.entity_id, sibling.entity_id}
             setup = await flow.async_configure(form["flow_id"], {"entity": chosen.entity_id})
             assert setup["type"] is FlowResultType.CREATE_ENTRY
@@ -128,6 +154,7 @@ async def verify(config_dir):
             )
             pending = await options.async_init(entry.entry_id)
             assert pending["type"] is FlowResultType.FORM
+            assert pending["description_placeholders"] is not None
             assert unescape(pending["description_placeholders"]["sensor"]) == "Hallway / Wall probe / Temperature"
             assert (await options.async_configure(pending["flow_id"]))["type"] is FlowResultType.FORM
             options.async_abort(pending["flow_id"])
@@ -141,18 +168,22 @@ async def verify(config_dir):
 
             registry.async_update_entity(chosen.entity_id, area_id=office.id)
             override = await options.async_init(entry.entry_id)
+            assert override["description_placeholders"] is not None
             assert unescape(override["description_placeholders"]["sensor"]) == "Office / Wall probe / Temperature"
             options.async_abort(override["flow_id"])
             registry.async_update_entity(chosen.entity_id, area_id=None)
             stale = await options.async_init(entry.entry_id)
+            assert stale["description_placeholders"] is not None
             assert unescape(stale["description_placeholders"]["sensor"]) == "Hallway / Wall probe / Temperature"
             areas.async_update(hallway.id, name="Corridor")
             assert (await options.async_configure(stale["flow_id"], {}))["reason"] == "new_confirmation"
             lookup.assert_not_called()
             prompt = await options.async_init(entry.entry_id)
+            assert prompt["description_placeholders"] is not None
             assert unescape(prompt["description_placeholders"]["sensor"]) == "Corridor / Wall probe / Temperature"
             result = await options.async_configure(prompt["flow_id"], {})
             assert result["reason"] == "read_complete"
+            assert result["description_placeholders"] is not None
             assert unescape(result["description_placeholders"]["sample"]) == "23.5 °C"
             lookup.assert_called_once_with(hass.states, chosen.entity_id)
             assert not entry.options
@@ -204,10 +235,12 @@ async def verify(config_dir):
                 assert stale["reason"] == "new_confirmation"
             lookup.assert_not_called()
             fresh = await options.async_init(entry.entry_id)
+            assert fresh["description_placeholders"] is not None
             assert unescape(fresh["description_placeholders"]["sensor"]) == "Office / Portable probe"
             lookup.assert_not_called()
             sample = await options.async_configure(fresh["flow_id"], {})
             assert sample["reason"] == "read_complete"
+            assert sample["description_placeholders"] is not None
             assert unescape(sample["description_placeholders"]["sample"]) == "19.5 °C"
             lookup.assert_called_once_with(hass.states, sibling.entity_id)
             print("PASS: exact candidate reconfigure kept the entry, made no early lookup, rejected the stale prompt and sampled only the replacement.")

@@ -1,16 +1,16 @@
 """Stage only the exact checked-in candidate and fixed lab source packages."""
 
 import base64
-import io
 import hashlib
+import io
 import json
 import os
-from pathlib import Path
 import re
 import socket
 import sys
 import tarfile
 import time
+from pathlib import Path
 
 ROOT = Path("candidates/haos_integration")
 DOMAIN = "agentic_smart_home"

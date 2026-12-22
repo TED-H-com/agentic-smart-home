@@ -1,17 +1,21 @@
 """Local, explicit read of one selected Home Assistant temperature source."""
 
+import re
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
-import re
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
-    ATTR_DEVICE_CLASS, ATTR_UNIT_OF_MEASUREMENT, STATE_UNAVAILABLE, STATE_UNKNOWN,
+    ATTR_DEVICE_CLASS,
+    ATTR_UNIT_OF_MEASUREMENT,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
     UnitOfTemperature,
 )
 from homeassistant.core import HomeAssistant, State
-from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 
 DOMAIN = "agentic_smart_home"
 # Keep displayed values limited to bounded plain decimals. Do not expand or round values.

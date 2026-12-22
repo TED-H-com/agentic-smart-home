@@ -1,9 +1,9 @@
 """Read-only ingress preview. Does not talk to Core or Supervisor APIs."""
+import signal
+import sys
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-import signal
-import sys
 from threading import BoundedSemaphore
 from urllib.parse import urlsplit
 
