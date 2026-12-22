@@ -1,9 +1,9 @@
 name: Project page
 on:
   push:
-    paths: ['site/**', 'README.md', '.github/workflows/pages.yml']
+    paths: ['site/**', 'README.md', 'scripts/demo-vite.patch', '.github/workflows/pages.yml']
   pull_request:
-    paths: ['site/**', 'README.md', '.github/workflows/pages.yml']
+    paths: ['site/**', 'README.md', 'scripts/demo-vite.patch', '.github/workflows/pages.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -25,6 +25,8 @@ jobs:
           path: archive
           sparse-checkout: web
           persist-credentials: false
+      - name: Patch the pinned demo lock before installing (GHSA-p4f5-76q4-ffq7)
+        run: git apply --directory=archive scripts/demo-vite.patch
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
@@ -60,6 +62,8 @@ jobs:
           path: archive
           sparse-checkout: web
           persist-credentials: false
+      - name: Patch the pinned demo lock before installing (GHSA-p4f5-76q4-ffq7)
+        run: git apply --directory=archive scripts/demo-vite.patch
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
