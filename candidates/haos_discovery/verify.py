@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from homeassistant.auth.const import GROUP_ID_ADMIN, GROUP_ID_USER
 from homeassistant.bootstrap import async_setup_hass
-from homeassistant.components import conversation
+from homeassistant.components import bluetooth, conversation
 from homeassistant.components.ipp.const import CONF_LEGACY_TLS
 from homeassistant.components.shelly import config_flow as shelly
 from homeassistant.components.wled.config_flow import WLEDFlowHandler
@@ -21,7 +21,7 @@ from homeassistant.const import __version__
 from homeassistant.core import Context
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import Unauthorized
-from homeassistant.helpers import device_registry, llm, translation
+from homeassistant.helpers import chat_session, device_registry, llm, translation
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 from homeassistant.runner import RuntimeConfig, create_event_loop
 from zeroconf import IPVersion
@@ -111,6 +111,32 @@ async def verify(directory):
             assert not result.error
             return result.data
 
+        async def provider_turn(name, text):
+            """Feed simulated provider deltas into Core's actual tool dispatcher."""
+            request = conversation.ConversationInput(
+                text=text, agent_id="offline-model", context=api.llm_context.context,
+                language="en", conversation_id=None, device_id=None, satellite_id=None,
+            )
+
+            async def deltas():
+                yield {"role": "assistant", "content": "Checking"}
+                yield {"content": " Home Assistant"}
+                yield {"tool_calls": [llm.ToolInput(name, {}, id="one")]}
+
+            with (
+                chat_session.async_get_chat_session(hass, context=request.context) as session,
+                conversation.async_get_chat_log(hass, session, request) as log,
+            ):
+                await log.async_provide_llm_data(request.as_llm_context("offline"), user_llm_hass_api=DOMAIN)
+                events = [event async for event in log.async_add_delta_content_stream("offline-model", deltas())]
+                assert len(events) == 2 and isinstance(events[0], conversation.AssistantContent)
+                assert events[0].content == "Checking Home Assistant"
+                result = events[1]
+                assert isinstance(result, conversation.ToolResultContent)
+                assert result.tool_call_id == "one" and result.tool_name == name
+                assert not result.result.error and "private" not in str(result.result.data).lower()
+                return result.result.data
+
         async def printer(number):
             ip = IPv4Address(f"192.0.2.{number}")
             data = ZeroconfServiceInfo(
@@ -198,6 +224,17 @@ async def verify(directory):
         assert report["discovered"] == 2 and report["ready"] == 0
         assert "private" not in str(report).lower() and "192.0.2" not in str(report)
         assert {tool.name for tool in api.tools} == {"scan_home"}
+        with (
+            patch.object(hass.config, "components", {*hass.config.components, "bluetooth"}),
+            patch.object(bluetooth, "async_scanner_count", return_value=1),
+            patch.object(bluetooth, "async_discovered_service_info", return_value=[
+                SimpleNamespace(name="Private watch"), SimpleNamespace(name="Private tag")
+            ]),
+        ):
+            reply = await provider_turn("scan_home", "What can I add?")
+            assert reply["protocols"]["bluetooth"]["advertisements"] == 2
+            assert reply["protocols"]["bluetooth"]["scanners"] == 1
+            assert not reply["ready"] and "192.0.2" not in str(reply)
         dashboard = await entries.options.async_init(entry.entry_id)
         counts = dashboard["description_placeholders"]
         assert counts and counts["discovered"] == "2" and counts["manual"] == "2"
@@ -218,7 +255,7 @@ async def verify(directory):
         assert restricted.data["loaded"] == 0 and not entries.async_entries("ipp")
         assert (await call("scan_home", authorized))["ready"] == 2
         with patch("homeassistant.components.ipp.async_setup_entry", return_value=None) as setup:
-            outcome = await call("connect_home", authorized)
+            outcome = await provider_turn("connect_home", "Add all approved devices")
             assert outcome["loaded"] == 2 and setup.await_count == 2, outcome
             assert all(e.state is ConfigEntryState.LOADED for e in entries.async_entries("ipp"))
             assert (await call("connect_home", authorized))["loaded"] == 0
