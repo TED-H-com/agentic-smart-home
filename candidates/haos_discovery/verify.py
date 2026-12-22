@@ -343,6 +343,20 @@ async def verify(directory):
             stopped = await call("connect_home", authorized)
             assert submit.await_count == 1 and stopped["remaining"] == 1, stopped
 
+        for number in range(10, 26):
+            await printer(number)
+        with patch.object(entry.runtime_data, "refresh", return_value="requested") as refresh:
+            chat, reply = await talk("掃描並全部加入", language="zh-Hant")
+            assert "17" in reply and "確認加入" in reply, reply
+            refresh.assert_awaited_once()
+        arrival = await printer(26)
+        with patch("homeassistant.components.ipp.async_setup_entry", return_value=None) as many:
+            _, reply = await talk("確認加入", chat, language="zh-Hant")
+            assert "已載入 17" in reply and many.await_count == 17, reply
+            assert flow.async_get(arrival)
+            await talk("確認加入", chat, language="zh-Hant")
+            assert many.await_count == 17
+
         # Keep real config flow dispatch, identities and entry persistence.
         # Replace only hardware contact and platform startup.
         await policy(["wled", "yeelight", "shelly"])

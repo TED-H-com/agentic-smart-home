@@ -10,7 +10,7 @@ from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import intent
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from . import BATCH_LIMIT, DOMAIN, Candidate, DiscoveryAPI
+from . import DOMAIN, REVIEW_LIMIT, Candidate, DiscoveryAPI
 from .intents import classify
 
 
@@ -75,19 +75,30 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
         now = monotonic()
         if action == "cancel":
             return "已取消待確認的要求。" if zh else "Pending request cancelled."
+        if action in {"refresh", "discover_add"}:
+            refresh_status = await api.refresh(context)
+            if refresh_status == "offline":
+                return "請啟用 Zeroconf 並檢查網路。" if zh else "Enable Zeroconf and check the network."
+            if refresh_status == "cooldown":
+                return "每 30 秒可重新探索一次。" if zh else "Wait 30 seconds between discovery requests."
+            await api.check_access(context)
+            action = "scan" if action == "refresh" else "connect"
         if action == "connect":
             _, ready = api.snapshot()
-            targets = tuple(islice(ready, BATCH_LIMIT))
+            targets = tuple(islice(ready, REVIEW_LIMIT))
             if not targets:
                 return ("沒有已授權的待加入裝置。請查看裝置與服務。" if zh else
                         "No approved discoveries. Review Devices & services.")
             if len(self.pending) >= 32:
                 self.pending.pop(next(iter(self.pending)))
-            self.pending[key] = Proposal(now + 90, self.entry.options, targets)
+            self.pending[key] = Proposal(monotonic() + 90, self.entry.options, targets)
             families = ", ".join(sorted({c.domain for c in targets}))
+            extra = len(ready) - len(targets)
             if zh:
-                return f"準備加入 {len(targets)} 筆（{families}）。請在 90 秒內回覆「確認加入」或「取消」。"
-            return f"Add {len(targets)} ({families})? Reply “confirm add” within 90 seconds or “cancel”."
+                more = f"其餘 {extra} 筆請另外提出要求。" if extra else ""
+                return f"準備加入 {len(targets)} 筆（{families}）。{more}請在 90 秒內回覆「確認加入」或「取消」。"
+            more = f" Ask again for the other {extra}." if extra else ""
+            return f"Add {len(targets)} ({families})?{more} Reply “confirm add” within 90 seconds or “cancel”."
         if action == "confirm":
             if previous is None or previous.expires <= now or previous.policy is not self.entry.options:
                 return "沒有有效的要求，請重新提出。" if zh else "No active request. Ask again."
@@ -96,9 +107,14 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
                 return "仍有工作進行中。" if zh else "A setup is already running."
             data = outcome.data
             loaded = data["loaded"]
+            remaining = data["remaining"]
+            uncertain = data["uncertain"]
+            pending = data["created_not_loaded"]
             if zh:
-                return f"已載入 {loaded} 筆。其餘請在裝置與服務確認。"
-            return f"{loaded} loaded. Check Devices & services for remaining items."
+                return (f"已載入 {loaded} 筆，尚未載入 {pending} 筆，結果不確定 {uncertain} 筆，"
+                        f"尚未送出 {remaining} 筆。請在裝置與服務核對。")
+            return (f"{loaded} loaded, {pending} not loaded, {uncertain} uncertain, "
+                    f"{remaining} not submitted. Review Devices & services.")
         if action in {"matter", "zha", "bluetooth"}:
             status = api.protocols()[action]
             assert isinstance(status, dict)
@@ -125,13 +141,6 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
                         f"關聯 {check['linked']} 台啟用的裝置。請在裝置頁確認實機連線。")
             return (f"Supported integrations: {check['loaded']} loaded, {check['unloaded']} unloaded, "
                     f"{check['linked']} linked enabled devices. Check physical connectivity on each device page.")
-        if action == "refresh":
-            status = await api.refresh(context)
-            if status == "offline":
-                return "請啟用 Zeroconf 並檢查網路。" if zh else "Enable Zeroconf and check the network."
-            if status == "cooldown":
-                return "每 30 秒可重新探索一次。" if zh else "Wait 30 seconds between discovery requests."
-            action = "scan"
         if action == "scan":
             report = api.report().data
             if zh:

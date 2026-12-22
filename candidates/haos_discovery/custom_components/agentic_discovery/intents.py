@@ -36,6 +36,8 @@ def classify(text: str) -> str:
         return "bluetooth"
     if phrase in {"驗證設定", "verify setup"}:
         return "verify"
+    if phrase in {"掃描並全部加入", "探索並全部加入", "discover and add all"}:
+        return "discover_add"
     if phrase in {"重新探索", "refresh discovery"}:
         return "refresh"
     if phrase in {"確認加入", "confirm add"}:

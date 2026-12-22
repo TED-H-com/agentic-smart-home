@@ -31,6 +31,7 @@ RULES = {
 }
 SUPPORTED = __version__ in {"2026.12.2", "2026.12.3"}
 BATCH_LIMIT = 16
+REVIEW_LIMIT = 128
 BATCH_SECONDS = 30
 
 
@@ -130,7 +131,8 @@ class DiscoveryAPI(llm.API):
                      [item for item in dict.fromkeys(reviewed) if item in eligible])
             manager = self.hass.config_entries.flow
             loaded = pending = uncertain = skipped = 0
-            for item in ready[:BATCH_LIMIT]:
+            limit = REVIEW_LIMIT if reviewed is not None else BATCH_LIMIT
+            for item in ready[:limit]:
                 if context is not None:
                     await self.check_access(context)
                 budget = deadline - monotonic()
