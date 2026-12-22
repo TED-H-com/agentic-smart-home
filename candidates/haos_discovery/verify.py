@@ -295,10 +295,18 @@ async def verify(directory):
             stale_selection["flow_id"], {"domains": ["ipp"], "devices": [third]}
         )
         assert rejected["reason"] == "stale" and flow.async_get(third)
+        # Two concurrent advertisements can describe the same physical identity.
+        duplicate = {**observed, "flow_id": "alternate-flow"}
+        with patch.object(flow, "async_progress", return_value=[observed, duplicate]):
+            ambiguous = await call("scan_home", authorized)
+            assert ambiguous["ready"] == 0 and ambiguous["manual"] == 2, ambiguous
         with patch.object(flow, "async_configure", side_effect=TimeoutError("sensitive")) as failing:
             failed = await call("connect_home", authorized)
             assert failed["uncertain"] == 1 and "sensitive" not in str(failed)
             assert (await call("connect_home", authorized))["loaded"] == 0
+            with patch.object(flow, "async_progress", return_value=[duplicate]):
+                assert (await call("scan_home", authorized))["ready"] == 0
+                assert (await call("connect_home", authorized))["loaded"] == 0
             assert failing.await_count == 1
         # Simulate a disconnected conversation after Core inserted the entry,
         # while the first hardware refresh still blocks persistence and cleanup.

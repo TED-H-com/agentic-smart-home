@@ -47,6 +47,7 @@ class Candidate:
 class DiscoveryAPI(llm.API):
     entry: ConfigEntry
     attempted: set[str] = field(default_factory=set)
+    submitted_devices: set[tuple[str, str]] = field(default_factory=set)
     busy: bool = False
     next_refresh: float = 0
     inflight: asyncio.Task[ConfigFlowResult] | None = None
@@ -90,8 +91,8 @@ class DiscoveryAPI(llm.API):
             not SUPPORTED or domain not in RULES
             or domain not in self.entry.options.get("domains", ())
             or flow.get("step_id") != RULES[domain][0] or source not in RULES[domain][1]
-            or not uid or uid == DEFAULT_DISCOVERY_UNIQUE_ID
-            or flow["flow_id"] in self.attempted
+            or not isinstance(uid, str) or not uid or uid == DEFAULT_DISCOVERY_UNIQUE_ID
+            or flow["flow_id"] in self.attempted or (domain, uid) in self.submitted_devices
             or self.hass.config_entries.async_entry_for_domain_unique_id(domain, uid)
         ):
             return None
@@ -107,8 +108,19 @@ class DiscoveryAPI(llm.API):
             f for f in self.hass.config_entries.flow.async_progress()
             if f["context"].get("source") in DISCOVERY_SOURCES
         ]
-        self.attempted.intersection_update(f["flow_id"] for f in pending)
-        ready = {item: f for f in pending if (item := self.candidate(f))}
+        # A second advertisement may replace a flow ID during driver setup.
+        # Neither a duplicate identity nor an uncertain write can be auto-retried.
+        identities = Counter(
+            (f["handler"], uid) for f in pending
+            if isinstance(uid := f["context"].get("unique_id"), str)
+        )
+        if self.attempted:
+            self.attempted.intersection_update(f["flow_id"] for f in pending)
+        self.submitted_devices.intersection_update(identities)
+        ready = {
+            item: f for f in pending
+            if (item := self.candidate(f)) and identities[item.domain, item.unique_id] == 1
+        }
         return len(pending), ready
 
     async def enroll(
@@ -147,6 +159,7 @@ class DiscoveryAPI(llm.API):
                         continue
                     # Fence replays even on a timeout or caller cancellation.
                     self.attempted.add(item.flow_id)
+                    self.submitted_devices.add((item.domain, item.unique_id))
                     # Core inserts an entry before first refresh and schedules
                     # its save afterward. Only bound the wait, never that write.
                     task = self.hass.async_create_task(
