@@ -203,6 +203,23 @@ class DiscoveryAPI(llm.API):
             return "offline"
         return "requested"
 
+    def verification(self) -> dict[str, int]:
+        """Check Core's registry after setup without reading household state."""
+        registry = device_registry.async_get(self.hass)
+        linked: set[str] = set()
+        loaded = unloaded = 0
+        for domain in (*RULES, "zha", "matter", "bluetooth"):
+            for entry in self.hass.config_entries.async_entries(domain, include_ignore=False):
+                if entry.state is not ConfigEntryState.LOADED:
+                    unloaded += 1
+                    continue
+                loaded += 1
+                linked.update(
+                    device.id for device in device_registry.async_entries_for_config_entry(registry, entry.entry_id)
+                    if not device.disabled
+                )
+        return {"loaded": loaded, "unloaded": unloaded, "linked": len(linked)}
+
     def protocols(self) -> JsonObjectType:
         """Distinguish installed integrations from live scanners and advertised devices."""
         protocols: JsonObjectType = {}

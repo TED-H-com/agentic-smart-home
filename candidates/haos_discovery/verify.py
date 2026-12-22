@@ -17,7 +17,7 @@ from homeassistant.const import __version__
 from homeassistant.core import Context
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import Unauthorized
-from homeassistant.helpers import llm, translation
+from homeassistant.helpers import device_registry, llm, translation
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 from homeassistant.runner import RuntimeConfig, create_event_loop
 
@@ -198,6 +198,18 @@ async def verify(directory):
             assert all(e.state is ConfigEntryState.LOADED for e in entries.async_entries("ipp"))
             assert (await call("connect_home", authorized))["loaded"] == 0
             assert setup.await_count == 2
+
+        check = entry.runtime_data.verification()
+        assert check == {"loaded": 2, "unloaded": 0, "linked": 0}, check
+        first = entries.async_entries("ipp")[0]
+        device_registry.async_get(hass).async_get_or_create(
+            config_entry_id=first.entry_id, config_subentry_id=None,
+            identifiers={("ipp", "private-device")}, name="Private printer"
+        )
+        _, reply = await talk("verify setup")
+        assert "2 loaded" in reply and "1 linked" in reply and "private" not in reply.lower(), reply
+        _, reply = await talk("驗證設定", language="zh-Hant")
+        assert "關聯 1" in reply and "實機" in reply, reply
 
         # A non-discovery flow and a credential step may never be auto-submitted.
         third = await printer(3)

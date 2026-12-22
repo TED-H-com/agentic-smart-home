@@ -109,6 +109,13 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
                 return ("請先設定藍牙介面或代理。" if zh else "Set up a Bluetooth adapter or proxy first.")
             return ("請讓裝置進入配對模式，再到裝置與服務完成設定。" if zh else
                     "Put the device in pairing mode and finish setup under Devices & services.")
+        if action == "verify":
+            check = api.verification()
+            if zh:
+                return (f"支援的整合已載入 {check['loaded']} 筆，未載入 {check['unloaded']} 筆，"
+                        f"關聯 {check['linked']} 台啟用的裝置。請在裝置頁確認實機連線。")
+            return (f"Supported integrations: {check['loaded']} loaded, {check['unloaded']} unloaded, "
+                    f"{check['linked']} linked enabled devices. Check physical connectivity on each device page.")
         if action == "refresh":
             status = await api.refresh(context)
             if status == "offline":

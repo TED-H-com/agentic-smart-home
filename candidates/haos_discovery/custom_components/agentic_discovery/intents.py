@@ -34,6 +34,8 @@ def classify(text: str) -> str:
         return "zha"
     if phrase in {"配對藍牙", "配對 bluetooth", "pair bluetooth"}:
         return "bluetooth"
+    if phrase in {"驗證設定", "verify setup"}:
+        return "verify"
     if phrase in {"重新探索", "refresh discovery"}:
         return "refresh"
     if phrase in {"確認加入", "confirm add"}:

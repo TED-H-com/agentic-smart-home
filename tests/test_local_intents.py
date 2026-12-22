@@ -10,6 +10,7 @@ class LocalIntents(unittest.TestCase):
         for label, samples in {
             "scan": ("家裡有哪些裝置可以加入？", "幫我掃描家裡的設備", "Scan my devices", "what devices are available?"),
             "refresh": ("重新探索", "Refresh discovery"),
+            "verify": ("驗證設定", "Verify setup"),
             "matter": ("配對 Matter", "Pair Matter"),
             "zha": ("配對 Zigbee", "Pair Zigbee"),
             "bluetooth": ("配對藍牙", "Pair Bluetooth"),
