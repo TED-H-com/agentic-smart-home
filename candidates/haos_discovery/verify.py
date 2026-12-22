@@ -149,6 +149,22 @@ async def verify(directory):
             assert fourth not in {f["flow_id"] for f in flow.async_progress()}
             assert len(entries.async_entries("ipp")) == 3
             assert all(e.state is ConfigEntryState.LOADED for e in entries.async_entries("ipp"))
+        await printer(5)
+        chat, prompt = await talk("add approved devices")
+        assert chat and "1" in prompt and "confirm add" in prompt.lower(), prompt
+        await printer(6)
+        with patch("homeassistant.components.ipp.async_setup_entry", return_value=None) as chat_setup:
+            await talk("confirm add")  # a different thread
+            chat_setup.assert_not_called()
+            _, spoken = await talk("confirm add", chat)
+            assert "1 loaded" in spoken and chat_setup.await_count == 1, spoken
+            assert entries.async_entry_for_domain_unique_id("ipp", "private-id-5")
+            assert not entries.async_entry_for_domain_unique_id("ipp", "private-id-6")
+            await talk("confirm add", chat)
+            await talk("connect everything", chat)
+            await talk("cancel", chat)
+            await talk("confirm add", chat)
+            assert chat_setup.await_count == 1
         await entries.async_remove(entry.entry_id)
         try:
             await call("connect_home", authorized)

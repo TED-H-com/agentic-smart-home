@@ -1,4 +1,6 @@
 """Local Home Assistant Assist agent for trusted household setup."""
+from time import monotonic
+
 from homeassistant.components import conversation
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -6,7 +8,7 @@ from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import intent, llm
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from . import DOMAIN, DiscoveryAPI
+from . import BATCH_LIMIT, DOMAIN, Candidate, DiscoveryAPI
 from .intents import classify
 
 
@@ -21,6 +23,7 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
 
     def __init__(self, entry: ConfigEntry[DiscoveryAPI]) -> None:
         self.entry = entry
+        self.pending: dict[tuple[str | None, str], tuple[float, tuple[Candidate, ...]]] = {}
         self._attr_unique_id = entry.entry_id
 
     @property
@@ -48,12 +51,45 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
         )
         response = intent.IntentResponse(language=user_input.language)
         response.async_set_speech(reply)
-        return conversation.ConversationResult(response, chat_log.conversation_id)
+        return conversation.ConversationResult(
+            response, chat_log.conversation_id,
+            continue_conversation=(user_input.context.user_id, chat_log.conversation_id) in self.pending,
+        )
 
     async def answer(self, request: conversation.ConversationInput, thread: str, zh: bool) -> str:
         context = request.as_llm_context(DOMAIN)
         tools = await llm.async_get_api(self.hass, DOMAIN, context)
         action = classify(request.text)
+        key = (request.context.user_id, thread)
+        now = monotonic()
+        previous = self.pending.pop(key, None)
+        api = self.entry.runtime_data
+        if action == "cancel":
+            return "已取消待確認的要求。" if zh else "Pending request cancelled."
+        if action == "connect":
+            _, ready = api.snapshot()
+            targets = tuple(ready[:BATCH_LIMIT])
+            if not targets:
+                return ("沒有已授權的待加入裝置。請查看裝置與服務。" if zh else
+                        "No approved discoveries. Review Devices & services.")
+            if len(self.pending) >= 32:
+                self.pending.pop(next(iter(self.pending)))
+            self.pending[key] = (now + 90, targets)
+            families = ", ".join(sorted({c.domain for c in targets}))
+            if zh:
+                return f"準備加入 {len(targets)} 筆（{families}）。請在 90 秒內回覆「確認加入」或「取消」。"
+            return f"Add {len(targets)} ({families})? Reply “confirm add” within 90 seconds or “cancel”."
+        if action == "confirm":
+            if previous is None or previous[0] <= now:
+                return "沒有有效的要求，請重新提出。" if zh else "No active request. Ask again."
+            outcome = await api.enroll(context, previous[1])
+            if outcome.error:
+                return "仍有工作進行中。" if zh else "A setup is already running."
+            data = outcome.data
+            loaded = data["loaded"]
+            if zh:
+                return f"已載入 {loaded} 筆。其餘請在裝置與服務確認。"
+            return f"{loaded} loaded. Check Devices & services for remaining items."
         if action == "scan":
             report = (await tools.async_call_tool(llm.ToolInput("scan_home", {}))).data
             if zh:
