@@ -81,7 +81,7 @@ try {
     (process.env.HAOS_TEST_VERSION_RESTART === "1"
       ? process.env.GITHUB_REF === "refs/heads/candidate/haos-stock-version-restart"
       : ["refs/heads/candidate/haos-native-temperature",
-          "refs/heads/candidate/haos-selection-removed"].includes(process.env.GITHUB_REF)),
+          "refs/heads/candidate/haos-native-delete-confirmation"].includes(process.env.GITHUB_REF)),
     "not the isolated candidate runner");
   const version = process.env.HAOS_EXPECTED_CORE;
   assert(/^\d{4}\.\d+\.\d+$/.test(version ?? ""), "missing or invalid Core fixture pin");
@@ -472,14 +472,15 @@ try {
     await deliberateRead(freshChoice.result.entry_id,"Candidate Office","19&#46;5 &#176;C fixture B");
     console.log("PASS: new stock Core process executed synthetic B after explicit confirmation with the same entry and selection.");
     console.log("Not tested here: Marketplace transport, Repairs restart, or sensor accessor call counts.");
-  } else if (process.env.GITHUB_REF === "refs/heads/candidate/haos-selection-removed") {
+  } else if (process.env.GITHUB_REF === "refs/heads/candidate/haos-native-delete-confirmation") {
     const removalStarted = performance.now();
     phase = "open another native Read once prompt on the saved sensor";
     await recoverBox.getByRole("button",{name:"關閉",exact:true}).first().click();
     await recoverBox.waitFor({state:"hidden"});
     await recoverRow.locator("ha-icon-button").first().click();
-    await recoverBox.getByText("確認後，只讀取「Candidate Office / Portable probe / Temperature」一次。",{exact:true})
-      .waitFor({state:"visible"});
+    const originalPrompt = recoverBox.getByText(
+      "確認後，只讀取「Candidate Office / Portable probe / Temperature」一次。",{exact:true});
+    await originalPrompt.waitFor({state:"visible"});
     const originalDocument = await recoveryAdmin.evaluate(()=>performance.timeOrigin);
 
     console.log("Removal fixture prompt ready: " + Math.round(performance.now() - removalStarted) + " ms.");
@@ -491,11 +492,45 @@ try {
       const hass = document.querySelector("home-assistant")?.hass;
       return hass?.user?.is_admin === true && hass?.connection?.connected;
     });
-    // Test the native entry deletion API from the second browser tab. This
-    // manually staged fixture does not exercise the Marketplace uninstall offer.
-    const removed = await pageApi(remover,"DELETE",entriesPath + "/" + freshChoice.result.entry_id);
-    assert(removed.ok,"second tab could not remove the saved entry");
-    assert((await listCandidate()).length===0,"selection still exists after deletion");
+    const entryId = freshChoice.result.entry_id;
+    const removalUrl = base + entriesPath + "/" + entryId;
+    const isEntryDelete = request => request.method()==="DELETE" && request.url()===removalUrl;
+    let deletes = 0;
+    remover.on("request", request => { if (isEntryDelete(request)) deletes++; });
+    const removalRow = remover.locator("ha-config-entry-row");
+    const menu = removalRow.locator("ha-dropdown ha-icon-button").first();
+    const removeItem = removalRow.locator('ha-dropdown-item[value="delete"]');
+    const dialog = remover.locator("dialog-box ha-dialog");
+    const cancel = dialog.locator("[slot=secondaryAction]");
+    const confirm = dialog.locator("[slot=primaryAction]");
+    async function openDelete() {
+      await menu.click();
+      await removeItem.click();
+      await cancel.waitFor({state:"visible"});
+      await confirm.waitFor({state:"visible"});
+    }
+
+    phase = "cancel the native Delete confirmation";
+    await openDelete();
+    await cancel.click();
+    await dialog.waitFor({state:"hidden"});
+    const kept = await listCandidate();
+    assert(kept.length===1 && kept[0].entry_id===entryId && deletes===0,
+      "cancel did not preserve the same entry");
+    assert(stage("--verify").split("\n").length===5,"candidate files changed after cancel");
+    await originalPrompt.waitFor({state:"visible"});
+    assert(await recoveryAdmin.evaluate(()=>performance.timeOrigin)===originalDocument,
+      "read tab reloaded after cancellation");
+    console.log("PASS: native Delete cancellation preserved the original entry, package, and open read prompt.");
+
+    phase = "confirm the native Delete action once";
+    await openDelete();
+    const [removed] = await Promise.all([
+      remover.waitForResponse(response=>isEntryDelete(response.request()),{timeout:20000}),
+      confirm.click(),
+    ]);
+    assert(removed.ok() && deletes===1,"native Delete did not complete exactly once");
+    await until(listCandidate,entries=>entries.length===0,5);
     assert(stage("--verify").split("\n").length===5,"candidate files changed during selection deletion");
 
     console.log("Removal fixture deletion confirmed: " + Math.round(performance.now() - deletionStarted) + " ms.");
@@ -517,7 +552,9 @@ try {
     await recoverBox.waitFor({state:"hidden"});
     console.log("Removal fixture visible result closed: " + Math.round(performance.now() - resultStarted) + " ms.");
     console.log("PASS: old zh-Hant browser prompt reports selection removed with no displayed value; entry is absent and files remain.");
-    console.log("Not tested here: removal confirmation UI, Marketplace uninstall offer, read-call counts, two-version update, published installer or physical devices.");
+    console.log("Not tested here: Marketplace uninstall offer, read-call counts, two-version update, published installer or physical devices.");
+  } else {
+    console.log("Not tested here: read-call counts, two-version update, published installer or physical devices.");
   }
 } catch (error) {
   const msg = String(error?.message ?? "");

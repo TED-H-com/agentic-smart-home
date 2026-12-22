@@ -86,7 +86,7 @@ def main():
         "true", "TED-H-com/agentic-smart-home"
     ) or branch not in (
         "refs/heads/candidate/haos-native-temperature",
-        "refs/heads/candidate/haos-selection-removed",
+        "refs/heads/candidate/haos-native-delete-confirmation",
         update_branch,
     ):
         raise SystemExit("Refusing to run outside this disposable GitHub Actions branch")
