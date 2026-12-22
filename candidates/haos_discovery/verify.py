@@ -3,6 +3,7 @@ import asyncio
 import shutil
 import tempfile
 from contextlib import ExitStack
+from importlib import import_module
 from ipaddress import IPv4Address
 from pathlib import Path
 from types import SimpleNamespace
@@ -273,6 +274,12 @@ async def verify(directory):
         _, reply = await talk("驗證設定", language="zh-Hant")
         assert "關聯 1" in reply and "實機" in reply, reply
 
+        diagnostics = await hass.async_add_executor_job(import_module, f"custom_components.{DOMAIN}.diagnostics")
+        record = await diagnostics.async_get_config_entry_diagnostics(hass, entry)
+        assert record["verification"] == {"loaded": 2, "unloaded": 0, "linked": 1}
+        assert record["approved_families"] == ["ipp"] and record["discovery"]["ready"] == 0
+        assert record["entry_state"] == "loaded" and not record["setup_in_progress"]
+        assert all(value not in str(record).lower() for value in ("private", "192.0.2", entry.entry_id.lower()))
         # A non-discovery flow and a credential step may never be auto-submitted.
         third = await printer(3)
         observed = flow.async_get(third)
@@ -445,6 +452,8 @@ async def verify(directory):
                 dashboard["flow_id"], {"domains": entry.options["domains"], "refresh": True}
             )
             assert stopped_form["reason"] == "unavailable", stopped_form
+        inactive_record = await diagnostics.async_get_config_entry_diagnostics(hass, entry)
+        assert inactive_record == {"entry_state": "not_loaded"}
         await entries.async_remove(entry.entry_id)
         try:
             await call("connect_home", authorized)

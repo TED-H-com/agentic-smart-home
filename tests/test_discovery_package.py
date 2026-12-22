@@ -17,7 +17,7 @@ class DiscoveryPackage(unittest.TestCase):
             names = [item.filename for item in archive.infolist() if not item.is_dir()]
             self.assertCountEqual(names, [
                 PREFIX + name for name in (
-                    "__init__.py", "config_flow.py", "conversation.py", "intents.py",
+                    "__init__.py", "config_flow.py", "conversation.py", "intents.py", "diagnostics.py",
                     "manifest.json", "translations/en.json", "translations/zh-Hant.json",
                 )
             ])
