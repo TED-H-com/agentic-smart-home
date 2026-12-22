@@ -133,6 +133,9 @@ async def verify(directory):
         _, spoken = await talk("掃描家裡的設備", language="zh-Hant")
         assert "待設定 2" in spoken, spoken
         report = await call("scan_home")
+        assert not report["protocols"]["matter"]["loaded"]
+        assert not report["protocols"]["zha"]["loaded"]
+        assert report["protocols"]["bluetooth"]["scanners"] is None
         assert report["discovered"] == 2 and report["ready"] == 0
         assert "private" not in str(report).lower() and "192.0.2" not in str(report)
         assert {tool.name for tool in api.tools} == {"scan_home"}

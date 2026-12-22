@@ -16,6 +16,7 @@ from homeassistant.data_entry_flow import FlowResultType, UnknownFlow
 from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import device_registry, llm
 from homeassistant.loader import IntegrationNotLoaded, async_get_loaded_integration
+from homeassistant.util.json import JsonObjectType
 
 DOMAIN = "agentic_discovery"
 # These built-in confirmation steps create the entry on {}. Never advance
@@ -175,12 +176,32 @@ class DiscoveryAPI(llm.API):
         finally:
             self.busy = False
 
+    def protocols(self) -> JsonObjectType:
+        """Distinguish installed integrations from live scanners and advertised devices."""
+        protocols: JsonObjectType = {}
+        for key in ("matter", "zha", "bluetooth"):
+            entries = self.hass.config_entries.async_entries(key, include_ignore=False)
+            protocols[key] = {
+                "configured": len(entries),
+                "loaded": sum(entry.state is ConfigEntryState.LOADED for entry in entries),
+            }
+        scanners = advertisements = None
+        if "bluetooth" in self.hass.config.components:
+            from homeassistant.components import bluetooth
+
+            scanners = bluetooth.async_scanner_count(self.hass, connectable=False)
+            advertisements = sum(1 for _ in bluetooth.async_discovered_service_info(self.hass, connectable=False))
+        ble = protocols["bluetooth"]
+        assert isinstance(ble, dict)
+        ble.update({"scanners": scanners, "advertisements": advertisements})
+        return protocols
+
     def report(self) -> llm.ToolResult:
         discovered, ready = self.snapshot()
         return llm.ToolResult(data={
             "registered": len(device_registry.async_get(self.hass).devices),
             "discovered": discovered, "ready": len(ready), "manual": discovered - len(ready),
-            "supported_core": SUPPORTED,
+            "supported_core": SUPPORTED, "protocols": self.protocols(),
             "by_integration": {key: sum(c.domain == key for c in ready) for key in RULES},
         })
 
