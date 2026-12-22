@@ -35,6 +35,16 @@ jobs:
             --mount "type=bind,src=$RUNNER_TEMP/discovery,dst=/candidate,readonly" \
             --entrypoint python3 ghcr.io/home-assistant/home-assistant:${{ matrix.core }} /candidate/verify.py
 
+      - name: Verify a fresh login, Assist and settings in Chromium
+        env:
+          CORE_VERSION: ${{ matrix.core }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/browser"
+          "$RUNNER_TEMP/browser/bin/pip" install playwright==1.66.1
+          "$RUNNER_TEMP/browser/bin/playwright" install --only-shell chromium
+          lab=candidates/haos_discovery/acceptance
+          "$lab/serve.sh" "$RUNNER_TEMP/browser/bin/python" "$lab/browser.py"
+
   package:
     needs: discovery
     runs-on: ubuntu-24.04
