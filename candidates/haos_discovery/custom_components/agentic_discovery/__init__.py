@@ -40,6 +40,13 @@ class DiscoveryAPI(llm.API):
     entry: ConfigEntry
     attempted: set[str] = field(default_factory=set)
     busy: bool = False
+    inflight: asyncio.Task[ConfigFlowResult] | None = None
+
+    def finished(self, task: asyncio.Task[ConfigFlowResult]) -> None:
+        if self.inflight is task:
+            self.inflight = None
+        if not task.cancelled():
+            task.exception()  # Observe errors even after a chat disconnect.
 
     async def async_get_api_instance(self, llm_context: llm.LLMContext) -> llm.APIInstance:
         tools: list[llm.Tool] = [Scan(self)]
@@ -127,7 +134,7 @@ class Connect(llm.Tool):
     async def async_call(self, hass, tool_input, llm_context):
         api = self.api
         await api.check_access(llm_context)
-        if api.busy:
+        if api.busy or (api.inflight is not None and not api.inflight.done()):
             return llm.ToolResult(data={"busy": True, "loaded": 0}, error=True)
         api.busy = True
         try:
@@ -142,8 +149,15 @@ class Connect(llm.Tool):
                         continue
                     # Fence replays even on a timeout or caller cancellation.
                     api.attempted.add(item.flow_id)
+                    # Core inserts an entry before first refresh and schedules
+                    # its save afterward. Only bound the wait, never that write.
+                    task = hass.async_create_task(
+                        manager.async_configure(item.flow_id, {}), "complete native discovery"
+                    )
+                    api.inflight = task
+                    task.add_done_callback(api.finished)
                     async with asyncio.timeout(15):
-                        result = await manager.async_configure(item.flow_id, {})
+                        result = await asyncio.shield(task)
                 except UnknownFlow:
                     skipped += 1
                     continue
@@ -151,6 +165,8 @@ class Connect(llm.Tool):
                     # A driver can fail after writing. Never return its error
                     # text (which can contain credentials) or retry the same flow.
                     uncertain += 1
+                    if api.inflight is not None and not api.inflight.done():
+                        break
                     continue
                 if result["type"] is not FlowResultType.CREATE_ENTRY:
                     skipped += 1
@@ -160,7 +176,7 @@ class Connect(llm.Tool):
                     pending += 1
             return llm.ToolResult(data={
                 "loaded": loaded, "created_not_loaded": pending, "uncertain": uncertain,
-                "manual": total - len(ready) + skipped, "remaining": max(0, len(ready) - BATCH_LIMIT),
+                "manual": total - len(ready) + skipped, "remaining": len(ready) - loaded - pending - uncertain - skipped,
             })
         finally:
             api.busy = False

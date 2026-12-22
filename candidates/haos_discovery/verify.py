@@ -108,6 +108,34 @@ async def verify(directory):
             assert failed["uncertain"] == 1 and "sensitive" not in str(failed)
             assert (await call("connect_home", authorized))["loaded"] == 0
             assert failing.await_count == 1
+        # Simulate a disconnected conversation after Core inserted the entry,
+        # while the first hardware refresh still blocks persistence and cleanup.
+        fourth = await printer(4)
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def delayed_setup(*args):
+            started.set()
+            await release.wait()
+
+        with patch("homeassistant.components.ipp.async_setup_entry", side_effect=delayed_setup):
+            request = asyncio.create_task(call("connect_home", authorized))
+            try:
+                await asyncio.wait_for(started.wait(), timeout=5)
+                request.cancel()
+                try:
+                    await request
+                except asyncio.CancelledError:
+                    pass
+                else:
+                    raise AssertionError("cancelled request returned a result")
+                busy = await authorized.async_call_tool(llm.ToolInput("connect_home", {}))
+                assert busy.error and busy.data["busy"]
+            finally:
+                release.set()
+            await hass.async_block_till_done()
+            assert fourth not in {f["flow_id"] for f in flow.async_progress()}
+            assert len(entries.async_entries("ipp")) == 3
+            assert all(e.state is ConfigEntryState.LOADED for e in entries.async_entries("ipp"))
         await entries.async_remove(entry.entry_id)
         try:
             await call("connect_home", authorized)
