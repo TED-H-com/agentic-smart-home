@@ -1,11 +1,14 @@
 name: Offline Marketplace install candidate
 on:
-  pull_request:
-    paths:
+  push:
+    branches: [main, refactor/deep-optimization]
+    paths: &paths
       - '.github/workflows/core-marketplace-candidate.yml'
       - 'candidates/haos_integration/**'
       - '**/*.py'
       - 'scripts/check-python.sh'
+  pull_request:
+    paths: *paths
   workflow_dispatch:
 permissions:
   contents: read
@@ -13,6 +16,16 @@ jobs:
   no-github-login:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - core: '2026.12.2'
+            revision: 9bb855bb1b7c3ac0427c71e3f6a77af9b6a27dcd
+            frontend: '20261125.5'
+          - core: '2026.12.3'
+            revision: 88cf139e2cae5a6b00e7c4ee747b0cf28178b572
+            frontend: '20261125.7'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -20,7 +33,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: home-assistant/core
-          ref: 9bb855bb1b7c3ac0427c71e3f6a77af9b6a27dcd # 2026.12.2
+          ref: ${{ matrix.revision }}
           path: upstream-core
           persist-credentials: false
       - name: Prepare pinned Core test dependencies
@@ -29,7 +42,7 @@ jobs:
           pipx install uv==0.13.8
           uv venv --python "$(cat .python-version)" .venv
           uv pip install -e . -e packages/pytest-homeassistant -r requirements_test.txt \
-            'aiohasupervisor==0.11.0' 'aiogithubapi==26.0.0' 'home-assistant-frontend==20261125.5'
+            'aiohasupervisor==0.11.0' 'aiogithubapi==26.0.0' 'home-assistant-frontend==${{ matrix.frontend }}'
           .venv/bin/python -m script.translations develop --all
       - name: Check all tracked Python modules against Core
         run: scripts/check-python.sh upstream-core
@@ -41,3 +54,12 @@ jobs:
           cp "$ASH_SOURCE_ROOT/candidates/haos_integration/marketplace_acceptance/test_catalog_install.py" \
             tests/components/marketplace/test_agentic_catalog_install.py
           .venv/bin/python -m pytest -q tests/components/marketplace/test_agentic_catalog_install.py
+      - name: Check release ordering before an upgrade
+        if: matrix.core == '2026.12.3'
+        working-directory: upstream-core
+        run: |
+          .venv/bin/python -m pytest -q \
+            tests/components/marketplace/test_repositories.py::test_same_day_prereleases_are_sorted_newest_first \
+            tests/components/marketplace/test_repositories.py::test_out_of_order_mixed_stable_and_prereleases \
+            tests/components/marketplace/test_repositories.py::test_releases_fall_back_to_created_at_when_published_at_is_missing \
+            tests/components/marketplace/test_websocket_api.py::test_repository_releases_sorted_newest_first
