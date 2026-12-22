@@ -9,7 +9,7 @@ from homeassistant.core import callback
 from homeassistant.helpers import area_registry as ar, device_registry as dr
 from homeassistant.helpers.selector import EntitySelector, EntitySelectorConfig
 
-from . import DOMAIN, ReadFailure, Selection, candidate_ids, selected_entry, source_entry
+from . import DOMAIN, ReadFailure, Selection, candidate_ids, decode_temperature, selected_entry, source_entry
 
 
 def _loaded_selection(entry: ConfigEntry[Selection]) -> tuple[Selection, str] | None:
@@ -154,7 +154,7 @@ class ReadOnceFlow(OptionsFlow):
             return self.async_abort(reason="new_confirmation")
         # No await between the final binding check and this one local lookup.
         self._submitted = True
-        value = selection.read()
+        value = decode_temperature(self.hass.states.get(source.entity_id))
         if isinstance(value, ReadFailure):
             return self.async_abort(reason=value.value)
         # Use a terminal, transient result for this read. Core never writes

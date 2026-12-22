@@ -10,7 +10,7 @@ from homeassistant.const import (
     ATTR_DEVICE_CLASS, ATTR_UNIT_OF_MEASUREMENT, STATE_UNAVAILABLE, STATE_UNKNOWN,
     UnitOfTemperature,
 )
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 
 DOMAIN = "agentic_smart_home"
@@ -28,7 +28,6 @@ class Temperature:
 
 
 class ReadFailure(StrEnum):
-    NEW_CONFIRMATION = "new_confirmation"
     UNAVAILABLE = "read_unavailable"
     UNSUPPORTED = "read_unsupported"
 
@@ -76,42 +75,32 @@ def selected_entry(hass: HomeAssistant, registry_id: str) -> er.RegistryEntry | 
     return entry if entry is not None and entry.id == registry_id else None
 
 
+@dataclass(eq=False)
 class Selection:
-    """Keep the selected registry identity, not a reusable entity name."""
+    """Each reload creates a new identity even if the saved ID is unchanged."""
 
-    def __init__(self, hass: HomeAssistant, selected: str) -> None:
-        self.hass = hass
-        self.selected: str | None = selected
+    selected: str | None
 
-    def revoke(self) -> None:
-        self.selected = None
 
-    def read(self) -> Temperature | ReadFailure:
-        if self.selected is None:
-            return ReadFailure.NEW_CONFIRMATION
-        entry = selected_entry(self.hass, self.selected)
-        if entry is None:
-            return ReadFailure.NEW_CONFIRMATION
-        # Synchronous on the Core event loop: no await between check and lookup.
-        state = self.hass.states.get(entry.entity_id)
-        if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
-            # Core can restore an unavailable state before metadata is known.
-            return ReadFailure.UNAVAILABLE
-        if state.attributes.get(ATTR_DEVICE_CLASS) != "temperature":
-            return ReadFailure.UNSUPPORTED
-        if not _DECIMAL.fullmatch(state.state):
-            return ReadFailure.UNSUPPORTED
-        reported = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT)
-        if not isinstance(reported, str) or reported not in UnitOfTemperature:
-            return ReadFailure.UNSUPPORTED
-        return Temperature(Decimal(state.state), UnitOfTemperature(reported))
+def decode_temperature(state: State | None) -> Temperature | ReadFailure:
+    if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+        # Core can restore an unavailable state before metadata is known.
+        return ReadFailure.UNAVAILABLE
+    if state.attributes.get(ATTR_DEVICE_CLASS) != "temperature":
+        return ReadFailure.UNSUPPORTED
+    if not _DECIMAL.fullmatch(state.state):
+        return ReadFailure.UNSUPPORTED
+    reported = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT)
+    if not isinstance(reported, str) or reported not in UnitOfTemperature:
+        return ReadFailure.UNSUPPORTED
+    return Temperature(Decimal(state.state), UnitOfTemperature(reported))
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry[Selection]) -> bool:
-    entry.runtime_data = Selection(hass, entry.data["registry_id"])
+    entry.runtime_data = Selection(entry.data["registry_id"])
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry[Selection]) -> bool:
-    entry.runtime_data.revoke()
+    entry.runtime_data.selected = None
     return True
