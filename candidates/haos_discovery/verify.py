@@ -193,6 +193,14 @@ async def verify(directory):
             assert "pending flows" in reply
             assert browser.return_value.__aexit__.await_count == 2
 
+            entry.runtime_data.next_refresh = 0
+            browser.return_value.__aenter__.side_effect = lambda: entries.async_update_entry(
+                entry, options={"domains": ["ipp"]}
+            )
+            _, reply = await talk("discover and add all")
+            assert "Permissions changed" in reply, reply
+            entries.async_update_entry(entry, options={"domains": []})
+
         # Use Core's real mDNS instance on loopback with no external devices.
         with patch.object(hass.config, "components", {*hass.config.components, "zeroconf"}):
             entry.runtime_data.next_refresh = 0
@@ -448,11 +456,22 @@ async def verify(directory):
             assert await entries.async_unload(entry.entry_id)
             return "requested"
 
-        with patch.object(entry.runtime_data, "refresh", side_effect=unload_during_refresh):
-            stopped_form = await entries.options.async_configure(
-                dashboard["flow_id"], {"domains": entry.options["domains"], "refresh": True}
-            )
-            assert stopped_form["reason"] == "unavailable", stopped_form
+        with (
+            patch.object(hass.config, "components", {*hass.config.components, "zeroconf"}),
+            patch("zeroconf.asyncio.AsyncServiceBrowser") as active_browser,
+        ):
+            entry.runtime_data.next_refresh = 0
+            started.clear()
+            active_browser.return_value.__aenter__.side_effect = opened
+            running = asyncio.create_task(entry.runtime_data.refresh(api.llm_context))
+            await asyncio.wait_for(started.wait(), 3)
+            with patch.object(entry.runtime_data, "refresh", side_effect=unload_during_refresh):
+                stopped_form = await entries.options.async_configure(
+                    dashboard["flow_id"], {"domains": entry.options["domains"], "refresh": True}
+                )
+                assert stopped_form["reason"] == "unavailable", stopped_form
+            assert await asyncio.wait_for(running, 1) == "offline"
+            active_browser.return_value.__aexit__.assert_awaited_once()
         inactive_record = await diagnostics.async_get_config_entry_diagnostics(hass, entry)
         assert inactive_record == {"entry_state": "not_loaded"}
         await entries.async_remove(entry.entry_id)

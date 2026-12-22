@@ -50,6 +50,7 @@ class DiscoveryAPI(llm.API):
     submitted_devices: set[tuple[str, str]] = field(default_factory=set)
     busy: bool = False
     next_refresh: float = 0
+    stopped: asyncio.Event = field(default_factory=asyncio.Event)
     inflight: asyncio.Task[ConfigFlowResult] | None = None
 
     def finished(self, task: asyncio.Task[ConfigFlowResult]) -> None:
@@ -204,9 +205,10 @@ class DiscoveryAPI(llm.API):
         """Prompt fresh advertisements on Core's shared mDNS cache and listener."""
         if context is not None:
             await self.check_access(context)
-        if "zeroconf" not in self.hass.config.components:
+        if self.stopped.is_set() or "zeroconf" not in self.hass.config.components:
             return "offline"
         from homeassistant.components import zeroconf
+        from zeroconf import NotRunningException
         from zeroconf.asyncio import AsyncServiceBrowser
 
         if (now := monotonic()) < self.next_refresh:
@@ -221,8 +223,13 @@ class DiscoveryAPI(llm.API):
             shared = await zeroconf.async_get_instance(self.hass)
             # HA handles the responses. Do not retain or forward device names.
             async with AsyncServiceBrowser(shared, services, handlers=[lambda **event: None]):
-                await asyncio.sleep(2)
-        except OSError:
+                try:
+                    async with asyncio.timeout(2):
+                        await self.stopped.wait()
+                        return "offline"
+                except TimeoutError:
+                    pass
+        except (OSError, NotRunningException):
             return "offline"
         return "requested"
 
@@ -311,6 +318,7 @@ class Connect(llm.Tool):
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry[DiscoveryAPI]) -> bool:
     api = DiscoveryAPI(hass=hass, id=DOMAIN, name="Agentic Home Discovery", requires_admin=True, entry=entry)
     entry.runtime_data = api
+    entry.async_on_unload(api.stopped.set)
     entry.async_on_unload(llm.async_register_api(hass, api))
     await hass.config_entries.async_forward_entry_setups(entry, [Platform.CONVERSATION])
     return True

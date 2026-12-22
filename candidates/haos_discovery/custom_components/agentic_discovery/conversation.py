@@ -77,12 +77,15 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
         if action == "cancel":
             return "已取消待確認的要求。" if zh else "Pending request cancelled."
         if action in {"refresh", "discover_add"}:
+            policy = self.entry.options
             refresh_status = await api.refresh(context)
+            await api.check_access(context)
+            if policy is not self.entry.options:
+                return "授權已改變，請重新提出要求。" if zh else "Permissions changed. Ask again."
             if refresh_status == "offline":
                 return "請啟用 Zeroconf 並檢查網路。" if zh else "Enable Zeroconf and check the network."
             if refresh_status == "cooldown":
                 return "每 30 秒可重新探索一次。" if zh else "Wait 30 seconds between discovery requests."
-            await api.check_access(context)
             action = "scan" if action == "refresh" else "connect"
         if action == "connect":
             _, ready = api.snapshot()
