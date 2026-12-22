@@ -274,6 +274,24 @@ async def verify(directory):
             assert len(entries.async_entries("ipp")) == 3
             assert all(e.state is ConfigEntryState.LOADED for e in entries.async_entries("ipp"))
         await printer(5)
+        old_chat, _ = await talk("add approved devices")
+        await policy([])
+        await policy(["ipp"])
+        _, expired = await talk("confirm add", old_chat)
+        assert "No active request" in expired
+        clock = "custom_components.agentic_discovery.conversation.monotonic"
+        with patch(clock, return_value=10):
+            old_chat, _ = await talk("add approved devices")
+        with patch(clock, return_value=100):
+            _, expired = await talk("confirm add", old_chat)
+            assert "No active request" in expired
+        old_chat, _ = await talk("add approved devices")
+        inactive = SimpleNamespace(is_active=False, is_admin=True)
+        with patch.object(hass.auth, "async_get_user", return_value=inactive):
+            _, refused = await talk("confirm add", old_chat)
+            assert "administrator" in refused, refused
+        _, expired = await talk("confirm add", old_chat)
+        assert "No active request" in expired
         chat, prompt = await talk("add approved devices")
         assert chat and "1" in prompt and "confirm add" in prompt.lower(), prompt
         sixth = await printer(6)
