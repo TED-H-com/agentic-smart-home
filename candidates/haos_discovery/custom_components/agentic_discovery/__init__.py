@@ -159,7 +159,10 @@ class DiscoveryAPI(llm.API):
                 ):
                     break
                 try:
-                    if self.candidate(manager.async_get(item.flow_id)) != item:
+                    matches = manager.async_progress_by_handler(
+                        item.domain, match_context={"unique_id": item.unique_id}
+                    )
+                    if len(matches) != 1 or self.candidate(matches[0]) != item:
                         skipped += 1
                         continue
                     # Fence replays even on a timeout or caller cancellation.

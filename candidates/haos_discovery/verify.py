@@ -316,6 +316,13 @@ async def verify(directory):
         with patch.object(flow, "async_progress", return_value=[observed, duplicate]):
             ambiguous = await call("scan_home", authorized)
             assert ambiguous["ready"] == 0 and ambiguous["manual"] == 2, ambiguous
+        # A second announcement can arrive while authorization is being checked.
+        with (
+            patch.object(flow, "async_progress_by_handler", return_value=[observed, duplicate]),
+            patch.object(flow, "async_configure", return_value={"type": FlowResultType.ABORT}) as late,
+        ):
+            await call("connect_home", authorized)
+            late.assert_not_called()
         with patch.object(flow, "async_configure", side_effect=TimeoutError("sensitive")) as failing:
             failed = await call("connect_home", authorized)
             assert failed["uncertain"] == 1 and "sensitive" not in str(failed)
