@@ -74,6 +74,23 @@ def run():
         refreshed = post(options + "/" + form["flow_id"], {"refresh": True, "domains": []})
         assert refreshed["type"] == "form" and not refreshed.get("errors"), refreshed.get("errors")
         assert "registered" in refreshed["description_placeholders"]
+        assert refreshed["description_placeholders"]["linked"] == "0"
+        entry_id = installed["result"]["entry_id"]
+        capabilities = call({"type": "diagnostics/get", "domain": DOMAIN})
+        assert capabilities["handlers"]["config_entry"]
+        url = base + "/api/diagnostics/config_entry/" + entry_id
+        assert http.get(url).status == 401
+        report = http.get(url, headers=headers)
+        assert report.ok and "attachment" in report.headers["content-disposition"]
+        data = report.json()["data"]
+        assert data["approved_families"] == [] and data["mdns_available"]
+        assert data["verification"]["linked"] == 0 and entry_id not in str(data)
+        row = page.locator(f'ha-config-entry-row[data-entry-id="{entry_id}"]')
+        button = row.locator('ha-icon-button[slot="end"] button')
+        button.press("Enter")
+        dialog = page.locator("dialog-data-entry-flow")
+        dialog.get_by_text("0 linked enabled devices", exact=False).first.wait_for()
+        print("PASS: admin diagnostics download, anonymous denial and native options rendered")
         print("PASS: fresh owner, Chromium integration page, Assist listing, bilingual chat and options refresh")
         browser.close()
 

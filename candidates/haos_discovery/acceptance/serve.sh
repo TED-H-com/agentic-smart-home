@@ -22,6 +22,7 @@ printf '%s\n' "$version" > "$work/config/.HA_VERSION"
 cat > "$work/config/configuration.yaml" <<'YAML'
 homeassistant: {}
 frontend:
+diagnostics:
 config:
 api:
 onboarding:

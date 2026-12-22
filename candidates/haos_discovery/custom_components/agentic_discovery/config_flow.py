@@ -94,12 +94,10 @@ class DiscoveryOptions(OptionsFlow):
                 name = names.get("name") or names.get("model") or target.domain
                 label = f"{target.domain} · {str(name)[:60]} · {target.unique_id[-6:]}"
                 choices.append({"label": label, "value": target.flow_id})
-            counts = api.counts(discovered, len(eligible))
+            counts = api.counts(discovered, len(eligible)) | api.verification()
             return self.async_show_form(
                 step_id="init", data_schema=_schema(saved, choices), errors=errors,
-                description_placeholders={
-                    key: str(counts[key]) for key in ("registered", "discovered", "ready", "manual")
-                },
+                description_placeholders={key: str(value) for key, value in counts.items()},
             )
         selected = user_input.get("devices", [])
         if not selected:

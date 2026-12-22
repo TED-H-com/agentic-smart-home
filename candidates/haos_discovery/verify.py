@@ -239,6 +239,7 @@ async def verify(directory):
         dashboard = await entries.options.async_init(entry.entry_id)
         counts = dashboard["description_placeholders"]
         assert counts and counts["discovered"] == "2" and counts["manual"] == "2"
+        assert counts["linked"] == counts["loaded"] == counts["unloaded"] == "0"
         with patch.object(entry.runtime_data, "refresh", side_effect=["requested", "cooldown"]) as rescan:
             for status in (None, "cooldown"):
                 update = await entries.options.async_configure(
