@@ -20,6 +20,7 @@ from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import device_registry, llm, translation
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 from homeassistant.runner import RuntimeConfig, create_event_loop
+from zeroconf import IPVersion
 
 DOMAIN = "agentic_discovery"
 
@@ -73,6 +74,12 @@ async def verify(directory):
     assert hass and not hass.config.recovery_mode
     try:
         await hass.async_start()
+        async with asyncio.timeout(15):
+            for domain in ("analytics", "marketplace"):
+                for item in hass.config_entries.async_entries(domain):
+                    while item.state in (ConfigEntryState.NOT_LOADED, ConfigEntryState.SETUP_IN_PROGRESS):
+                        await asyncio.sleep(0.05)
+                    assert item.state is ConfigEntryState.LOADED, (domain, item.state)
         entries = hass.config_entries
         flow = entries.flow
         form = await flow.async_init(DOMAIN, context={"source": SOURCE_USER})
@@ -307,5 +314,11 @@ if __name__ == "__main__":
         (config / "configuration.yaml").write_text("homeassistant: {}\n")
         (config / ".HA_VERSION").write_text(__version__)
         shutil.copytree(Path(__file__).parent / "custom_components", config / "custom_components")
-        with asyncio.Runner(loop_factory=create_event_loop) as runner:
+        # Docker --network none exposes only loopback. Keep the real shared
+        # Zeroconf sockets and lifecycle without joining the host network.
+        with (
+            patch("homeassistant.components.zeroconf._async_get_zc_args",
+                  return_value={"interfaces": ["127.0.0.1"], "ip_version": IPVersion.V4Only}),
+            asyncio.Runner(loop_factory=create_event_loop) as runner,
+        ):
             runner.run(verify(directory))

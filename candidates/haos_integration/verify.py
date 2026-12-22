@@ -24,6 +24,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import translation
 from homeassistant.runner import RuntimeConfig, create_event_loop
+from zeroconf import IPVersion
 
 DOMAIN = "agentic_smart_home"
 PAYLOAD_FILES = {
@@ -55,6 +56,12 @@ async def verify(config_dir):
     assert hass is not None and not hass.config.recovery_mode
     try:
         await hass.async_start()
+        async with asyncio.timeout(15):
+            for domain in ("analytics", "marketplace"):
+                for item in hass.config_entries.async_entries(domain):
+                    while item.state in (ConfigEntryState.NOT_LOADED, ConfigEntryState.SETUP_IN_PROGRESS):
+                        await asyncio.sleep(0.05)
+                    assert item.state is ConfigEntryState.LOADED, (domain, item.state)
         registry = er.async_get(hass)
         areas = ar.async_get(hass)
         hallway = areas.async_create("Hallway")
@@ -267,7 +274,13 @@ def main():
         (config / "configuration.yaml").write_text("homeassistant: {}\n")
         (config / ".HA_VERSION").write_text(__version__)
         stage_exact(config)
-        with asyncio.Runner(loop_factory=create_event_loop) as runner:
+        # Docker --network none exposes only loopback. Keep the real shared
+        # Zeroconf sockets and lifecycle without joining the host network.
+        with (
+            patch("homeassistant.components.zeroconf._async_get_zc_args",
+                  return_value={"interfaces": ["127.0.0.1"], "ip_version": IPVersion.V4Only}),
+            asyncio.Runner(loop_factory=create_event_loop) as runner,
+        ):
             runner.run(verify(directory))
 
 
