@@ -2,8 +2,10 @@
 import asyncio
 import shutil
 import tempfile
+from contextlib import ExitStack
 from ipaddress import IPv4Address
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from homeassistant.auth.const import GROUP_ID_ADMIN, GROUP_ID_USER
@@ -20,6 +22,50 @@ from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 from homeassistant.runner import RuntimeConfig, create_event_loop
 
 DOMAIN = "agentic_discovery"
+
+
+async def exercise_drivers(hass, api):
+    from homeassistant.components.shelly import config_flow as shelly
+    from homeassistant.components.wled.config_flow import WLEDFlowHandler
+    from homeassistant.components.yeelight.config_flow import YeelightConfigFlow
+
+    devices = (
+        ("wled", "Lamp", "_wled._tcp.local."),
+        ("yeelight", "yeelink-light-12345678", "_miio._udp.local."),
+        ("shelly", "shelly1-020000000003", "_shelly._tcp.local."),
+    )
+    with ExitStack() as mocks:
+        mocks.enter_context(patch("homeassistant.components.onboarding.async_is_onboarded", return_value=True))
+        mocks.enter_context(patch.object(WLEDFlowHandler, "_async_get_device", return_value=SimpleNamespace(
+            info=SimpleNamespace(mac_address="02:00:00:00:00:01", name="Lamp")
+        )))
+        mocks.enter_context(patch.object(YeelightConfigFlow, "_async_try_connect", return_value="color"))
+        mocks.enter_context(patch.object(shelly.ShellyConfigFlow, "_async_get_info",
+                                          return_value={shelly.CONF_MAC: "020000000003"}))
+        mocks.enter_context(patch.object(shelly, "is_device_supported", return_value=True))
+        mocks.enter_context(patch.object(shelly, "get_info_auth", return_value=False))
+        mocks.enter_context(patch.object(shelly, "get_model_name", return_value="Relay"))
+        mocks.enter_context(patch.object(shelly, "validate_input", return_value={
+            "title": "Relay", shelly.CONF_MODEL: "SHSW-1", shelly.CONF_GEN: 1,
+            shelly.CONF_SLEEP_PERIOD: 0,
+        }))
+        for number, (domain, name, service) in enumerate(devices, start=30):
+            ip = IPv4Address(f"192.0.2.{number}")
+            info = ZeroconfServiceInfo(
+                ip_address=ip, ip_addresses=[ip], port=80, hostname="test.local.",
+                type=service, name=f"{name}.{service}", properties={},
+            )
+            result = await hass.config_entries.flow.async_init(
+                domain, context={"source": SOURCE_ZEROCONF}, data=info
+            )
+            assert result["type"] is FlowResultType.FORM, (domain, result.get("reason"))
+            mocks.enter_context(patch(f"homeassistant.components.{domain}.async_setup_entry", return_value=None))
+        report = await api.async_call_tool(llm.ToolInput("connect_home", {}))
+        assert report.data["loaded"] == 3, report.data
+        for domain, _, _ in devices:
+            [installed] = hass.config_entries.async_entries(domain)
+            assert installed.state is ConfigEntryState.LOADED
+        print("PASS: WLED, Yeelight and Shelly native discovery and confirmation with simulated devices")
 
 
 async def verify(directory):
@@ -179,6 +225,10 @@ async def verify(directory):
             assert outcome["reason"] == "batch" and outcome["description_placeholders"]["loaded"] == "1"
             assert ui_setup.await_count == 1 and entries.async_entry_for_domain_unique_id("ipp", "private-id-6")
             assert flow.async_get(seventh) and entry.options == {"domains": ["ipp"]}
+        # Keep real config flow dispatch, identities and entry persistence.
+        # Replace only hardware contact and platform startup.
+        await policy(["wled", "yeelight", "shelly"])
+        await exercise_drivers(hass, authorized)
         await entries.async_remove(entry.entry_id)
         try:
             await call("connect_home", authorized)
