@@ -31,6 +31,7 @@ RULES = {
 }
 SUPPORTED = __version__ in {"2026.12.2", "2026.12.3"}
 BATCH_LIMIT = 16
+BATCH_SECONDS = 30
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,6 +114,8 @@ class DiscoveryAPI(llm.API):
         self, context: llm.LLMContext | None, reviewed: tuple[Candidate, ...] | None = None
     ) -> llm.ToolResult:
         """Only Core's admin options flow may submit a reviewed batch without chat."""
+        policy = self.entry.options
+        deadline = monotonic() + BATCH_SECONDS
         if context is not None:
             await self.check_access(context)
         elif reviewed is None:
@@ -130,7 +133,11 @@ class DiscoveryAPI(llm.API):
             for item in ready[:BATCH_LIMIT]:
                 if context is not None:
                     await self.check_access(context)
-                if self.entry.state is not ConfigEntryState.LOADED or self.entry.runtime_data is not self:
+                budget = deadline - monotonic()
+                if (
+                    budget <= 0 or self.entry.options is not policy
+                    or self.entry.state is not ConfigEntryState.LOADED or self.entry.runtime_data is not self
+                ):
                     break
                 try:
                     if self.candidate(manager.async_get(item.flow_id)) != item:
@@ -150,7 +157,7 @@ class DiscoveryAPI(llm.API):
                     continue
                 # Waiting on the task leaves an already-submitted write with
                 # Core even if the caller disappears or our deadline expires.
-                done, _ = await asyncio.wait({task}, timeout=15)
+                done, _ = await asyncio.wait({task}, timeout=min(15, budget))
                 if not done:
                     uncertain += 1
                     break

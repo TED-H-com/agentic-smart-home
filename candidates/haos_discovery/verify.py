@@ -323,6 +323,26 @@ async def verify(directory):
             assert outcome["reason"] == "batch" and outcome["description_placeholders"]["loaded"] == "1"
             assert ui_setup.await_count == 1 and entries.async_entry_for_domain_unique_id("ipp", "private-id-6")
             assert flow.async_get(seventh) and entry.options == {"domains": ["ipp"]}
+        await printer(8)
+        await printer(9)
+        with (
+            patch("custom_components.agentic_discovery.monotonic", side_effect=[0, 25, 30]),
+            patch.object(flow, "async_configure", return_value={"type": FlowResultType.ABORT}) as submit,
+            patch.object(asyncio, "wait", wraps=asyncio.wait) as wait,
+        ):
+            deadline = await call("connect_home", authorized)
+            assert submit.await_count == 1 and deadline["remaining"] == 2, deadline
+            assert wait.call_args.kwargs["timeout"] == 5
+
+        async def revoke_and_restore(*args):
+            entries.async_update_entry(entry, options={"domains": []})
+            entries.async_update_entry(entry, options={"domains": ["ipp"]})
+            return {"type": FlowResultType.ABORT}
+
+        with patch.object(flow, "async_configure", side_effect=revoke_and_restore) as submit:
+            stopped = await call("connect_home", authorized)
+            assert submit.await_count == 1 and stopped["remaining"] == 1, stopped
+
         # Keep real config flow dispatch, identities and entry persistence.
         # Replace only hardware contact and platform startup.
         await policy(["wled", "yeelight", "shelly"])
