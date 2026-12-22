@@ -231,7 +231,7 @@ try {
   assert(pending.type==="form","could not start old confirmation");
   await json(entriesPath + "/" + entry.entry_id,{token,method:"DELETE"});
   const stale = await request(optionsPath + "/" + pending.flow_id,{token,data:{}});
-  if (stale.ok) assert((await stale.json()).reason==="new_confirmation","stale confirmation still accepted");
+  if (stale.ok) assert((await stale.json()).reason==="selection_removed","removed selection was not reported");
   else assert(stale.status===404,"unexpected stale confirmation result");
   const listing = await json(entriesPath,{token});
   assert(!listing.some(e=>e.domain===candidate) && listing.some(e=>e.domain===fixture),
