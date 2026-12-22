@@ -126,11 +126,12 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
             remaining = data["remaining"]
             uncertain = data["uncertain"]
             pending = data["created_not_loaded"]
+            review = data["review_required"]
             if zh:
                 return (f"已載入 {loaded} 筆，尚未載入 {pending} 筆，結果不確定 {uncertain} 筆，"
-                        f"尚未送出 {remaining} 筆。請在裝置與服務核對。")
+                        f"尚未送出 {remaining} 筆，需核對 {review} 筆。請在裝置與服務核對。")
             return (f"{loaded} loaded, {pending} not loaded, {uncertain} uncertain, "
-                    f"{remaining} not submitted. Review Devices & services.")
+                    f"{remaining} not submitted, {review} for manual review. Check Devices & services.")
         if action in {"matter", "zha", "bluetooth"}:
             status = api.protocols()[action]
             assert isinstance(status, dict)

@@ -352,6 +352,13 @@ async def verify(directory):
             assert fourth not in {f["flow_id"] for f in flow.async_progress()}
             assert len(entries.async_entries("ipp")) == 3
             assert all(e.state is ConfigEntryState.LOADED for e in entries.async_entries("ipp"))
+        for lang, expected in (("en", "1 for manual review"), ("zh-Hant", "需核對 1 筆")):
+            gone = await printer(99)
+            thread, proposal = await talk("add approved devices", language=lang)
+            assert thread and "1" in proposal
+            flow.async_abort(gone)
+            _, summary = await talk("confirm add", thread, lang)
+            assert expected in summary, summary
         await printer(5)
         # A cancellation can arrive while the first turn waits for mDNS.
         agent_entity = conversation.async_get_agent(hass, entry.entry_id)

@@ -140,8 +140,11 @@ class DiscoveryAPI(llm.API):
         try:
             total, eligible = self.snapshot()
             manual = total - len(eligible)
-            ready = (list(eligible) if reviewed is None else
-                     [item for item in dict.fromkeys(reviewed) if item in eligible])
+            if reviewed is None:
+                ready = list(eligible)
+            else:
+                requested = dict.fromkeys(reviewed)
+                ready = [item for item in requested if item in eligible]
             manager = self.hass.config_entries.flow
             loaded = pending = uncertain = skipped = 0
             limit = REVIEW_LIMIT if reviewed is not None else BATCH_LIMIT
@@ -194,10 +197,13 @@ class DiscoveryAPI(llm.API):
                     loaded += 1
                 else:
                     pending += 1
-            return llm.ToolResult(data={
+            counts: JsonObjectType = {
                 "loaded": loaded, "created_not_loaded": pending, "uncertain": uncertain,
                 "manual": manual + skipped, "remaining": len(ready) - loaded - pending - uncertain - skipped,
-            })
+            }
+            if reviewed is not None:
+                counts["review_required"] = len(requested) - len(ready) + skipped
+            return llm.ToolResult(data=counts)
         finally:
             self.busy = False
 
