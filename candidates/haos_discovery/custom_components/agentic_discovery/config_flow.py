@@ -11,23 +11,30 @@ from homeassistant.config_entries import (
     OptionsFlow,
 )
 from homeassistant.core import callback
+from homeassistant.data_entry_flow import UnknownFlow
 from homeassistant.helpers.selector import (
+    SelectOptionDict,
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
 )
 
-from . import DOMAIN, RULES, DiscoveryAPI
+from . import BATCH_LIMIT, DOMAIN, RULES, Candidate, DiscoveryAPI
 
 
-def _schema(current: list[str]) -> probatio.Schema:
-    return probatio.Schema({
+def _schema(current: list[str], choices: list[SelectOptionDict] | None = None) -> probatio.Schema:
+    fields = {
         probatio.Optional("domains", default=[], description={"suggested_value": current}):
             SelectSelector(SelectSelectorConfig(
                 options=list(RULES), multiple=True, mode=SelectSelectorMode.LIST,
                 translation_key="families",
             ))
-    })
+    }
+    if choices:
+        fields[probatio.Optional("devices")] = SelectSelector(
+            SelectSelectorConfig(options=choices, multiple=True, mode=SelectSelectorMode.LIST)
+        )
+    return probatio.Schema(fields)
 
 
 class DiscoveryFlow(ConfigFlow, domain=DOMAIN):
@@ -43,16 +50,56 @@ class DiscoveryFlow(ConfigFlow, domain=DOMAIN):
 
 
 class DiscoveryOptions(OptionsFlow):
+    _targets: dict[str, Candidate] | None = None
+    _api: DiscoveryAPI | None = None
+
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if self.config_entry.state is not ConfigEntryState.LOADED:
             return self.async_abort(reason="unavailable")
+        api: DiscoveryAPI = self.config_entry.runtime_data
+        saved = self.config_entry.options.get("domains", [])
+        if self._api is not None and self._api is not api:
+            return self.async_abort(reason="unavailable")
         if user_input is None:
-            api: DiscoveryAPI = self.config_entry.runtime_data
+            self._api = api
+            if self._targets is None:
+                self._targets = {c.flow_id: c for c in api.snapshot()[1]}
+            choices: list[SelectOptionDict] = []
+            for target in self._targets.values():
+                try:
+                    info = self.hass.config_entries.flow.async_get(target.flow_id)
+                except UnknownFlow:
+                    continue
+                if api.candidate(info) != target:
+                    continue
+                names = info["context"].get("title_placeholders", {})
+                name = names.get("name") or names.get("model") or target.domain
+                label = f"{target.domain} · {str(name)[:60]} · {target.unique_id[-6:]}"
+                choices.append({"label": label, "value": target.flow_id})
             counts = api.report().data
             return self.async_show_form(
-                step_id="init", data_schema=_schema(self.config_entry.options.get("domains", [])),
+                step_id="init", data_schema=_schema(saved, choices),
                 description_placeholders={
                     key: str(counts[key]) for key in ("registered", "discovered", "ready", "manual")
                 },
             )
-        return self.async_create_entry(title="", data=user_input)
+        selected = user_input.get("devices", [])
+        if not selected:
+            return self.async_create_entry(title="", data={"domains": user_input["domains"]})
+        if (
+            not self._targets or not set(selected).issubset(self._targets)
+            or len(selected) > BATCH_LIMIT or set(user_input["domains"]) != set(saved)
+        ):
+            return self.async_abort(reason="review")
+        targets = tuple(self._targets[key] for key in selected)
+        self._targets = {}
+        result = await api.enroll(None, targets)
+        if result.error:
+            return self.async_abort(reason="busy")
+        loaded = result.data["loaded"]
+        assert isinstance(loaded, int)
+        return self.async_abort(
+            reason="batch", description_placeholders={
+                "loaded": str(loaded), "review": str(len(targets) - loaded),
+            }
+        )

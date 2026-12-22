@@ -156,7 +156,7 @@ async def verify(directory):
         await printer(5)
         chat, prompt = await talk("add approved devices")
         assert chat and "1" in prompt and "confirm add" in prompt.lower(), prompt
-        await printer(6)
+        sixth = await printer(6)
         with patch("homeassistant.components.ipp.async_setup_entry", return_value=None) as chat_setup:
             await talk("confirm add")  # a different thread
             chat_setup.assert_not_called()
@@ -169,6 +169,16 @@ async def verify(directory):
             await talk("cancel", chat)
             await talk("confirm add", chat)
             assert chat_setup.await_count == 1
+        native = await entries.options.async_init(entry.entry_id)
+        seventh = await printer(7)
+        with patch("homeassistant.components.ipp.async_setup_entry", return_value=None) as ui_setup:
+            outcome = await entries.options.async_configure(
+                native["flow_id"], {"domains": ["ipp"], "devices": [sixth]}
+            )
+            assert outcome["description_placeholders"] is not None
+            assert outcome["reason"] == "batch" and outcome["description_placeholders"]["loaded"] == "1"
+            assert ui_setup.await_count == 1 and entries.async_entry_for_domain_unique_id("ipp", "private-id-6")
+            assert flow.async_get(seventh) and entry.options == {"domains": ["ipp"]}
         await entries.async_remove(entry.entry_id)
         try:
             await call("connect_home", authorized)
