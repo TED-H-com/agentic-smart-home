@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Start a clean Core for one acceptance command. Never use the operator's HA.
+set -euo pipefail
+cd "$(dirname "$0")/../../.."
+version=${CORE_VERSION:-2026.12.3}
+case "$version" in
+  2026.12.2|2026.12.3) ;;
+  *) exit 2 ;;
+esac
+work=$(mktemp -d)
+bridge=
+container=
+cleanup() {
+  if [[ -n "$container" ]]; then docker rm -f "$container" >/dev/null; fi
+  if [[ -n "$bridge" ]]; then docker network rm "$bridge" >/dev/null; fi
+  rm -rf -- "$work"
+}
+trap cleanup EXIT
+scripts/package-discovery.sh > "$work/discovery.zip"
+unzip -q "$work/discovery.zip" -d "$work/config"
+printf '%s\n' "$version" > "$work/config/.HA_VERSION"
+cat > "$work/config/configuration.yaml" <<'YAML'
+homeassistant: {}
+frontend:
+config:
+api:
+onboarding:
+conversation:
+zeroconf:
+YAML
+bridge=$(docker network create --internal "discovery-test-${work##*/}")
+container=$(docker run -d --rm --network "$bridge" --cap-drop ALL \
+  --security-opt no-new-privileges --user "$(id -u):$(id -g)" -e HOME=/config \
+  -v "$work/config:/config" --entrypoint python3 \
+  "ghcr.io/home-assistant/home-assistant:$version" -m homeassistant --skip-pip --config /config)
+address=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$container")
+[[ "$address" =~ ^[0-9]+(\.[0-9]+){3}$ ]]
+export DISCOVERY_TEST_URL="http://$address:8123"
+for _ in {1..90}; do
+  if curl --noproxy '*' -fs --max-time 2 "$DISCOVERY_TEST_URL/api/onboarding" | grep -q '"user"'; then
+    echo "PASS: fresh Core $version ready on the isolated bridge"
+    if (( $# )); then "$@"; fi
+    exit 0
+  fi
+  sleep 1
+done
+docker logs --tail 30 "$container" >&2
+exit 1
