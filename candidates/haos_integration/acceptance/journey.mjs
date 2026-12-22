@@ -499,7 +499,22 @@ try {
     const repairs = await page.context().newPage();
     repairs.setDefaultTimeout(18000);
     await page.close();
-    await repairs.goto(base + "/config/dashboard",{waitUntil:"domcontentloaded"});
+    // Establish the exact native control and load its route bundle before
+    // restart. Neither history depth nor the current translation selects it.
+    const integrationPath = "/config/integrations/integration/" + candidate;
+    const row = repairs.locator(`ha-config-entry-row[data-entry-id="${freshChoice.result.entry_id}"]`);
+    const optionsButton = row.locator('ha-icon-button[slot="end"]').first();
+    async function route(path) {
+      await repairs.evaluate(destination => {
+        history.pushState({from:location.pathname}, "", destination);
+        window.dispatchEvent(new CustomEvent("location-changed", {detail:{replace:false}}));
+      }, path);
+      await repairs.waitForURL(url => url.pathname === path);
+    }
+    await repairs.goto(base + integrationPath,{waitUntil:"domcontentloaded"});
+    await optionsButton.waitFor({state:"visible"});
+    assert(await row.evaluate(el=>el.data.entry.supports_options),"options unavailable");
+    await route("/config/dashboard");
     recoveryPhase("confirm the reopened tab has the same authenticated owner");
     await repairs.waitForFunction((id) => {
       const user = document.querySelector("home-assistant")?.hass?.user;
@@ -594,18 +609,15 @@ try {
     recoveryPhase("route the recovered document to the saved integration");
     // Dialog history may consume Back. Use the pinned frontend's same-document
     // route event after dismissal, without reloading or configuring via API.
-    const integrationPath = "/config/integrations/integration/" + candidate;
-    await repairs.evaluate(path => {
-      history.pushState({from:location.pathname}, "", path);
-      window.dispatchEvent(new CustomEvent("location-changed", {detail:{replace:false}}));
-    }, integrationPath);
-    await repairs.waitForURL(url => url.pathname === integrationPath);
-    recoveryPhase("open Configure on the only preserved entry");
-    const row = repairs.locator("ha-config-entry-row");
-    await row.waitFor({state:"visible"});
-    assert(await row.count() === 1, "ambiguous saved entry");
+    await route(integrationPath);
+    recoveryPhase("wait for the preserved row to reattach");
+    await row.waitFor({state:"attached"});
+    assert(await row.evaluate(el=>el.data.entry.supports_options),"saved entry lost options");
+    recoveryPhase("wait for the native options control");
+    await optionsButton.waitFor({state:"visible"});
     const readDialog = repairs.locator("dialog-data-entry-flow");
-    await row.getByRole("button",{name:"Configure",exact:true}).click();
+    recoveryPhase("click the saved entry options control");
+    await optionsButton.click();
     recoveryPhase("verify the same familiar sensor in the reopened prompt");
     await readDialog.getByText("Confirm to read Candidate Office / Portable probe / Temperature once.",
       {exact:true}).waitFor({state:"visible"});
