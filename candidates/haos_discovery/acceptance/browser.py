@@ -120,6 +120,7 @@ def run():
         button.press("Enter")
         dialog = page.locator("dialog-data-entry-flow")
         dialog.get_by_text("0 linked enabled devices", exact=False).first.wait_for()
+        dialog.get_by_text("IPP × 1", exact=False).first.wait_for()
         print("PASS: admin diagnostics download, anonymous denial and native options rendered")
         print("PASS: fresh owner, Chromium integration page, Assist listing, bilingual chat and options refresh")
         saved = post(options + "/" + form["flow_id"], {"domains": ["ipp"]})
@@ -134,6 +135,8 @@ def run():
             answer = call(message)
             return answer["conversation_id"], answer["response"]["speech"]["plain"]["speech"]
 
+        _, summary = ask("scan home")
+        assert "1 ready" in summary and "unapproved" not in summary
         thread, proposal = ask("add approved devices")
         assert thread and "Add 1 (ipp)" in proposal, proposal
         assert http.get(url, headers=headers).json()["data"]["verification"]["linked"] == 0

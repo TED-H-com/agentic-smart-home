@@ -49,6 +49,10 @@ class Inventory:
     ready: dict[Candidate, ConfigFlowResult]
     unapproved: Counter[str]
 
+    @property
+    def unapproved_label(self) -> str:
+        return ", ".join(f"{domain.upper()} × {count}" for domain, count in sorted(self.unapproved.items()))
+
 
 @dataclass(kw_only=True)
 class DiscoveryAPI(llm.API):

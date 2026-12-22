@@ -10,7 +10,7 @@ from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import intent
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from . import DOMAIN, REVIEW_LIMIT, Candidate, DiscoveryAPI
+from . import DOMAIN, REVIEW_LIMIT, Candidate, DiscoveryAPI, Inventory
 from .intents import classify
 
 
@@ -25,6 +25,15 @@ class Proposal:
     expires: float
     policy: object
     targets: tuple[Candidate, ...]
+
+
+def _permission_hint(inventory: Inventory, zh: bool) -> str:
+    if not inventory.unapproved:
+        return ""
+    families = inventory.unapproved_label
+    if zh:
+        return f"偵測到未授權類別（{families}）。請在「設定 → 裝置與服務」檢查探索權限。"
+    return f"Detected but unapproved: {families}. Review discovery permissions in Settings → Devices & services."
 
 
 class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversationAgent):
@@ -100,9 +109,12 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
             if self._turns.get(key) is turn:
                 del self._turns[key]
         if action == "connect":
-            ready = api.snapshot().ready
+            inventory = api.snapshot()
+            ready = inventory.ready
             targets = tuple(islice(ready, REVIEW_LIMIT))
             if not targets:
+                if inventory.unapproved:
+                    return _permission_hint(inventory, zh)
                 return ("沒有已授權的待加入裝置。請查看裝置與服務。" if zh else
                         "No approved discoveries. Review Devices & services.")
             if len(self.pending) >= 32:
@@ -159,11 +171,13 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
             return (f"Supported integrations: {check['loaded']} loaded, {check['unloaded']} unloaded, "
                     f"{check['linked']} linked enabled devices. Check physical connectivity on each device page.")
         if action == "scan":
-            report = api.report().data
+            inventory = api.snapshot()
+            report = api.counts(inventory)
+            hint = _permission_hint(inventory, zh)
             if zh:
                 return (f"已登錄 {report['registered']} 台，待設定 {report['discovered']} 筆，"
-                        f"可加入 {report['ready']} 筆，手動處理 {report['manual']} 筆。")
+                        f"可加入 {report['ready']} 筆，手動處理 {report['manual']} 筆。{hint}")
             return (f"{report['registered']} registered devices, {report['discovered']} pending flows, "
-                    f"{report['ready']} ready, {report['manual']} manual.")
+                    f"{report['ready']} ready, {report['manual']} manual. {hint}").rstrip()
         return ("試試「掃描家裡的設備」、「重新探索」、「全部加入」、「配對 Matter」、「配對 Zigbee」或「配對藍牙」。"
                 if zh else "Try scan home, refresh discovery, add approved devices, pair Matter, pair Zigbee or pair Bluetooth.")

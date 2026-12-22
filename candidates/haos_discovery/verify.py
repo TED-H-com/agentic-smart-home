@@ -222,10 +222,15 @@ async def verify(directory):
                 assert expected in guide, guide
         await printer(1)
         await printer(2)
-        thread, spoken = await talk("scan home")
+        with patch.object(entry.runtime_data, "protocols", wraps=entry.runtime_data.protocols) as protocols:
+            thread, spoken = await talk("scan home")
+            assert "IPP × 2" in spoken and "Settings" in spoken, spoken
+            protocols.assert_not_called()
         assert thread and "2 pending" in spoken and "Private" not in spoken, spoken
         _, spoken = await talk("掃描家裡的設備", language="zh-Hant")
-        assert "待設定 2" in spoken, spoken
+        assert "待設定 2" in spoken and "未授權" in spoken and "IPP × 2" in spoken, spoken
+        _, spoken = await talk("全部加入", language="zh-Hant")
+        assert "IPP × 2" in spoken and "確認加入" not in spoken, spoken
         report = await call("scan_home")
         assert not report["protocols"]["matter"]["loaded"]
         assert not report["protocols"]["zha"]["loaded"]
@@ -252,6 +257,7 @@ async def verify(directory):
         dashboard = await entries.options.async_init(entry.entry_id)
         counts = dashboard["description_placeholders"]
         assert counts and counts["discovered"] == "2" and counts["manual"] == "2"
+        assert counts["unapproved"] == "IPP × 2"
         assert counts["linked"] == counts["loaded"] == counts["unloaded"] == "0"
         with patch.object(entry.runtime_data, "refresh", side_effect=["requested", "cooldown"]) as rescan:
             for status in (None, "cooldown"):

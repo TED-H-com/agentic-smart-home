@@ -98,7 +98,10 @@ class DiscoveryOptions(OptionsFlow):
             counts = api.counts(inventory) | api.verification()
             return self.async_show_form(
                 step_id="init", data_schema=_schema(saved, choices), errors=errors,
-                description_placeholders={key: str(value) for key, value in counts.items()},
+                description_placeholders={
+                    **{key: str(value) for key, value in counts.items()},
+                    "unapproved": inventory.unapproved_label or "—",
+                },
             )
         selected = user_input.get("devices", [])
         if not selected:
