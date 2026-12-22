@@ -4,7 +4,8 @@ on:
     paths:
       - '.github/workflows/core-marketplace-candidate.yml'
       - 'candidates/haos_integration/**'
-      - 'scripts/rehearse-haos-source.py'
+      - '**/*.py'
+      - 'scripts/check-python.sh'
   workflow_dispatch:
 permissions:
   contents: read
@@ -30,6 +31,8 @@ jobs:
           uv pip install -e . -e packages/pytest-homeassistant -r requirements_test.txt \
             'aiohasupervisor==0.11.0' 'aiogithubapi==26.0.0' 'home-assistant-frontend==20261125.5'
           .venv/bin/python -m script.translations develop --all
+      - name: Check all tracked Python modules against Core
+        run: scripts/check-python.sh upstream-core
       - name: Exercise the native Marketplace install command with mocked HTTP
         working-directory: upstream-core
         env:
