@@ -117,7 +117,8 @@ class DiscoveryAPI(llm.API):
         )
         if self.attempted:
             self.attempted.intersection_update(f["flow_id"] for f in pending)
-        self.submitted_devices.intersection_update(identities)
+        # Empty discovery windows do not settle an uncertain driver write.
+        # Only a confirmed entry can take over its replay guard.
         ready = {
             item: f for f in pending
             if (item := self.candidate(f)) and identities[item.domain, item.unique_id] == 1
@@ -193,7 +194,11 @@ class DiscoveryAPI(llm.API):
                 result = task.result()
                 if result["type"] is not FlowResultType.CREATE_ENTRY:
                     skipped += 1
-                elif result["result"].state is ConfigEntryState.LOADED:
+                    continue
+                created = result["result"]
+                if created.unique_id == item.unique_id:
+                    self.submitted_devices.discard((item.domain, item.unique_id))
+                if created.state is ConfigEntryState.LOADED:
                     loaded += 1
                 else:
                     pending += 1
