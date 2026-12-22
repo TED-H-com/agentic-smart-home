@@ -90,6 +90,13 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
             if zh:
                 return f"已載入 {loaded} 筆。其餘請在裝置與服務確認。"
             return f"{loaded} loaded. Check Devices & services for remaining items."
+        if action == "refresh":
+            status = await api.refresh(context)
+            if status == "offline":
+                return "請啟用 Zeroconf 並檢查網路。" if zh else "Enable Zeroconf and check the network."
+            if status == "cooldown":
+                return "每 30 秒可重新探索一次。" if zh else "Wait 30 seconds between discovery requests."
+            action = "scan"
         if action == "scan":
             report = (await tools.async_call_tool(llm.ToolInput("scan_home", {}))).data
             if zh:

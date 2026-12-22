@@ -126,6 +126,37 @@ async def verify(directory):
             )
             return result.conversation_id, result.response.speech["plain"]["speech"]
 
+        _, reply = await talk("refresh discovery")
+        assert "Enable Zeroconf" in reply, reply
+        from homeassistant.components import zeroconf
+
+        with (
+            patch.object(hass.config, "components", {*hass.config.components, "zeroconf"}),
+            patch.object(zeroconf, "async_get_instance"),
+            patch("zeroconf.asyncio.AsyncServiceBrowser") as browser,
+        ):
+            started = asyncio.Event()
+
+            async def opened():
+                started.set()
+
+            browser.return_value.__aenter__.side_effect = opened
+            refresh = asyncio.create_task(entry.runtime_data.refresh(api.llm_context))
+            await asyncio.wait_for(started.wait(), 3)
+            try:
+                _, reply = await talk("重新探索", language="zh-Hant")
+                assert "30 秒" in reply
+                assert "_wled._tcp.local." in browser.call_args.args[1]
+                browser.assert_called_once()
+            finally:
+                refresh.cancel()
+                await asyncio.gather(refresh, return_exceptions=True)
+            browser.return_value.__aexit__.assert_awaited_once()
+            entry.runtime_data.next_refresh = 0
+            _, reply = await talk("refresh discovery")
+            assert "pending flows" in reply
+            assert browser.return_value.__aexit__.await_count == 2
+
         await printer(1)
         await printer(2)
         thread, spoken = await talk("scan home")

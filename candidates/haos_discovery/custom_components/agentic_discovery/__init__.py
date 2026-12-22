@@ -2,6 +2,7 @@
 
 import asyncio
 from dataclasses import dataclass, field
+from time import monotonic
 
 from homeassistant.config_entries import (
     DEFAULT_DISCOVERY_UNIQUE_ID,
@@ -44,6 +45,7 @@ class DiscoveryAPI(llm.API):
     entry: ConfigEntry
     attempted: set[str] = field(default_factory=set)
     busy: bool = False
+    next_refresh: float = 0
     inflight: asyncio.Task[ConfigFlowResult] | None = None
 
     def finished(self, task: asyncio.Task[ConfigFlowResult]) -> None:
@@ -175,6 +177,31 @@ class DiscoveryAPI(llm.API):
             })
         finally:
             self.busy = False
+
+    async def refresh(self, context: llm.LLMContext) -> str:
+        """Prompt fresh advertisements on Core's shared mDNS cache and listener."""
+        await self.check_access(context)
+        if "zeroconf" not in self.hass.config.components:
+            return "offline"
+        from homeassistant.components import zeroconf
+        from zeroconf.asyncio import AsyncServiceBrowser
+
+        if (now := monotonic()) < self.next_refresh:
+            return "cooldown"
+        self.next_refresh = now + 30
+        services = [
+            "_ipp._tcp.local.", "_ipps._tcp.local.", "_wled._tcp.local.",
+            "_miio._udp.local.", "_shelly._tcp.local.", "_http._tcp.local.",
+            "_matterc._udp.local.",
+        ]
+        try:
+            shared = await zeroconf.async_get_instance(self.hass)
+            # HA handles the responses. Do not retain or forward device names.
+            async with AsyncServiceBrowser(shared, services, handlers=[lambda **event: None]):
+                await asyncio.sleep(2)
+        except OSError:
+            return "offline"
+        return "requested"
 
     def protocols(self) -> JsonObjectType:
         """Distinguish installed integrations from live scanners and advertised devices."""

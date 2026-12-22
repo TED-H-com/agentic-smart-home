@@ -28,6 +28,8 @@ def classify(text: str) -> str:
     phrase = " ".join(unicodedata.normalize("NFKC", text).casefold().split()).rstrip("!。?.")
     if _NEGATIVE.search(phrase):
         return "cancel"
+    if phrase in {"重新探索", "refresh discovery"}:
+        return "refresh"
     if phrase in {"確認加入", "confirm add"}:
         return "confirm"
     if "confirm" in phrase or "確認" in phrase:
