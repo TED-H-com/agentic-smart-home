@@ -187,9 +187,10 @@ class DiscoveryAPI(llm.API):
         finally:
             self.busy = False
 
-    async def refresh(self, context: llm.LLMContext) -> str:
+    async def refresh(self, context: llm.LLMContext | None) -> str:
         """Prompt fresh advertisements on Core's shared mDNS cache and listener."""
-        await self.check_access(context)
+        if context is not None:
+            await self.check_access(context)
         if "zeroconf" not in self.hass.config.components:
             return "offline"
         from homeassistant.components import zeroconf

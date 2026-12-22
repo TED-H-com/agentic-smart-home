@@ -193,6 +193,16 @@ async def verify(directory):
         dashboard = await entries.options.async_init(entry.entry_id)
         counts = dashboard["description_placeholders"]
         assert counts and counts["discovered"] == "2" and counts["manual"] == "2"
+        with patch.object(entry.runtime_data, "refresh", side_effect=["requested", "cooldown"]) as rescan:
+            for status in (None, "cooldown"):
+                update = await entries.options.async_configure(
+                    dashboard["flow_id"], {"domains": [], "refresh": True}
+                )
+                assert update["type"] is FlowResultType.FORM
+                assert (update.get("errors") or {}).get("base") == status
+                assert update["description_placeholders"] == counts
+                assert entry.options == {"domains": []}
+            assert rescan.await_count == 2
         entries.options.async_abort(dashboard["flow_id"])
         await policy(["ipp"])
         authorized = await agent(GROUP_ID_ADMIN)

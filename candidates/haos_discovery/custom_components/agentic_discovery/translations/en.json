@@ -17,7 +17,8 @@
         "description": "{registered} registered devices · {discovered} pending flows · {ready} ready · {manual} manual\n\nLeave all boxes clear for read-only discovery. On a trusted network, you can let an administrator’s AI request automatically add every device in the selected families that Home Assistant discovers and can set up without credentials. This includes unknown devices discovered later. Nothing runs in the background. Clear a family and save to revoke permission. Previously added devices stay connected.\n\nSave permissions and reopen before selecting devices. Check the last six ID characters. Devices supply their own names.\n\nPair in Home Assistant with [Matter](/config/matter/add), [ZHA](/config/zha/add) or [Bluetooth](/config/integrations/integration/bluetooth). Set up the integration first. Keep pairing codes out of chat.",
         "data": {
           "domains": "Device families",
-          "devices": "Add selected devices now (up to 16)"
+          "devices": "Add selected devices now (up to 16)",
+          "refresh": "Refresh discovery only"
         }
       }
     },
@@ -26,7 +27,12 @@
       "unavailable": "Enable the integration and reopen setup.",
       "review": "Save permissions separately. Reopen and choose up to 16 devices.",
       "busy": "Another setup is running.",
-      "batch": "{loaded} loaded. Check {review} remaining in Devices & services."
+      "batch": "{loaded} loaded. Check {review} remaining in Devices & services.",
+      "separate_refresh": "Refresh separately from saving permissions or adding devices."
+    },
+    "error": {
+      "offline": "Enable Zeroconf and check the network.",
+      "cooldown": "Wait 30 seconds between discovery requests."
     }
   },
   "selector": {

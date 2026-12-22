@@ -12,6 +12,7 @@ from homeassistant.config_entries import (
 )
 from homeassistant.core import callback
 from homeassistant.helpers.selector import (
+    BooleanSelector,
     SelectOptionDict,
     SelectSelector,
     SelectSelectorConfig,
@@ -22,13 +23,15 @@ from . import BATCH_LIMIT, DOMAIN, RULES, Candidate, DiscoveryAPI
 
 
 def _schema(current: list[str], choices: list[SelectOptionDict] | None = None) -> probatio.Schema:
-    fields = {
+    fields: dict[Any, Any] = {
         probatio.Optional("domains", default=[], description={"suggested_value": current}):
             SelectSelector(SelectSelectorConfig(
                 options=list(RULES), multiple=True, mode=SelectSelectorMode.LIST,
                 translation_key="families",
             ))
     }
+    if choices is not None:
+        fields[probatio.Optional("refresh", default=False)] = BooleanSelector()
     if choices:
         fields[probatio.Optional("devices")] = SelectSelector(
             SelectSelectorConfig(options=choices, multiple=True, mode=SelectSelectorMode.LIST)
@@ -63,6 +66,17 @@ class DiscoveryOptions(OptionsFlow):
         # Core replaces this immutable mapping on each saved policy change.
         if self._api is not None and self._policy is not self.config_entry.options:
             return self.async_abort(reason="stale")
+        errors = {}
+        if user_input and user_input.get("refresh"):
+            if user_input.get("devices") or set(user_input["domains"]) != set(saved):
+                return self.async_abort(reason="separate_refresh")
+            status = await api.refresh(None)
+            if api is not self.config_entry.runtime_data or self._policy is not self.config_entry.options:
+                return self.async_abort(reason="stale")
+            if status != "requested":
+                errors["base"] = status
+            self._targets = None
+            user_input = None
         if user_input is None:
             self._api = api
             self._policy = self.config_entry.options
@@ -79,7 +93,7 @@ class DiscoveryOptions(OptionsFlow):
                 choices.append({"label": label, "value": target.flow_id})
             counts = api.counts(discovered, len(eligible))
             return self.async_show_form(
-                step_id="init", data_schema=_schema(saved, choices),
+                step_id="init", data_schema=_schema(saved, choices), errors=errors,
                 description_placeholders={
                     key: str(counts[key]) for key in ("registered", "discovered", "ready", "manual")
                 },
