@@ -601,8 +601,16 @@ try {
     },ownerId);
     await until(()=>pageApi(repairs,"GET","/api/"),result=>result.ok,8);
     console.log("PASS: actual Core process changed; original loaded entry and same owner tab reconnected.");
-    recoveryPhase("wait for the completed Repairs dialog to dismiss");
-    await repairDialog.waitFor({state:"hidden"});
+    recoveryPhase("close the finished Repairs dialog after the verified restart");
+    // The outer dialog-data-entry-flow has no layout box even when its
+    // nested modal traps focus. Close the real modal, never submit again.
+    const repairClose = repairDialog.locator('ha-icon-button[data-dialog="close"]');
+    if (await repairClose.isVisible()) {
+      await repairClose.click();
+      console.log("Closed the lingering native repair via its header control.");
+    }
+    await repairClose.waitFor({state:"hidden"});
+    await repairDialog.locator("ha-dialog").waitFor({state:"detached"});
     recoveryPhase("verify reconnect did not reload the browser document");
     assert(await repairs.evaluate(()=>performance.timeOrigin)===documentBeforeRestart,
       "browser document changed during Core reconnect");
