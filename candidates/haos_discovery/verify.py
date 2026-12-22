@@ -157,6 +157,19 @@ async def verify(directory):
             assert "pending flows" in reply
             assert browser.return_value.__aexit__.await_count == 2
 
+        for question, expected in [
+            ("Pair Zigbee", "coordinator"), ("pair matter", "QR"), ("pair bluetooth", "adapter")
+        ]:
+            _, guide = await talk(question)
+            assert expected in guide and "confirm add" not in guide, guide
+        with patch.object(entry.runtime_data, "protocols", return_value={
+            "zha": {"loaded": 1}, "bluetooth": {"scanners": 1}, "matter": {"loaded": 1},
+        }):
+            for question, expected in [
+                ("配對 Zigbee", "新增裝置"), ("配對 Matter", "QR"), ("配對藍牙", "配對模式")
+            ]:
+                _, guide = await talk(question, language="zh-Hant")
+                assert expected in guide, guide
         await printer(1)
         await printer(2)
         thread, spoken = await talk("scan home")

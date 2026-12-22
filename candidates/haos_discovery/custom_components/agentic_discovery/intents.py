@@ -28,6 +28,12 @@ def classify(text: str) -> str:
     phrase = " ".join(unicodedata.normalize("NFKC", text).casefold().split()).rstrip("!。?.")
     if _NEGATIVE.search(phrase):
         return "cancel"
+    if phrase in {"配對 matter", "配對matter", "pair matter"}:
+        return "matter"
+    if phrase in {"配對 zigbee", "配對zigbee", "pair zigbee"}:
+        return "zha"
+    if phrase in {"配對藍牙", "配對 bluetooth", "pair bluetooth"}:
+        return "bluetooth"
     if phrase in {"重新探索", "refresh discovery"}:
         return "refresh"
     if phrase in {"確認加入", "confirm add"}:

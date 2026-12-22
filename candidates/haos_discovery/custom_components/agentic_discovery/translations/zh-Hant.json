@@ -14,7 +14,7 @@
     "step": {
       "init": {
         "title": "探索與授權",
-        "description": "已登錄 {registered} 台 · 待設定 {discovered} 筆 · 可加入 {ready} 筆 · 手動處理 {manual} 筆\n\n全部留空時只能查看探索結果。請僅在可信任的網路上啟用。管理員透過 AI 要求連線時，系統會自動加入 Home Assistant 探索到、屬於勾選類別且無需憑證即可設定的所有裝置，包括日後出現的陌生裝置。系統不會在背景自動加入裝置。取消勾選並儲存即可撤銷授權，已加入的裝置會保留。\n\n先儲存類別並重新開啟，再選擇要加入的裝置。名稱來自裝置，請核對識別碼末六碼。",
+        "description": "已登錄 {registered} 台 · 待設定 {discovered} 筆 · 可加入 {ready} 筆 · 手動處理 {manual} 筆\n\n全部留空時只能查看探索結果。請僅在可信任的網路上啟用。管理員透過 AI 要求連線時，系統會自動加入 Home Assistant 探索到、屬於勾選類別且無需憑證即可設定的所有裝置，包括日後出現的陌生裝置。系統不會在背景自動加入裝置。取消勾選並儲存即可撤銷授權，已加入的裝置會保留。\n\n先儲存類別並重新開啟，再選擇要加入的裝置。名稱來自裝置，請核對識別碼末六碼。\n\n請先設定對應整合，再開啟 [Matter](/config/matter/add)、[ZHA](/config/zha/add) 或 [藍牙](/config/integrations/integration/bluetooth) 配對。請勿在對話輸入配對碼。",
         "data": {
           "domains": "裝置類別",
           "devices": "立即加入選取的裝置（最多 16 筆）"

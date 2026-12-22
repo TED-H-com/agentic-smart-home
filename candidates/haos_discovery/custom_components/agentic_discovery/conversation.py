@@ -90,6 +90,25 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
             if zh:
                 return f"已載入 {loaded} 筆。其餘請在裝置與服務確認。"
             return f"{loaded} loaded. Check Devices & services for remaining items."
+        if action in {"matter", "zha", "bluetooth"}:
+            status = api.protocols()[action]
+            assert isinstance(status, dict)
+            if action == "matter":
+                if not status["loaded"]:
+                    return ("請先在裝置與服務設定 Matter，再用手機 App 掃描 QR 碼。" if zh else
+                            "Set up Matter in Devices & services first, then scan the QR code in the mobile app.")
+                return ("請在手機 App 新增 Matter 裝置，掃描 QR 碼。請勿傳送配對碼。" if zh else
+                        "Choose Add Matter device in the mobile app and scan the QR code. Keep codes out of chat.")
+            if action == "zha":
+                if not status["loaded"]:
+                    return ("請先連接 Zigbee 協調器並設定 ZHA。" if zh else
+                            "Connect a Zigbee coordinator and set up ZHA first.")
+                return ("請在 ZHA 選擇新增裝置，然後按裝置配對鍵。" if zh else
+                        "Open ZHA, choose Add device, then press the device pairing button.")
+            if not status["scanners"]:
+                return ("請先設定藍牙介面或代理。" if zh else "Set up a Bluetooth adapter or proxy first.")
+            return ("請讓裝置進入配對模式，再到裝置與服務完成設定。" if zh else
+                    "Put the device in pairing mode and finish setup under Devices & services.")
         if action == "refresh":
             status = await api.refresh(context)
             if status == "offline":
@@ -104,4 +123,5 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
                         f"可加入 {report['ready']} 筆，手動處理 {report['manual']} 筆。")
             return (f"{report['registered']} registered devices, {report['discovered']} pending flows, "
                     f"{report['ready']} ready, {report['manual']} manual.")
-        return "試試「掃描家裡的設備」。" if zh else "Try “scan home”."
+        return ("試試「掃描家裡的設備」、「重新探索」、「全部加入」、「配對 Matter」、「配對 Zigbee」或「配對藍牙」。"
+                if zh else "Try scan home, refresh discovery, add approved devices, pair Matter, pair Zigbee or pair Bluetooth.")
