@@ -34,6 +34,7 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
         self.entry = entry
         self.api = entry.runtime_data
         self.pending: dict[tuple[str | None, str], Proposal] = {}
+        self._turns: dict[tuple[str | None, str], object] = {}
         self._attr_unique_id = entry.entry_id
 
     @property
@@ -71,22 +72,33 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
         key = (request.context.user_id, thread)
         previous = self.pending.pop(key, None)
         api = self.api
-        await api.check_access(context)
-        action = classify(request.text)
-        now = monotonic()
-        if action == "cancel":
-            return "已取消待確認的要求。" if zh else "Pending request cancelled."
-        if action in {"refresh", "discover_add"}:
-            policy = self.entry.options
-            refresh_status = await api.refresh(context)
+        # A later message owns this thread even if an older lookup finishes last.
+        self._turns[key] = turn = object()
+        superseded = "已由較新的訊息取代。" if zh else "Superseded by a newer message."
+        try:
             await api.check_access(context)
-            if policy is not self.entry.options:
-                return "授權已改變，請重新提出要求。" if zh else "Permissions changed. Ask again."
-            if refresh_status == "offline":
-                return "請啟用 Zeroconf 並檢查網路。" if zh else "Enable Zeroconf and check the network."
-            if refresh_status == "cooldown":
-                return "每 30 秒可重新探索一次。" if zh else "Wait 30 seconds between discovery requests."
-            action = "scan" if action == "refresh" else "connect"
+            if self._turns.get(key) is not turn:
+                return superseded
+            action = classify(request.text)
+            now = monotonic()
+            if action == "cancel":
+                return "已取消待確認的要求。" if zh else "Pending request cancelled."
+            if action in {"refresh", "discover_add"}:
+                policy = self.entry.options
+                refresh_status = await api.refresh(context)
+                await api.check_access(context)
+                if self._turns.get(key) is not turn:
+                    return superseded
+                if policy is not self.entry.options:
+                    return "授權已改變，請重新提出要求。" if zh else "Permissions changed. Ask again."
+                if refresh_status == "offline":
+                    return "請啟用 Zeroconf 並檢查網路。" if zh else "Enable Zeroconf and check the network."
+                if refresh_status == "cooldown":
+                    return "每 30 秒可重新探索一次。" if zh else "Wait 30 seconds between discovery requests."
+                action = "scan" if action == "refresh" else "connect"
+        finally:
+            if self._turns.get(key) is turn:
+                del self._turns[key]
         if action == "connect":
             _, ready = api.snapshot()
             targets = tuple(islice(ready, REVIEW_LIMIT))

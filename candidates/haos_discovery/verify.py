@@ -353,6 +353,26 @@ async def verify(directory):
             assert len(entries.async_entries("ipp")) == 3
             assert all(e.state is ConfigEntryState.LOADED for e in entries.async_entries("ipp"))
         await printer(5)
+        # A cancellation can arrive while the first turn waits for mDNS.
+        agent_entity = conversation.async_get_agent(hass, entry.entry_id)
+        from custom_components.agentic_discovery.conversation import HomeAgent
+        assert isinstance(agent_entity, HomeAgent)
+
+        async def turn(text):
+            request = conversation.ConversationInput(
+                text=text, agent_id=entry.entry_id, context=api.llm_context.context,
+                language="en", conversation_id="same", device_id=None, satellite_id=None,
+            )
+            return await agent_entity.answer(request, "same", False)
+
+        async def cancel_during_refresh(context):
+            assert "cancelled" in await turn("cancel")
+            return "requested"
+
+        with patch.object(entry.runtime_data, "refresh", side_effect=cancel_during_refresh):
+            delayed = await turn("discover and add all")
+            assert "confirm add" not in delayed, delayed
+        assert "No active request" in await turn("confirm add")
         old_chat, _ = await talk("add approved devices")
         await policy([])
         await policy(["ipp"])
