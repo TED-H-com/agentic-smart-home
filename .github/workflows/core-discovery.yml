@@ -1,7 +1,14 @@
 name: Native discovery agent
 on:
+  push:
+    branches: [main, refactor/deep-optimization]
+    paths: &sources
+      - 'candidates/haos_discovery/**'
+      - 'scripts/package-discovery.sh'
+      - 'tests/test_discovery_package.py'
+      - '.github/workflows/core-discovery.yml'
   pull_request:
-    paths: ['candidates/haos_discovery/**', '.github/workflows/core-discovery.yml']
+    paths: *sources
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,8 +23,32 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: Exercise native discovery with simulated hardware
+      - name: Check the config-root archive
+        run: |
+          python3 -m unittest discover -s tests -p test_discovery_package.py
+          scripts/package-discovery.sh > "$RUNNER_TEMP/discovery.zip"
+          unzip -q "$RUNNER_TEMP/discovery.zip" -d "$RUNNER_TEMP/discovery"
+          cp candidates/haos_discovery/verify.py "$RUNNER_TEMP/discovery/"
+      - name: Exercise packaged discovery with simulated hardware
         run: |
           docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
-            --mount "type=bind,src=$PWD/candidates/haos_discovery,dst=/candidate,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/discovery,dst=/candidate,readonly" \
             --entrypoint python3 ghcr.io/home-assistant/home-assistant:${{ matrix.core }} /candidate/verify.py
+
+  package:
+    needs: discovery
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Stage only the verified config-root tree
+        run: |
+          scripts/package-discovery.sh > "$RUNNER_TEMP/discovery.zip"
+          unzip -q "$RUNNER_TEMP/discovery.zip" -d "$RUNNER_TEMP/config"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: agentic-discovery
+          path: ${{ runner.temp }}/config/
+          if-no-files-found: error
