@@ -90,6 +90,10 @@ async def verify(directory):
         assert report["discovered"] == 2 and report["ready"] == 0
         assert "private" not in str(report).lower() and "192.0.2" not in str(report)
         assert {tool.name for tool in api.tools} == {"scan_home"}
+        dashboard = await entries.options.async_init(entry.entry_id)
+        counts = dashboard["description_placeholders"]
+        assert counts and counts["discovered"] == "2" and counts["manual"] == "2"
+        entries.options.async_abort(dashboard["flow_id"])
         await policy(["ipp"])
         authorized = await agent(GROUP_ID_ADMIN)
         restricted = await entry.runtime_data.enroll(authorized.llm_context, ())

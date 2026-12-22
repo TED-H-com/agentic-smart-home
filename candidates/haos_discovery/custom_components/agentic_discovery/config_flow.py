@@ -5,6 +5,7 @@ from typing import Any
 import probatio
 from homeassistant.config_entries import (
     ConfigEntry,
+    ConfigEntryState,
     ConfigFlow,
     ConfigFlowResult,
     OptionsFlow,
@@ -16,7 +17,7 @@ from homeassistant.helpers.selector import (
     SelectSelectorMode,
 )
 
-from . import DOMAIN, RULES
+from . import DOMAIN, RULES, DiscoveryAPI
 
 
 def _schema(current: list[str]) -> probatio.Schema:
@@ -43,8 +44,15 @@ class DiscoveryFlow(ConfigFlow, domain=DOMAIN):
 
 class DiscoveryOptions(OptionsFlow):
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        if self.config_entry.state is not ConfigEntryState.LOADED:
+            return self.async_abort(reason="unavailable")
         if user_input is None:
+            api: DiscoveryAPI = self.config_entry.runtime_data
+            counts = api.report().data
             return self.async_show_form(
-                step_id="init", data_schema=_schema(self.config_entry.options.get("domains", []))
+                step_id="init", data_schema=_schema(self.config_entry.options.get("domains", [])),
+                description_placeholders={
+                    key: str(counts[key]) for key in ("registered", "discovered", "ready", "manual")
+                },
             )
         return self.async_create_entry(title="", data=user_input)

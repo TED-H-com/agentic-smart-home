@@ -175,6 +175,14 @@ class DiscoveryAPI(llm.API):
         finally:
             self.busy = False
 
+    def report(self) -> llm.ToolResult:
+        discovered, ready = self.snapshot()
+        return llm.ToolResult(data={
+            "registered": len(device_registry.async_get(self.hass).devices),
+            "discovered": discovered, "ready": len(ready), "manual": discovered - len(ready),
+            "supported_core": SUPPORTED,
+            "by_integration": {key: sum(c.domain == key for c in ready) for key in RULES},
+        })
 
 class Scan(llm.Tool):
     name = "scan_home"
@@ -189,13 +197,7 @@ class Scan(llm.Tool):
         self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext
     ) -> llm.ToolResult:
         await self.api.check_access(llm_context)
-        discovered, ready = self.api.snapshot()
-        return llm.ToolResult(data={
-            "registered": len(device_registry.async_get(hass).devices),
-            "discovered": discovered, "ready": len(ready), "manual": discovered - len(ready),
-            "supported_core": SUPPORTED,
-            "by_integration": {key: sum(c.domain == key for c in ready) for key in RULES},
-        })
+        return self.api.report()
 
 
 class Connect(llm.Tool):
