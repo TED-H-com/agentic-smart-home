@@ -1,0 +1,177 @@
+"""Admin-only discovery and enrollment via Home Assistant's own flow manager."""
+
+import asyncio
+from dataclasses import dataclass, field
+
+from homeassistant.config_entries import (
+    ConfigEntry, ConfigEntryState, ConfigFlowResult, DEFAULT_DISCOVERY_UNIQUE_ID,
+    DISCOVERY_SOURCES,
+)
+from homeassistant.const import __version__
+from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType, UnknownFlow
+from homeassistant.exceptions import Unauthorized
+from homeassistant.helpers import device_registry, llm
+from homeassistant.loader import IntegrationNotLoaded, async_get_loaded_integration
+
+DOMAIN = "agentic_discovery"
+# These built-in confirmation steps create the entry on {}. Never advance
+# credentials, reauth, user-started, or arbitrary third-party config flows.
+RULES = {
+    "ipp": ("zeroconf_confirm", {"zeroconf"}),
+    "wled": ("zeroconf_confirm", {"zeroconf"}),
+    "shelly": ("confirm_discovery", {"zeroconf"}),
+    "yeelight": ("discovery_confirm", {"zeroconf", "ssdp", "dhcp", "homekit"}),
+}
+SUPPORTED = __version__ in {"2026.12.2", "2026.12.3"}
+BATCH_LIMIT = 16
+
+
+@dataclass(frozen=True, slots=True)
+class Candidate:
+    flow_id: str
+    domain: str
+    source: str
+    unique_id: str
+
+
+@dataclass(kw_only=True)
+class DiscoveryAPI(llm.API):
+    entry: ConfigEntry
+    attempted: set[str] = field(default_factory=set)
+    busy: bool = False
+
+    async def async_get_api_instance(self, llm_context: llm.LLMContext) -> llm.APIInstance:
+        tools: list[llm.Tool] = [Scan(self)]
+        if SUPPORTED and self.entry.options.get("domains"):
+            tools.append(Connect(self))
+        return llm.APIInstance(
+            api=self, llm_context=llm_context, tools=tools,
+            api_prompt=(
+                "Scan first. Only call connect_home on an explicit request to add all "
+                "eligible devices. Report loaded entries separately from devices, "
+                "and direct manual setup to Settings > Devices & services. "
+                "Discovery is partial. Never ask for pairing secrets in chat."
+            ),
+        )
+
+    async def check_access(self, context: llm.LLMContext) -> None:
+        request = context.context
+        if (
+            not request or not request.user_id
+            or not (user := await self.hass.auth.async_get_user(request.user_id))
+            or not user.is_active or not user.is_admin
+            or self.entry.state is not ConfigEntryState.LOADED
+            or self.entry.runtime_data is not self
+        ):
+            raise Unauthorized(context=request)
+
+    def candidate(self, flow: ConfigFlowResult) -> Candidate | None:
+        domain = flow["handler"]
+        source = flow["context"].get("source", "")
+        uid = flow["context"].get("unique_id")
+        if (
+            not SUPPORTED or domain not in RULES
+            or domain not in self.entry.options.get("domains", ())
+            or flow.get("step_id") != RULES[domain][0] or source not in RULES[domain][1]
+            or not uid or uid == DEFAULT_DISCOVERY_UNIQUE_ID
+            or flow["flow_id"] in self.attempted
+            or self.hass.config_entries.async_entry_for_domain_unique_id(domain, uid)
+        ):
+            return None
+        try:
+            if not async_get_loaded_integration(self.hass, domain).is_built_in:
+                return None
+        except IntegrationNotLoaded:
+            return None
+        return Candidate(flow["flow_id"], domain, source, uid)
+
+    def snapshot(self) -> tuple[int, list[Candidate]]:
+        pending = [
+            f for f in self.hass.config_entries.flow.async_progress()
+            if f["context"].get("source") in DISCOVERY_SOURCES
+        ]
+        self.attempted.intersection_update(f["flow_id"] for f in pending)
+        ready = [item for f in pending if (item := self.candidate(f))]
+        return len(pending), ready
+
+
+class Scan(llm.Tool):
+    name = "scan_home"
+    description = "Count registered devices, pending discovery flows and eligible confirmations."
+    integration = DOMAIN
+    annotations = llm.ToolAnnotations(read_only=True, destructive=False, idempotent=True, open_world=False)
+
+    def __init__(self, api: DiscoveryAPI) -> None:
+        self.api = api
+
+    async def async_call(self, hass, tool_input, llm_context):
+        await self.api.check_access(llm_context)
+        discovered, ready = self.api.snapshot()
+        return llm.ToolResult(data={
+            "registered": len(device_registry.async_get(hass).devices),
+            "discovered": discovered, "ready": len(ready), "manual": discovered - len(ready),
+            "supported_core": SUPPORTED,
+            "by_integration": {key: sum(c.domain == key for c in ready) for key in RULES},
+        })
+
+
+class Connect(llm.Tool):
+    name = "connect_home"
+    description = "Add up to 16 approved no-credential discoveries. Never retry uncertain results."
+    integration = DOMAIN
+
+    def __init__(self, api: DiscoveryAPI) -> None:
+        self.api = api
+
+    async def async_call(self, hass, tool_input, llm_context):
+        api = self.api
+        await api.check_access(llm_context)
+        if api.busy:
+            return llm.ToolResult(data={"busy": True, "loaded": 0}, error=True)
+        api.busy = True
+        try:
+            total, ready = api.snapshot()
+            manager = hass.config_entries.flow
+            loaded = pending = uncertain = skipped = 0
+            for item in ready[:BATCH_LIMIT]:
+                await api.check_access(llm_context)
+                try:
+                    if api.candidate(manager.async_get(item.flow_id)) != item:
+                        skipped += 1
+                        continue
+                    # Fence replays even on a timeout or caller cancellation.
+                    api.attempted.add(item.flow_id)
+                    async with asyncio.timeout(15):
+                        result = await manager.async_configure(item.flow_id, {})
+                except UnknownFlow:
+                    skipped += 1
+                    continue
+                except Exception:
+                    # A driver can fail after writing. Never return its error
+                    # text (which can contain credentials) or retry the same flow.
+                    uncertain += 1
+                    continue
+                if result["type"] is not FlowResultType.CREATE_ENTRY:
+                    skipped += 1
+                elif result["result"].state is ConfigEntryState.LOADED:
+                    loaded += 1
+                else:
+                    pending += 1
+            return llm.ToolResult(data={
+                "loaded": loaded, "created_not_loaded": pending, "uncertain": uncertain,
+                "manual": total - len(ready) + skipped, "remaining": max(0, len(ready) - BATCH_LIMIT),
+            })
+        finally:
+            api.busy = False
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry[DiscoveryAPI]) -> bool:
+    api = DiscoveryAPI(hass=hass, id=DOMAIN, name="Agentic Home Discovery", requires_admin=True, entry=entry)
+    entry.runtime_data = api
+    entry.async_on_unload(llm.async_register_api(hass, api))
+    return True
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry[DiscoveryAPI]) -> bool:
+    return True

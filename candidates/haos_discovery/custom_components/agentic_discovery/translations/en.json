@@ -1,0 +1,34 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Allow automatic setup",
+        "description": "Leave all boxes clear for read-only discovery. On a trusted network, you can let an administrator’s AI request automatically add every device in the selected families that Home Assistant discovers and can set up without credentials. This includes unknown devices discovered later. Nothing runs in the background. Clear a family and save to revoke permission. Previously added devices stay connected.",
+        "data": {
+          "domains": "Device families"
+        }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Allow automatic setup",
+        "description": "Leave all boxes clear for read-only discovery. On a trusted network, you can let an administrator’s AI request automatically add every device in the selected families that Home Assistant discovers and can set up without credentials. This includes unknown devices discovered later. Nothing runs in the background. Clear a family and save to revoke permission. Previously added devices stay connected.",
+        "data": {
+          "domains": "Device families"
+        }
+      }
+    }
+  },
+  "selector": {
+    "families": {
+      "options": {
+        "ipp": "IPP printers",
+        "wled": "WLED",
+        "yeelight": "Yeelight",
+        "shelly": "Shelly"
+      }
+    }
+  }
+}

@@ -1,0 +1,23 @@
+name: Native discovery agent
+on:
+  pull_request:
+    paths: ['candidates/haos_discovery/**', '.github/workflows/core-discovery.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  discovery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      matrix:
+        core: ['2026.12.2', '2026.12.3']
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Exercise native discovery with simulated hardware
+        run: |
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --mount "type=bind,src=$PWD/candidates/haos_discovery,dst=/candidate,readonly" \
+            --entrypoint python3 ghcr.io/home-assistant/home-assistant:${{ matrix.core }} /candidate/verify.py
