@@ -124,6 +124,33 @@ def run():
         print("PASS: fresh owner, Chromium integration page, Assist listing, bilingual chat and options refresh")
         saved = post(options + "/" + form["flow_id"], {"domains": ["ipp"]})
         assert saved["type"] == "create_entry"
+        eligible = http.get(url, headers=headers).json()["data"]["discovery"]
+        assert eligible["by_integration"]["ipp"] == 1, eligible
+
+        def ask(text, thread=None):
+            message = {"type": "conversation/process", "text": text, "language": "en", "agent_id": agent["id"]}
+            if thread:
+                message["conversation_id"] = thread
+            answer = call(message)
+            return answer["conversation_id"], answer["response"]["speech"]["plain"]["speech"]
+
+        thread, proposal = ask("add approved devices")
+        assert thread and "Add 1 (ipp)" in proposal, proposal
+        assert http.get(url, headers=headers).json()["data"]["verification"]["linked"] == 0
+        _, outcome = ask("confirm add", thread)
+        assert "1 loaded" in outcome, outcome
+        _, replay = ask("confirm add", thread)
+        assert "No active request" in replay, replay
+        verified = http.get(url, headers=headers).json()["data"]
+        assert verified["verification"] == {"loaded": 1, "unloaded": 0, "linked": 1}, verified
+        assert verified["discovery"]["ready"] == 0
+        sensors = call({"type": "config/entity_registry/list"})
+        [sensor] = [item["entity_id"] for item in sensors
+                    if item["platform"] == "ipp" and item["disabled_by"] is None
+                    and item["entity_id"].startswith("sensor.") and not item["entity_category"]]
+        state_url = base + "/api/states/" + sensor
+        assert http.get(state_url, headers=headers).json()["state"] == "idle"
+        print("PASS: Assist confirmed one native IPP setup, refused replay and read the real driver state")
         browser.close()
         restart_lab(host)
         # A new connection and an existing owner credential must reach the
@@ -146,6 +173,9 @@ def run():
             record = restored.json()["data"]
             assert record["entry_state"] == "loaded" and record["approved_families"] == ["ipp"]
             assert not record["setup_in_progress"]
+            assert record["verification"] == verified["verification"]
+            assert client_after_boot.get(state_url).json()["state"] == "idle"
+            print("PASS: the original IPP sensor is still linked and idle after restart")
             print("PASS: cold Core restart preserved owner access, entry identity and IPP permission")
         finally:
             client_after_boot.dispose()
