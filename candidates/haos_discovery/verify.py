@@ -231,6 +231,11 @@ async def verify(directory):
         assert not report["protocols"]["zha"]["loaded"]
         assert report["protocols"]["bluetooth"]["scanners"] is None
         assert report["discovered"] == 2 and report["ready"] == 0
+        assert report["unapproved"] == {"ipp": 2}
+        with patch.object(flow, "async_progress", return_value=[
+            {**flow.async_progress()[0], "handler": "private-unknown"}
+        ]):
+            assert (await call("scan_home"))["unapproved"] == {}
         assert "private" not in str(report).lower() and "192.0.2" not in str(report)
         assert {tool.name for tool in api.tools} == {"scan_home"}
         with (
@@ -287,6 +292,7 @@ async def verify(directory):
         record = await diagnostics.async_get_config_entry_diagnostics(hass, entry)
         assert record["verification"] == {"loaded": 2, "unloaded": 0, "linked": 1}
         assert record["approved_families"] == ["ipp"] and record["discovery"]["ready"] == 0
+        assert record["discovery"]["unapproved"] == {}
         assert record["entry_state"] == "loaded" and not record["setup_in_progress"]
         assert all(value not in str(record).lower() for value in ("private", "192.0.2", entry.entry_id.lower()))
         # A non-discovery flow and a credential step may never be auto-submitted.

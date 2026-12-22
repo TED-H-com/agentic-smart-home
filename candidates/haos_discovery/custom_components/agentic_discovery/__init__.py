@@ -43,6 +43,13 @@ class Candidate:
     unique_id: str
 
 
+@dataclass(frozen=True, slots=True)
+class Inventory:
+    discovered: int
+    ready: dict[Candidate, ConfigFlowResult]
+    unapproved: Counter[str]
+
+
 @dataclass(kw_only=True)
 class DiscoveryAPI(llm.API):
     entry: ConfigEntry
@@ -104,7 +111,7 @@ class DiscoveryAPI(llm.API):
             return None
         return Candidate(flow["flow_id"], domain, source, uid)
 
-    def snapshot(self) -> tuple[int, dict[Candidate, ConfigFlowResult]]:
+    def snapshot(self) -> Inventory:
         pending = [
             f for f in self.hass.config_entries.flow.async_progress()
             if f["context"].get("source") in DISCOVERY_SOURCES
@@ -123,7 +130,9 @@ class DiscoveryAPI(llm.API):
             item: f for f in pending
             if (item := self.candidate(f)) and identities[item.domain, item.unique_id] == 1
         }
-        return len(pending), ready
+        disabled = RULES.keys() - self.entry.options.get("domains", ())
+        unapproved = Counter(f["handler"] for f in pending if f["handler"] in disabled)
+        return Inventory(len(pending), ready, unapproved)
 
     async def enroll(
         self, context: llm.LLMContext | None, reviewed: tuple[Candidate, ...] | None = None
@@ -139,8 +148,9 @@ class DiscoveryAPI(llm.API):
             return llm.ToolResult(data={"busy": True, "loaded": 0}, error=True)
         self.busy = True
         try:
-            total, eligible = self.snapshot()
-            manual = total - len(eligible)
+            inventory = self.snapshot()
+            eligible = inventory.ready
+            manual = inventory.discovered - len(eligible)
             if reviewed is None:
                 ready = list(eligible)
             else:
@@ -284,17 +294,19 @@ class DiscoveryAPI(llm.API):
         ble.update({"scanners": scanners, "advertisements": advertisements})
         return protocols
 
-    def counts(self, discovered: int, ready: int) -> dict[str, int]:
+    def counts(self, inventory: Inventory) -> dict[str, int]:
+        discovered, ready = inventory.discovered, len(inventory.ready)
         return {
             "registered": len(device_registry.async_get(self.hass).devices),
             "discovered": discovered, "ready": ready, "manual": discovered - ready,
         }
 
     def report(self) -> llm.ToolResult:
-        discovered, ready = self.snapshot()
-        families = Counter(item.domain for item in ready)
+        inventory = self.snapshot()
+        families = Counter(item.domain for item in inventory.ready)
         return llm.ToolResult(data={
-            **self.counts(discovered, len(ready)),
+            **self.counts(inventory),
+            "unapproved": {key: value for key, value in inventory.unapproved.items()},
             "supported_core": SUPPORTED, "protocols": self.protocols(),
             "by_integration": {key: families[key] for key in RULES},
         })

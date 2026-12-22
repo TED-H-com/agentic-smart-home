@@ -83,7 +83,8 @@ class DiscoveryOptions(OptionsFlow):
         if user_input is None:
             self._api = api
             self._policy = entry.options
-            discovered, eligible = api.snapshot()
+            inventory = api.snapshot()
+            eligible = inventory.ready
             if self._targets is None:
                 self._targets = {c.flow_id: c for c in eligible}
             choices: list[SelectOptionDict] = []
@@ -94,7 +95,7 @@ class DiscoveryOptions(OptionsFlow):
                 name = names.get("name") or names.get("model") or target.domain
                 label = f"{target.domain} · {str(name)[:60]} · {target.unique_id[-6:]}"
                 choices.append({"label": label, "value": target.flow_id})
-            counts = api.counts(discovered, len(eligible)) | api.verification()
+            counts = api.counts(inventory) | api.verification()
             return self.async_show_form(
                 step_id="init", data_schema=_schema(saved, choices), errors=errors,
                 description_placeholders={key: str(value) for key, value in counts.items()},

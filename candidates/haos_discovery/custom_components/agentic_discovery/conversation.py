@@ -100,7 +100,7 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
             if self._turns.get(key) is turn:
                 del self._turns[key]
         if action == "connect":
-            _, ready = api.snapshot()
+            ready = api.snapshot().ready
             targets = tuple(islice(ready, REVIEW_LIMIT))
             if not targets:
                 return ("沒有已授權的待加入裝置。請查看裝置與服務。" if zh else
