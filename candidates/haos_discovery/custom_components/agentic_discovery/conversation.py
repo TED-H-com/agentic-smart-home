@@ -1,5 +1,5 @@
 """Local Home Assistant Assist agent for trusted household setup."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import islice
 from time import monotonic
 
@@ -25,6 +25,7 @@ class Proposal:
     expires: float
     policy: object
     targets: tuple[Candidate, ...]
+    prompt: object = None
 
 
 def _permission_hint(inventory: Inventory, zh: bool) -> str:
@@ -62,6 +63,14 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
         self, user_input: conversation.ConversationInput, chat_log: conversation.ChatLog
     ) -> conversation.ConversationResult:
         zh = user_input.language.startswith("zh")
+        key = (user_input.context.user_id, chat_log.conversation_id)
+        log = chat_log.content
+        # Core appends this message before calling the agent. A confirmation
+        # counts only as the direct reply to our own question, so a turn that
+        # another assistant answered in between withdraws the request.
+        if (asked := self.pending.get(key)) and (len(log) < 2 or log[-2] is not asked.prompt):
+            del self.pending[key]
+        del log
         try:
             reply = await self.answer(user_input, chat_log.conversation_id, zh)
         except Unauthorized:
@@ -69,11 +78,12 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
         chat_log.async_add_assistant_content_without_tools(
             conversation.AssistantContent(agent_id=self.entity_id, content=reply)
         )
+        if asked := self.pending.get(key):
+            self.pending[key] = replace(asked, prompt=chat_log.content[-1])
         response = intent.IntentResponse(language=user_input.language)
         response.async_set_speech(reply)
         return conversation.ConversationResult(
-            response, chat_log.conversation_id,
-            continue_conversation=(user_input.context.user_id, chat_log.conversation_id) in self.pending,
+            response, chat_log.conversation_id, continue_conversation=key in self.pending,
         )
 
     async def answer(self, request: conversation.ConversationInput, thread: str, zh: bool) -> str:
@@ -147,22 +157,24 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
         if action in {"matter", "zha", "bluetooth"}:
             status = api.protocols()[action]
             assert isinstance(status, dict)
+            # Preview. These steps were checked against Core, not real radios.
+            note = "（Preview 引導，尚未經實機驗證。）" if zh else " (Preview guidance, not yet verified on real hardware.)"
             if action == "matter":
                 if not status["loaded"]:
                     return ("請先在裝置與服務設定 Matter，再用手機 App 掃描 QR 碼。" if zh else
-                            "Set up Matter in Devices & services first, then scan the QR code in the mobile app.")
+                            "Set up Matter in Devices & services first, then scan the QR code in the mobile app.") + note
                 return ("請在手機 App 新增 Matter 裝置，掃描 QR 碼。請勿傳送配對碼。" if zh else
-                        "Choose Add Matter device in the mobile app and scan the QR code. Keep codes out of chat.")
+                        "Choose Add Matter device in the mobile app and scan the QR code. Keep codes out of chat.") + note
             if action == "zha":
                 if not status["loaded"]:
                     return ("請先連接 Zigbee 協調器並設定 ZHA。" if zh else
-                            "Connect a Zigbee coordinator and set up ZHA first.")
+                            "Connect a Zigbee coordinator and set up ZHA first.") + note
                 return ("請在 ZHA 選擇新增裝置，然後按裝置配對鍵。" if zh else
-                        "Open ZHA, choose Add device, then press the device pairing button.")
+                        "Open ZHA, choose Add device, then press the device pairing button.") + note
             if not status["scanners"]:
-                return ("請先設定藍牙介面或代理。" if zh else "Set up a Bluetooth adapter or proxy first.")
+                return ("請先設定藍牙介面或代理。" if zh else "Set up a Bluetooth adapter or proxy first.") + note
             return ("請讓裝置進入配對模式，再到裝置與服務完成設定。" if zh else
-                    "Put the device in pairing mode and finish setup under Devices & services.")
+                    "Put the device in pairing mode and finish setup under Devices & services.") + note
         if action == "verify":
             check = api.verification()
             if zh:
@@ -179,5 +191,6 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
                         f"可加入 {report['ready']} 筆，手動處理 {report['manual']} 筆。{hint}")
             return (f"{report['registered']} registered devices, {report['discovered']} pending flows, "
                     f"{report['ready']} ready, {report['manual']} manual. {hint}").rstrip()
-        return ("試試「掃描家裡的設備」、「重新探索」、「全部加入」、「配對 Matter」、「配對 Zigbee」或「配對藍牙」。"
-                if zh else "Try scan home, refresh discovery, add approved devices, pair Matter, pair Zigbee or pair Bluetooth.")
+        return ("試試「掃描家裡的設備」、「重新探索」或「全部加入」。Preview：「配對 Matter」、「配對 Zigbee」、「配對藍牙」。"
+                if zh else "Try scan home, refresh discovery or add approved devices. "
+                "Preview: pair Matter, pair Zigbee or pair Bluetooth.")

@@ -19,6 +19,7 @@ async def async_get_config_entry_diagnostics(
     return {
         "entry_state": state.value,
         "approved_families": sorted(RULES.keys() & config_entry.options.get("domains", [])),
+        "external_tools": api.external(),
         "mdns_available": "zeroconf" in hass.config.components,
         "setup_in_progress": api.busy or (api.inflight is not None and not api.inflight.done()),
         "discovery": api.report().data,

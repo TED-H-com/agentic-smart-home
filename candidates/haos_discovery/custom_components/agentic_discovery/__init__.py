@@ -2,9 +2,13 @@
 
 import asyncio
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import partial
 from time import monotonic
 
+from homeassistant.components.http import KEY_HASS_REFRESH_TOKEN_ID
+from homeassistant.components.websocket_api import current_connection
 from homeassistant.config_entries import (
     DEFAULT_DISCOVERY_UNIQUE_ID,
     DISCOVERY_SOURCES,
@@ -17,6 +21,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType, UnknownFlow
 from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import device_registry, llm
+from homeassistant.helpers.http import current_request
 from homeassistant.loader import IntegrationNotLoaded, async_get_loaded_integration
 from homeassistant.util.json import JsonObjectType
 
@@ -33,6 +38,18 @@ SUPPORTED = __version__ in {"2026.12.2", "2026.12.3"}
 BATCH_LIMIT = 16
 REVIEW_LIMIT = 128
 BATCH_SECONDS = 30
+ITEM_SECONDS = 15
+REFRESH_SECONDS = 2
+
+
+def _signed_out(hass: HomeAssistant) -> bool:
+    """Whether the browser or app session behind this call was revoked."""
+    token: str | None = None
+    if (connection := current_connection.get()) is not None:
+        token = connection.refresh_token_id
+    elif (request := current_request.get()) is not None:
+        token = request.get(KEY_HASS_REFRESH_TOKEN_ID)
+    return token is not None and hass.auth.async_get_refresh_token(token) is None
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,38 +81,59 @@ class DiscoveryAPI(llm.API):
     stopped: asyncio.Event = field(default_factory=asyncio.Event)
     inflight: asyncio.Task[ConfigFlowResult] | None = None
 
-    def finished(self, task: asyncio.Task[ConfigFlowResult]) -> None:
+    def finished(self, item: Candidate, task: asyncio.Task[ConfigFlowResult]) -> None:
         if self.inflight is task:
             self.inflight = None
-        if not task.cancelled():
-            task.exception()  # Observe errors even after a chat disconnect.
+        # Observe errors even after a chat disconnect.
+        if task.cancelled() or task.exception() is not None:
+            return
+        result = task.result()
+        # A slow driver can finish after the caller stopped waiting. Only a
+        # confirmed entry takes over the replay guard.
+        if result["type"] is FlowResultType.CREATE_ENTRY and result["result"].unique_id == item.unique_id:
+            self.submitted_devices.discard((item.domain, item.unique_id.casefold()))
+
+    def external(self) -> bool:
+        """Preview. External models may add devices only after an explicit opt-in."""
+        options = self.entry.options
+        return bool(SUPPORTED and options.get("domains") and options.get("external"))
 
     async def async_get_api_instance(self, llm_context: llm.LLMContext) -> llm.APIInstance:
         tools: list[llm.Tool] = [Scan(self)]
-        if SUPPORTED and self.entry.options.get("domains"):
+        prompt = (
+            "Scan first. Report loaded entries separately from devices, "
+            "and direct manual setup to Settings > Devices & services. "
+            "Discovery is partial. Never ask for pairing secrets in chat."
+        )
+        if self.external():
             tools.append(Connect(self))
-        return llm.APIInstance(
-            api=self, llm_context=llm_context, tools=tools,
-            api_prompt=(
-                "Scan first. Only call connect_home on an explicit request to add all "
-                "eligible devices. Report loaded entries separately from devices, "
-                "and direct manual setup to Settings > Devices & services. "
-                "Discovery is partial. Never ask for pairing secrets in chat."
-            ),
+            prompt += " Only call connect_home on an explicit request to add all eligible devices."
+        else:
+            prompt += " This API cannot add devices. Adding is done in Settings or by the Agentic Home assistant."
+        return llm.APIInstance(api=self, llm_context=llm_context, tools=tools, api_prompt=prompt)
+
+    def current(self) -> bool:
+        return self.entry.state is ConfigEntryState.LOADED and self.entry.runtime_data is self
+
+    async def admin(self, context: llm.LLMContext) -> bool:
+        request = context.context
+        return bool(
+            request and request.user_id
+            and (user := await self.hass.auth.async_get_user(request.user_id))
+            and user.is_active and user.is_admin and not _signed_out(self.hass)
         )
 
     async def check_access(self, context: llm.LLMContext) -> None:
-        request = context.context
-        if (
-            not request or not request.user_id
-            or not (user := await self.hass.auth.async_get_user(request.user_id))
-            or not user.is_active or not user.is_admin
-            or self.entry.state is not ConfigEntryState.LOADED
-            or self.entry.runtime_data is not self
-        ):
-            raise Unauthorized(context=request)
+        if not await self.admin(context) or not self.current():
+            raise Unauthorized(context=context.context)
 
-    def candidate(self, flow: ConfigFlowResult) -> Candidate | None:
+    def taken(self, domain: str) -> set[str]:
+        return {
+            entry.unique_id.casefold() for entry in self.hass.config_entries.async_entries(domain)
+            if isinstance(entry.unique_id, str)
+        }
+
+    def candidate(self, flow: ConfigFlowResult, known: dict[str, set[str]] | None = None) -> Candidate | None:
         domain = flow["handler"]
         source = flow["context"].get("source", "")
         uid = flow["context"].get("unique_id")
@@ -104,9 +142,18 @@ class DiscoveryAPI(llm.API):
             or domain not in self.entry.options.get("domains", ())
             or flow.get("step_id") != RULES[domain][0] or source not in RULES[domain][1]
             or not isinstance(uid, str) or not uid or uid == DEFAULT_DISCOVERY_UNIQUE_ID
-            or flow["flow_id"] in self.attempted or (domain, uid) in self.submitted_devices
-            or self.hass.config_entries.async_entry_for_domain_unique_id(domain, uid)
+            or flow["flow_id"] in self.attempted or (domain, uid.casefold()) in self.submitted_devices
         ):
+            return None
+        # Core compares identities literally. One device may announce the
+        # same identifier in another letter case on a second service.
+        if known is None:
+            used = self.taken(domain)
+        else:
+            if domain not in known:
+                known[domain] = self.taken(domain)
+            used = known[domain]
+        if uid.casefold() in used:
             return None
         try:
             if not async_get_loaded_integration(self.hass, domain).is_built_in:
@@ -123,31 +170,32 @@ class DiscoveryAPI(llm.API):
         # A second advertisement may replace a flow ID during driver setup.
         # Neither a duplicate identity nor an uncertain write can be auto-retried.
         identities = Counter(
-            (f["handler"], uid) for f in pending
+            (f["handler"], uid.casefold()) for f in pending
             if isinstance(uid := f["context"].get("unique_id"), str)
         )
+        known: dict[str, set[str]] = {}
         if self.attempted:
             self.attempted.intersection_update(f["flow_id"] for f in pending)
         # Empty discovery windows do not settle an uncertain driver write.
         # Only a confirmed entry can take over its replay guard.
         ready = {
             item: f for f in pending
-            if (item := self.candidate(f)) and identities[item.domain, item.unique_id] == 1
+            if (item := self.candidate(f, known)) and identities[item.domain, item.unique_id.casefold()] == 1
         }
         disabled = RULES.keys() - self.entry.options.get("domains", ())
         unapproved = Counter(f["handler"] for f in pending if f["handler"] in disabled)
         return Inventory(len(pending), ready, unapproved)
 
     async def enroll(
-        self, context: llm.LLMContext | None, reviewed: tuple[Candidate, ...] | None = None
+        self, context: llm.LLMContext, reviewed: tuple[Candidate, ...] | None = None,
+        stop: Callable[[], bool] | None = None,
     ) -> llm.ToolResult:
-        """Only Core's admin options flow may submit a reviewed batch without chat."""
+        """Submit a reviewed batch, or an external model's unreviewed request."""
         policy = self.entry.options
         deadline = monotonic() + BATCH_SECONDS
-        if context is not None:
-            await self.check_access(context)
-        elif reviewed is None:
-            raise Unauthorized()
+        await self.check_access(context)
+        if reviewed is None and not self.external():
+            return llm.ToolResult(data={"disabled": True, "loaded": 0}, error=True)
         if self.busy or (self.inflight is not None and not self.inflight.done()):
             return llm.ToolResult(data={"busy": True, "loaded": 0}, error=True)
         self.busy = True
@@ -164,13 +212,12 @@ class DiscoveryAPI(llm.API):
             loaded = pending = uncertain = skipped = 0
             limit = REVIEW_LIMIT if reviewed is not None else BATCH_LIMIT
             for item in ready[:limit]:
-                if context is not None:
-                    await self.check_access(context)
+                if not await self.admin(context):
+                    raise Unauthorized(context=context.context)
+                # A reload, a saved policy or a closed dialog ends the batch
+                # and still reports what already loaded.
                 budget = deadline - monotonic()
-                if (
-                    budget <= 0 or self.entry.options is not policy
-                    or self.entry.state is not ConfigEntryState.LOADED or self.entry.runtime_data is not self
-                ):
+                if budget <= 0 or self.entry.options is not policy or not self.current() or (stop and stop()):
                     break
                 try:
                     matches = manager.async_progress_by_handler(
@@ -181,20 +228,20 @@ class DiscoveryAPI(llm.API):
                         continue
                     # Fence replays even on a timeout or caller cancellation.
                     self.attempted.add(item.flow_id)
-                    self.submitted_devices.add((item.domain, item.unique_id))
+                    self.submitted_devices.add((item.domain, item.unique_id.casefold()))
                     # Core inserts an entry before first refresh and schedules
                     # its save afterward. Only bound the wait, never that write.
                     task = self.hass.async_create_task(
                         manager.async_configure(item.flow_id, {}), "complete native discovery"
                     )
                     self.inflight = task
-                    task.add_done_callback(self.finished)
+                    task.add_done_callback(partial(self.finished, item))
                 except UnknownFlow:
                     skipped += 1
                     continue
                 # Waiting on the task leaves an already-submitted write with
                 # Core even if the caller disappears or our deadline expires.
-                done, _ = await asyncio.wait({task}, timeout=min(15, budget))
+                done, _ = await asyncio.wait({task}, timeout=min(ITEM_SECONDS, budget))
                 if not done:
                     uncertain += 1
                     break
@@ -214,7 +261,7 @@ class DiscoveryAPI(llm.API):
                     continue
                 created = result["result"]
                 if created.unique_id == item.unique_id:
-                    self.submitted_devices.discard((item.domain, item.unique_id))
+                    self.submitted_devices.discard((item.domain, item.unique_id.casefold()))
                 if created.state is ConfigEntryState.LOADED:
                     loaded += 1
                 else:
@@ -229,10 +276,9 @@ class DiscoveryAPI(llm.API):
         finally:
             self.busy = False
 
-    async def refresh(self, context: llm.LLMContext | None) -> str:
+    async def refresh(self, context: llm.LLMContext) -> str:
         """Prompt fresh advertisements on Core's shared mDNS cache and listener."""
-        if context is not None:
-            await self.check_access(context)
+        await self.check_access(context)
         if self.stopped.is_set() or "zeroconf" not in self.hass.config.components:
             return "offline"
         from homeassistant.components import zeroconf
@@ -252,7 +298,7 @@ class DiscoveryAPI(llm.API):
             # HA handles the responses. Do not retain or forward device names.
             async with AsyncServiceBrowser(shared, services, handlers=[lambda **event: None]):
                 try:
-                    async with asyncio.timeout(2):
+                    async with asyncio.timeout(REFRESH_SECONDS):
                         await self.stopped.wait()
                         return "offline"
                 except TimeoutError:
@@ -272,9 +318,12 @@ class DiscoveryAPI(llm.API):
                     unloaded += 1
                     continue
                 loaded += 1
+                # Core keeps the channels of a multi-channel device as child devices.
                 linked.update(
-                    device.id for device in device_registry.async_entries_for_config_entry(registry, entry.entry_id)
-                    if not device.disabled
+                    device.id for device in (
+                        *device_registry.async_entries_for_config_entry(registry, entry.entry_id),
+                        *device_registry.async_child_entries_for_config_entry(registry, entry.entry_id),
+                    ) if not device.disabled
                 )
         return {"loaded": loaded, "unloaded": unloaded, "linked": len(linked)}
 
@@ -300,8 +349,9 @@ class DiscoveryAPI(llm.API):
 
     def counts(self, inventory: Inventory) -> dict[str, int]:
         discovered, ready = inventory.discovered, len(inventory.ready)
+        registry = device_registry.async_get(self.hass)
         return {
-            "registered": len(device_registry.async_get(self.hass).devices),
+            "registered": len(registry.devices) + len(registry.child_devices),
             "discovered": discovered, "ready": ready, "manual": discovered - ready,
         }
 
@@ -310,10 +360,11 @@ class DiscoveryAPI(llm.API):
         families = Counter(item.domain for item in inventory.ready)
         return llm.ToolResult(data={
             **self.counts(inventory),
-            "unapproved": {key: value for key, value in inventory.unapproved.items()},
+            "unapproved": dict(inventory.unapproved),
             "supported_core": SUPPORTED, "protocols": self.protocols(),
             "by_integration": {key: families[key] for key in RULES},
         })
+
 
 class Scan(llm.Tool):
     name = "scan_home"
@@ -333,7 +384,10 @@ class Scan(llm.Tool):
 
 class Connect(llm.Tool):
     name = "connect_home"
-    description = "Add up to 16 approved no-credential discoveries. Never retry uncertain results."
+    description = (
+        "Add up to 16 approved no-credential discoveries. Takes no arguments and "
+        "cannot be narrowed to one device or family. Never retry uncertain results."
+    )
     integration = DOMAIN
 
     def __init__(self, api: DiscoveryAPI) -> None:
@@ -342,11 +396,16 @@ class Connect(llm.Tool):
     async def async_call(
         self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext
     ) -> llm.ToolResult:
+        await self.api.check_access(llm_context)
+        # Core does not validate arguments. A model that sends a filter or a
+        # dry-run flag expects less than the whole batch.
+        if tool_input.tool_args:
+            return llm.ToolResult(data={"unsupported_arguments": True, "loaded": 0}, error=True)
         return await self.api.enroll(llm_context)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry[DiscoveryAPI]) -> bool:
-    api = DiscoveryAPI(hass=hass, id=DOMAIN, name="Agentic Home Discovery", requires_admin=True, entry=entry)
+    api = DiscoveryAPI(hass=hass, id=DOMAIN, name="Agentic Home Discovery (Preview)", requires_admin=True, entry=entry)
     entry.runtime_data = api
     entry.async_on_unload(api.stopped.set)
     entry.async_on_unload(llm.async_register_api(hass, api))

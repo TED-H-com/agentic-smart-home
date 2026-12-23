@@ -1,19 +1,24 @@
 """Exercise the actual HA flow manager, authorization and LLM tool registry offline."""
 import asyncio
 import shutil
+import subprocess
+import sys
 import tempfile
 from contextlib import ExitStack
 from importlib import import_module
 from ipaddress import IPv4Address
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, cast
 from unittest.mock import patch
 
 from homeassistant.auth.const import GROUP_ID_ADMIN, GROUP_ID_USER
 from homeassistant.bootstrap import async_setup_hass
 from homeassistant.components import bluetooth, conversation
+from homeassistant.components.http import KEY_HASS_REFRESH_TOKEN_ID, KEY_HASS_USER
 from homeassistant.components.ipp.const import CONF_LEGACY_TLS
 from homeassistant.components.shelly import config_flow as shelly
+from homeassistant.components.websocket_api import current_connection
 from homeassistant.components.wled.config_flow import WLEDFlowHandler
 from homeassistant.components.yeelight.config_flow import YeelightConfigFlow
 from homeassistant.components.yeelight.scanner import YeelightScanner
@@ -23,6 +28,7 @@ from homeassistant.core import Context
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import chat_session, device_registry, llm, translation
+from homeassistant.helpers.http import current_request
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 from homeassistant.runner import RuntimeConfig, create_event_loop
 from zeroconf import IPVersion
@@ -85,6 +91,9 @@ async def verify(directory):
                     assert item.state is ConfigEntryState.LOADED, (domain, item.state)
         entries = hass.config_entries
         flow = entries.flow
+        # Core serves the settings pages inside an authenticated administrator request.
+        operator = await hass.auth.async_create_user("Operator", group_ids=[GROUP_ID_ADMIN])
+        current_request.set(cast("Any", {KEY_HASS_USER: operator}))
         form = await flow.async_init(DOMAIN, context={"source": SOURCE_USER})
         result = await flow.async_configure(form["flow_id"], {"domains": []})
         assert result["type"] is FlowResultType.CREATE_ENTRY
@@ -151,10 +160,10 @@ async def verify(directory):
             assert result["step_id"] == "zeroconf_confirm"
             return result["flow_id"]
 
-        async def policy(domains):
+        async def policy(domains, external=True):
             options = await entries.options.async_init(entry.entry_id)
-            await entries.options.async_configure(options["flow_id"], {"domains": domains})
-            assert entry.options["domains"] == domains
+            await entries.options.async_configure(options["flow_id"], {"domains": domains, "external": external})
+            assert entry.options == {"domains": domains, "external": external}
 
         async def talk(text, thread=None, language="en"):
             result = await conversation.async_converse(
@@ -178,7 +187,7 @@ async def verify(directory):
 
             browser.return_value.__aenter__.side_effect = opened
             refresh = asyncio.create_task(entry.runtime_data.refresh(api.llm_context))
-            await asyncio.wait_for(started.wait(), 3)
+            await asyncio.wait_for(started.wait(), 10)
             try:
                 _, reply = await talk("重新探索", language="zh-Hant")
                 assert "30 秒" in reply
@@ -211,7 +220,7 @@ async def verify(directory):
             ("Pair Zigbee", "coordinator"), ("pair matter", "QR"), ("pair bluetooth", "adapter")
         ]:
             _, guide = await talk(question)
-            assert expected in guide and "confirm add" not in guide, guide
+            assert expected in guide and "Preview" in guide and "confirm add" not in guide, guide
         with patch.object(entry.runtime_data, "protocols", return_value={
             "zha": {"loaded": 1}, "bluetooth": {"scanners": 1}, "matter": {"loaded": 1},
         }):
@@ -219,7 +228,7 @@ async def verify(directory):
                 ("配對 Zigbee", "新增裝置"), ("配對 Matter", "QR"), ("配對藍牙", "配對模式")
             ]:
                 _, guide = await talk(question, language="zh-Hant")
-                assert expected in guide, guide
+                assert expected in guide and "Preview" in guide, guide
         await printer(1)
         await printer(2)
         with patch.object(entry.runtime_data, "protocols", wraps=entry.runtime_data.protocols) as protocols:
@@ -316,7 +325,8 @@ async def verify(directory):
         await policy([])
         rejected = await entries.options.async_configure(stale["flow_id"], {"domains": ["ipp"]})
         assert rejected["reason"] == "stale" and not entry.options["domains"]
-        assert (await call("connect_home", authorized))["loaded"] == 0
+        revoked = await authorized.async_call_tool(llm.ToolInput("connect_home", {}))
+        assert revoked.error and revoked.data == {"disabled": True, "loaded": 0}
         assert len(entries.async_entries("ipp")) == 2
         await policy(["ipp"])
         rejected = await entries.options.async_configure(
@@ -449,7 +459,7 @@ async def verify(directory):
             assert outcome["description_placeholders"] is not None
             assert outcome["reason"] == "batch" and outcome["description_placeholders"]["loaded"] == "1"
             assert ui_setup.await_count == 1 and entries.async_entry_for_domain_unique_id("ipp", "private-id-6")
-            assert flow.async_get(seventh) and entry.options == {"domains": ["ipp"]}
+            assert flow.async_get(seventh) and entry.options == {"domains": ["ipp"], "external": True}
         partial = [
             {**f, "context": {**f["context"], "title_placeholders": None}}
             if f["flow_id"] == seventh else f for f in flow.async_progress()
@@ -507,18 +517,20 @@ async def verify(directory):
         with (
             patch.object(hass.config, "components", {*hass.config.components, "zeroconf"}),
             patch("zeroconf.asyncio.AsyncServiceBrowser") as active_browser,
+            # Only the unload may end this refresh, however slow the runner is.
+            patch("custom_components.agentic_discovery.REFRESH_SECONDS", 60),
         ):
             entry.runtime_data.next_refresh = 0
             started.clear()
             active_browser.return_value.__aenter__.side_effect = opened
             running = asyncio.create_task(entry.runtime_data.refresh(api.llm_context))
-            await asyncio.wait_for(started.wait(), 3)
+            await asyncio.wait_for(started.wait(), 10)
             with patch.object(entry.runtime_data, "refresh", side_effect=unload_during_refresh):
                 stopped_form = await entries.options.async_configure(
                     dashboard["flow_id"], {"domains": entry.options["domains"], "refresh": True}
                 )
                 assert stopped_form["reason"] == "unavailable", stopped_form
-            assert await asyncio.wait_for(running, 1) == "offline"
+            assert await asyncio.wait_for(running, 10) == "offline"
             active_browser.return_value.__aexit__.assert_awaited_once()
         inactive_record = await diagnostics.async_get_config_entry_diagnostics(hass, entry)
         assert inactive_record == {"entry_state": "not_loaded"}
@@ -535,7 +547,304 @@ async def verify(directory):
         await hass.async_stop(force=True)
 
 
-if __name__ == "__main__":
+async def release(directory):
+    """Regression checks for the review gaps closed before the first release."""
+    hass = await async_setup_hass(RuntimeConfig(directory, skip_pip=True))
+    assert hass and not hass.config.recovery_mode
+    try:
+        await hass.async_start()
+        entries = hass.config_entries
+        flow = entries.flow
+        async with asyncio.timeout(15):
+            for domain in ("analytics", "marketplace"):
+                for item in entries.async_entries(domain):
+                    while item.state in (ConfigEntryState.NOT_LOADED, ConfigEntryState.SETUP_IN_PROGRESS):
+                        await asyncio.sleep(0.05)
+        operator = await hass.auth.async_create_user("Operator", group_ids=[GROUP_ID_ADMIN])
+        settings = cast("Any", {KEY_HASS_USER: operator})
+        current_request.set(settings)
+        form = await flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+        entry = (await flow.async_configure(form["flow_id"], {"domains": ["ipp"]}))["result"]
+        assert entry.state is ConfigEntryState.LOADED and entry.options == {"domains": ["ipp"]}
+        origin = Context(user_id=operator.id)
+        context = llm.LLMContext("test", origin, "en", "conversation", None)
+        diagnostics = await hass.async_add_executor_job(import_module, f"custom_components.{DOMAIN}.diagnostics")
+        from custom_components.agentic_discovery import Connect
+        from custom_components.agentic_discovery.conversation import HomeAgent
+        setup = "homeassistant.components.ipp.async_setup_entry"
+        first = int(IPv4Address("198.18.0.0"))
+
+        async def printer(number, uuid=None):
+            ip = IPv4Address(first + number)
+            data = ZeroconfServiceInfo(
+                ip_address=ip, ip_addresses=[ip], port=631, hostname="secret.local.",
+                type="_ipp._tcp.local.", name=f"Private-{number}._ipp._tcp.local.",
+                properties={"UUID": uuid or f"private-id-{number}"},
+            )
+            with patch("homeassistant.components.ipp.config_flow.validate_input",
+                       return_value={CONF_LEGACY_TLS: False}):
+                result = await flow.async_init("ipp", context={"source": SOURCE_ZEROCONF}, data=data)
+            assert result["step_id"] == "zeroconf_confirm"
+            return result["flow_id"]
+
+        async def save(external):
+            page = await entries.options.async_init(entry.entry_id)
+            await entries.options.async_configure(page["flow_id"], {"domains": ["ipp"], "external": external})
+            assert entry.options == {"domains": ["ipp"], "external": external}
+
+        async def choose(devices):
+            page = await entries.options.async_init(entry.entry_id)
+            return page["flow_id"], entries.options.async_configure(
+                page["flow_id"], {"domains": ["ipp"], "devices": devices}
+            )
+
+        async def talk(text, thread=None, language="en", agent_id=None):
+            result = await conversation.async_converse(
+                hass, text, thread, origin, language=language, agent_id=agent_id or entry.entry_id
+            )
+            return result.conversation_id, result.response.speech["plain"]["speech"]
+
+        async def tool(name, arguments=None):
+            return await model.async_call_tool(llm.ToolInput(name, arguments or {}))
+
+        async def refused(name):
+            try:
+                await tool(name)
+            except Unauthorized:
+                return True
+            return False
+
+        def printers():
+            return len(entries.async_entries("ipp"))
+
+        def waiting():
+            return len(flow.async_progress_by_handler("ipp"))
+
+        # Preview boundary. Family permission alone never lets an external model write.
+        await printer(1)
+        await printer(2)
+        model = await llm.async_get_api(hass, DOMAIN, context)
+        assert {item.name for item in model.tools} == {"scan_home"} and "cannot add" in model.api_prompt
+        denied = await Connect(entry.runtime_data).async_call(hass, llm.ToolInput("connect_home", {}), context)
+        assert denied.error and denied.data == {"disabled": True, "loaded": 0} and not printers()
+        record = await diagnostics.async_get_config_entry_diagnostics(hass, entry)
+        assert record["external_tools"] is False and record["discovery"]["ready"] == 2
+        local = conversation.async_get_agent(hass, entry.entry_id)
+        assert isinstance(local, HomeAgent)
+        with patch(setup, return_value=None) as loaded:
+            # A question is not consent, and it withdraws the request.
+            for language, ask, question, confirm, hint, none in (
+                ("en", "add approved devices", "confirm add?", "confirm add", "Try scan home", "No active request"),
+                ("zh-Hant", "全部加入", "確認加入？", "確認加入", "試試", "沒有有效的要求"),
+            ):
+                thread, proposal = await talk(ask, language=language)
+                assert "2" in proposal and "ipp" in proposal and local.pending, proposal
+                _, reply = await talk(question, thread, language)
+                assert hint in reply and not local.pending, reply
+                _, reply = await talk(confirm, thread, language)
+                assert none in reply, reply
+            # A refusal or the opposite request never opens a new one.
+            for words, language, expected in (
+                ("請勿全部加入", "zh-Hant", "已取消"), ("別加入所有裝置", "zh-Hant", "已取消"),
+                ("skip adding all devices", "en", "cancelled"), ("disconnect everything", "en", "Try scan home"),
+            ):
+                thread, _ = await talk("add approved devices")
+                assert local.pending
+                _, reply = await talk(words, thread, language)
+                assert expected in reply and not local.pending, (words, reply)
+            # Another assistant answering in the same conversation withdraws it too.
+            thread, _ = await talk("add approved devices")
+            await talk("cancel", thread, agent_id=conversation.HOME_ASSISTANT_AGENT)
+            _, reply = await talk("confirm add", thread)
+            assert "No active request" in reply and not loaded.await_count and not printers(), reply
+            # The confirmed local request does not depend on the Preview switch.
+            thread, _ = await talk("add approved devices")
+            _, reply = await talk("confirm add", thread)
+            assert "2 loaded" in reply and loaded.await_count == 2 and printers() == 2, reply
+        print("PASS: external tools off by default; questions, refusals and another assistant withdraw a request")
+
+        await save(True)
+        model = await llm.async_get_api(hass, DOMAIN, context)
+        assert {item.name for item in model.tools} == {"scan_home", "connect_home"}
+        record = await diagnostics.async_get_config_entry_diagnostics(hass, entry)
+        assert record["external_tools"] is True
+        await printer(3)
+        with patch(setup, return_value=None) as loaded:
+            # Core passes arguments through unchecked. A narrowed or dry-run
+            # request must not become the whole batch.
+            for arguments in ({"domains": ["ipp"]}, {"dry_run": True}):
+                scoped = await tool("connect_home", arguments)
+                assert scoped.error and scoped.data == {"unsupported_arguments": True, "loaded": 0}
+            assert not loaded.await_count and printers() == 2
+            # Turning the switch off stops a model that still holds the tool.
+            await save(False)
+            stale = await tool("connect_home")
+            assert stale.error and stale.data == {"disabled": True, "loaded": 0} and printers() == 2
+            await save(True)
+            # 17 eligible: one external request adds exactly 16.
+            for number in range(4, 20):
+                await printer(number)
+            outcome = (await tool("connect_home")).data
+            assert outcome["loaded"] == 16 and outcome["remaining"] == 1 and printers() == 18, outcome
+            # 17 eligible: settings refuse 17 and add exactly 16.
+            for number in range(20, 36):
+                await printer(number)
+            eligible = [item["flow_id"] for item in flow.async_progress_by_handler("ipp")]
+            assert len(eligible) == 17
+            _, over = await choose(eligible)
+            assert (await over)["reason"] == "review" and printers() == 18
+            _, exact = await choose(eligible[:16])
+            done = await exact
+            assert done["reason"] == "batch" and done["description_placeholders"]["loaded"] == "16"
+            assert printers() == 34 and waiting() == 1
+            # 129 eligible: one confirmed local request adds exactly 128.
+            for number in range(36, 164):
+                await printer(number)
+            thread, proposal = await talk("add approved devices")
+            assert "Add 128 (ipp)" in proposal and "other 1" in proposal, proposal
+            _, reply = await talk("confirm add", thread)
+            assert "128 loaded" in reply and printers() == 162 and waiting() == 1, reply
+            assert (await tool("connect_home")).data["loaded"] == 1 and printers() == 163
+        print("PASS: unscoped tool arguments refused; limits of 16, 16 and 128 hold at the boundary")
+
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def held(*args):
+            started.set()
+            await release.wait()
+
+        # Closing the settings dialog stops what was not submitted yet.
+        trio = [await printer(number) for number in (170, 171, 172)]
+        with patch(setup, side_effect=held):
+            page, request = await choose(trio)
+            batch = asyncio.create_task(request)
+            await asyncio.wait_for(started.wait(), 10)
+            entries.options.async_abort(page)
+            release.set()
+            await asyncio.gather(batch, return_exceptions=True)
+            await hass.async_block_till_done()
+        assert printers() == 164 and waiting() == 2
+        # The administrator who submitted a batch is checked again before each device.
+        helper = await hass.auth.async_create_user("Helper", group_ids=[GROUP_ID_ADMIN])
+        current_request.set(cast("Any", {KEY_HASS_USER: helper}))
+        started.clear()
+        release.clear()
+        with patch(setup, side_effect=held):
+            page, request = await choose(trio[1:])
+            batch = asyncio.create_task(request)
+            await asyncio.wait_for(started.wait(), 10)
+            await hass.auth.async_deactivate_user(helper)
+            release.set()
+            stopped = (await asyncio.gather(batch, return_exceptions=True))[0]
+            assert isinstance(stopped, Unauthorized), stopped
+            await hass.async_block_till_done()
+        entries.options.async_abort(page)
+        assert printers() == 165 and waiting() == 1
+        # Without an identifiable administrator there is no refresh and no write.
+        current_request.set(None)
+        _, request = await choose(trio[2:])
+        assert (await request)["reason"] == "unavailable"
+        page = (await entries.options.async_init(entry.entry_id))["flow_id"]
+        blind = await entries.options.async_configure(page, {"domains": ["ipp"], "refresh": True})
+        assert blind["reason"] == "unavailable" and printers() == 165
+        # A signed-out session cannot start a write, even for an active administrator.
+        token = await hass.auth.async_create_refresh_token(operator, client_id="https://lab.invalid/")
+        current_request.set(cast("Any", {KEY_HASS_USER: operator, KEY_HASS_REFRESH_TOKEN_ID: token.id}))
+        hass.auth.async_remove_refresh_token(token)
+        page, request = await choose(trio[2:])
+        stopped = (await asyncio.gather(request, return_exceptions=True))[0]
+        assert isinstance(stopped, Unauthorized), stopped
+        entries.options.async_abort(page)
+        current_request.set(settings)
+        token = await hass.auth.async_create_refresh_token(operator, client_id="https://lab.invalid/")
+        session = current_connection.set(cast("Any", SimpleNamespace(refresh_token_id=token.id)))
+        try:
+            assert (await tool("scan_home")).data["ready"] == 1
+            hass.auth.async_remove_refresh_token(token)
+            assert await refused("scan_home") and await refused("connect_home")
+            _, reply = await talk("add approved devices")
+            assert "administrator" in reply, reply
+        finally:
+            current_connection.reset(session)
+        assert printers() == 165 and waiting() == 1
+        print("PASS: a closed dialog, a deactivated administrator and a signed-out session stop further writes")
+
+        # A reload during a batch reports what already loaded instead of an access error.
+        await printer(173)
+        thread, _ = await talk("add approved devices")
+        started.clear()
+        release.clear()
+        with patch(setup, side_effect=held):
+            batch = asyncio.create_task(talk("confirm add", thread))
+            await asyncio.wait_for(started.wait(), 10)
+            assert await entries.async_reload(entry.entry_id)
+            release.set()
+            _, summary = await asyncio.wait_for(batch, 10)
+            await hass.async_block_till_done()
+        assert "1 loaded" in summary and "1 not submitted" in summary, summary
+        assert printers() == 166 and waiting() == 1
+        model = await llm.async_get_api(hass, DOMAIN, context)
+        # A driver that succeeds after the wait must not block rediscovery until a reload.
+        started.clear()
+        release.clear()
+        with (
+            patch(setup, side_effect=held),
+            patch("custom_components.agentic_discovery.ITEM_SECONDS", 0.05),
+        ):
+            slow = (await tool("connect_home")).data
+            assert slow["uncertain"] == 1 and slow["loaded"] == 0, slow
+            assert entry.runtime_data.submitted_devices == {("ipp", "private-id-173")}
+            await asyncio.wait_for(started.wait(), 10)
+            release.set()
+            await hass.async_block_till_done()
+        late = entries.async_entry_for_domain_unique_id("ipp", "private-id-173")
+        assert late and late.state is ConfigEntryState.LOADED and not entry.runtime_data.submitted_devices
+        assert await entries.async_remove(late.entry_id)
+        await printer(173)
+        assert (await tool("scan_home")).data["ready"] == 1
+        # One device announcing its identifier in another letter case is never added twice.
+        upper = await printer(180, "AB12CD34-0000-4000-8000-00000000C0DE")
+        await printer(181, "ab12cd34-0000-4000-8000-00000000c0de")
+        report = (await tool("scan_home")).data
+        assert report["ready"] == 1 and report["manual"] == 2, report
+        flow.async_abort(upper)
+        with patch(setup, return_value=None):
+            assert (await tool("connect_home")).data["loaded"] == 2
+        await printer(182, "AB12CD34-0000-4000-8000-00000000C0DE")
+        report = (await tool("scan_home")).data
+        assert report["ready"] == 0 and report["manual"] == 1 and printers() == 168, report
+        # Channels that Core stores as child devices count as devices.
+        api = entry.runtime_data
+        registry = device_registry.async_get(hass)
+        owner = entries.async_entry_for_domain_unique_id("ipp", "private-id-173")
+        assert owner and owner.state is ConfigEntryState.LOADED
+
+        def devices():
+            return api.verification()["linked"], api.counts(api.snapshot())["registered"]
+
+        linked, registered = devices()
+        parent = registry.async_get_or_create(
+            config_entry_id=owner.entry_id, config_subentry_id=None,
+            identifiers={("ipp", "private-main")}, name="Private main"
+        )
+        channels = [
+            registry.async_get_or_create_child(
+                config_entry_id=owner.entry_id, identifiers={("ipp", f"private-channel-{number}")},
+                name=f"Private channel {number}", parent_device_id=parent.id,
+            ) for number in (1, 2)
+        ]
+        assert devices() == (linked + 3, registered + 3)
+        registry.async_update_child_device(channels[0].id, disabled_by=device_registry.DeviceEntryDisabler.USER)
+        assert devices() == (linked + 2, registered + 3)
+        print(f"PASS: Core {__version__} reload, late success, letter case and child devices")
+    finally:
+        await hass.async_stop(force=True)
+
+
+SCENARIOS = {"core": verify, "release": release}
+
+
+def main(name):
     with tempfile.TemporaryDirectory() as directory:
         config = Path(directory)
         (config / "configuration.yaml").write_text("homeassistant: {}\n")
@@ -548,4 +857,13 @@ if __name__ == "__main__":
                   return_value={"interfaces": ["127.0.0.1"], "ip_version": IPVersion.V4Only}),
             asyncio.Runner(loop_factory=create_event_loop) as runner,
         ):
-            runner.run(verify(directory))
+            runner.run(SCENARIOS[name](directory))
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1:
+        main(sys.argv[1])
+    else:
+        # Each scenario starts its own Core in a fresh process.
+        for scenario in SCENARIOS:
+            subprocess.run([sys.executable, __file__, scenario], check=True)

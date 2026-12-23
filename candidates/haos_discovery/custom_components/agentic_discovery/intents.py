@@ -12,7 +12,14 @@ _EXAMPLES = {
         "add all devices", "add approved devices", "connect everything", "connect all devices",
     ),
 }
-_NEGATIVE = re.compile(r"不要|先別|不加|取消|停止|不確認|別連|\b(no|not|never|stop|cancel|don['’]?t)\b")
+_NEGATIVE = re.compile(
+    r"不要|不用|不必|不需|不想|不可|不准|不行|不加|不連|不確認|先不|先別|勿|取消|停止|暫停|暫緩|跳過|略過|算了|拒絕|"
+    r"別(?:加|連|全|把|再|幫|自動|新增|配對|掃|動|碰)|"
+    r"\b(no|not|never|none|nothing|neither|nor|stop|cancel|abort|skip|without|except|exclude|ignore|"
+    r"reject|refuse|decline|nope|nah|cannot|(do|does|did|wo|ca|should|would|is|are)n['’]?t)\b"
+)
+# The opposite of adding is never a request to add.
+_OPPOSITE = re.compile(r"移除|刪除|刪掉|拿掉|斷開|中斷|解除|\b(remove|delete|disconnect|unpair|forget|undo)\b")
 
 
 def _features(text: str) -> frozenset[str]:
@@ -25,9 +32,12 @@ _MODEL = tuple((label, _features(example)) for label, group in _EXAMPLES.items()
 def classify(text: str) -> str:
     if not 1 <= len(text) <= 512:
         return "help"
-    phrase = " ".join(unicodedata.normalize("NFKC", text).casefold().split()).rstrip("!。?.")
+    normal = " ".join(unicodedata.normalize("NFKC", text).casefold().split())
+    phrase = normal.rstrip("!。?.")
     if _NEGATIVE.search(phrase):
         return "cancel"
+    if _OPPOSITE.search(phrase):
+        return "help"
     if phrase in {"配對 matter", "配對matter", "pair matter"}:
         return "matter"
     if phrase in {"配對 zigbee", "配對zigbee", "pair zigbee"}:
@@ -41,7 +51,8 @@ def classify(text: str) -> str:
     if phrase in {"重新探索", "refresh discovery"}:
         return "refresh"
     if phrase in {"確認加入", "confirm add"}:
-        return "confirm"
+        # A question is not consent.
+        return "help" if "?" in normal else "confirm"
     if "confirm" in phrase or "確認" in phrase:
         return "help"
     features = _features(phrase)
