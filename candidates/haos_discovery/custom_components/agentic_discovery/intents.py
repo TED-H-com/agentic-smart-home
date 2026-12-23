@@ -12,14 +12,54 @@ _EXAMPLES = {
         "add all devices", "add approved devices", "connect everything", "connect all devices",
     ),
 }
-_NEGATIVE = re.compile(
-    r"不要|不用|不必|不需|不想|不可|不准|不行|不加|不連|不確認|先不|先別|勿|取消|停止|暫停|暫緩|跳過|略過|算了|拒絕|"
-    r"別(?:加|連|全|把|再|幫|自動|新增|配對|掃|動|碰)|"
-    r"\b(no|not|never|none|nothing|neither|nor|stop|cancel|abort|skip|without|except|exclude|ignore|"
-    r"reject|refuse|decline|nope|nah|cannot|(do|does|did|wo|ca|should|would|is|are)n['’]?t)\b"
+# Common Simplified forms, so that the patterns and examples below match them too.
+_TRADITIONAL = str.maketrans(
+    "别没删断设载关闭无须还复销绑严对连过错仅论缓开丢会该应扫备类个识区级搁维现状厂装点后说这样着迟头决暂弃罢",
+    "別沒刪斷設載關閉無須還復銷綁嚴對連過錯僅論緩開丟會該應掃備類個識區級擱維現狀廠裝點後說這樣著遲頭決暫棄罷",
 )
-# The opposite of adding is never a request to add.
-_OPPOSITE = re.compile(r"移除|刪除|刪掉|拿掉|斷開|中斷|解除|\b(remove|delete|disconnect|unpair|forget|undo)\b")
+# English words are bounded by ASCII letters and digits only (re.ASCII), so
+# that "don't连接" and "幫我connect" split where the script changes.
+# A-not-A questions (能不能, 可不可以, 有沒有, but not 可能不能) and "no
+# problem" or "no worries" do not negate the request.
+_HARMLESS = re.compile(r"(?<!可)([\u4e00-\u9fff]{1,2})[不沒]\1|\bno (?:problem|worries)\b", re.ASCII)
+# Any other 不 or 別 refuses, except in the words listed. A request that
+# uses another negation (我不會手動設定) is refused too; the user asks again.
+_NEGATIVE = re.compile(
+    r"不(?!同(?!意)|管|論|錯|只|止|僅|但|過|然|如|妨|知道|確定|清楚|好意思)|(?<![特類分識區型性級差判])別(?![的人名])|"
+    r"沒有?(?:要|想|打算|需要|必要|同意)|還沒(?![加連設配裝接綁])|^(?:否|沒有|沒事)$|勿|甭|母湯|休想|免[了啦囉吧]|"
+    r"避免|禁止|嚴禁|阻止|防止|拒|反對|否決|"
+    r"無須|無需|毋須|毋需|取消|^停$|[暫先叫請]停|停(?:止|下|一下|掉)|緩|擱置|放著|[維保]持現狀|延後|延遲|等一下|先等|慢著|慢點|"
+    r"改天|明天|明日|下[週周]|晚點|晚一點|下次|稍後|放棄|撤回|收回|作罷|[之以]後再|回頭再|再說|先這樣|跳過|略過|忽略|除了|除外|算了|"
+    # "Pass" refuses as a reply (pass, I'll pass, 先pass), not in "one pass".
+    r"(?:^|先 ?|\bi(?:['’]ll| will)? |\blet['’]?s )pass\b|\bpass on\b|"
+    r"\b(?:no|not|never|nevermind|none|nothing|neither|nor|nope|nah|without|except|cannot|ban|banned|"
+    r"later|tomorrow|next time|wait|leave|hold (?:off|on)|(?:give|gives|gave|given|giving) up|"
+    r"put(?:s|ting)?(?: [\w'-]+){0,3} off|(?:stop|cancel|abort|skip|ignor|exclud|reject|refus|declin|forbid|forbad|"
+    r"prohibit|prevent|disallow|block|deny|deni|halt|pause|veto|refrain|avoid|postpon|defer|delay|revok|withdr[ae]w|retract)\w*|"
+    r"\w+n['’]t|(?:do|does|did|wo|ca|could|should|would|must|is|are|was|were|has|have|had)nt)\b",
+    re.ASCII,
+)
+# The opposite of adding is never a request to add. "Unpaired" and
+# "disconnected" describe devices; the commands still count.
+_OPPOSITE = re.compile(
+    r"移除|移走|刪|反安裝|拿掉|去掉|丟掉|踢掉|斷開|斷線|中斷|切斷|解除|解綁|清除|清空|清掉|清光|清理|"
+    r"重設|重置|重新設定|初始化|恢復原廠|還原|復原|卸載|卸除|停用|禁用|關閉|關掉|撤銷|撤除|"
+    r"\b(?:(?:remov|delet|disconnect(?!ed\b)|unpair(?!ed\b)|forget|undo|clear|clean|wip|reset|eras|purg|uninstall|"
+    r"disabl|deactivat|unregist|unlink|unenrol|detach)\w*|"
+    r"(?:turn(?:s|ed|ing)?|switch(?:es|ed|ing)?)(?: [\w'-]+){0,4} off|drop(?:s|ped|ping)?)\b",
+    re.ASCII,
+)
+# Asking whether to add (要不要, 需要不需要, 加入不加入, 是否要) gets help, not
+# a proposal. Asking whether it can be done (能不能, 是否可以) is a request.
+_WHETHER = re.compile(r"([要會需該應加連][\u4e00-\u9fff]?)不\1|是否(?![可能])")
+# Only a sentence that names adding or connecting can ask to add. Past
+# participles describe devices ("show connected devices").
+_ADD = re.compile(
+    r"加|連|接上|接入|增|配對|安裝|納入|綁|"
+    r"\b(?:add(?:s|ing)?|connect(?:s|ing)?|enroll?(?:s|ing)?|includ(?:e|es)|install(?:s|ing)?|"
+    r"pair(?:s|ing)?|onboard(?:s|ing)?|link(?:s|ing)?|set(?:s|ting)? ?up|set(?: [\w'-]+){1,3} up)\b",
+    re.ASCII,
+)
 
 
 def _features(text: str) -> frozenset[str]:
@@ -34,9 +74,12 @@ def classify(text: str) -> str:
         return "help"
     normal = " ".join(unicodedata.normalize("NFKC", text).casefold().split())
     phrase = normal.rstrip("!。?.")
-    if _NEGATIVE.search(phrase):
+    # Literal replies below are matched on the text as typed.
+    traditional = phrase.translate(_TRADITIONAL)
+    plain = _HARMLESS.sub(r"\1", traditional)
+    if _NEGATIVE.search(plain):
         return "cancel"
-    if _OPPOSITE.search(phrase):
+    if _OPPOSITE.search(traditional):
         return "help"
     if phrase in {"配對 matter", "配對matter", "pair matter"}:
         return "matter"
@@ -55,10 +98,14 @@ def classify(text: str) -> str:
         return "help" if "?" in normal else "confirm"
     if "confirm" in phrase or "確認" in phrase:
         return "help"
-    features = _features(phrase)
+    features = _features(plain)
     # Sørensen–Dice similarity over character bigrams works without a segmenter.
     score, intent = max(
         (2 * len(features & sample) / (len(features) + len(sample)), label)
         for label, sample in _MODEL
     )
-    return intent if score >= 0.4 else "help"
+    if score < 0.4:
+        return "help"
+    if intent == "connect" and (_WHETHER.search(traditional) or not _ADD.search(plain)):
+        return "help"
+    return intent

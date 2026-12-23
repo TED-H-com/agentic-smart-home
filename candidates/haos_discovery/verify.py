@@ -1,5 +1,6 @@
 """Exercise the actual HA flow manager, authorization and LLM tool registry offline."""
 import asyncio
+import re
 import shutil
 import subprocess
 import sys
@@ -649,11 +650,24 @@ async def release(directory):
             for words, language, expected in (
                 ("請勿全部加入", "zh-Hant", "已取消"), ("別加入所有裝置", "zh-Hant", "已取消"),
                 ("skip adding all devices", "en", "cancelled"), ("disconnect everything", "en", "Try scan home"),
+                ("禁止全部加入", "zh-Hant", "已取消"), ("不允許全部加入", "zh-Hant", "已取消"),
+                ("forbid adding all devices", "en", "cancelled"), ("清除所有裝置", "zh-Hant", "試試"),
+                ("clear all devices", "en", "Try scan home"), ("要不要全部加入？", "zh-Hant", "試試"),
+                ("這個別加，其他全部加入", "zh-Hant", "已取消"), ("prevent adding all devices", "en", "cancelled"),
+                ("don't连接所有设备", "zh-Hant", "已取消"), ("turn auto-add off for all devices", "en", "Try scan home"),
+                ("put off adding all devices", "en", "cancelled"), ("全部加入？ＮＯ啦", "zh-Hant", "已取消"),
             ):
                 thread, _ = await talk("add approved devices")
                 assert local.pending
                 _, reply = await talk(words, thread, language)
                 assert expected in reply and not local.pending, (words, reply)
+            # An A-not-A question is still a request.
+            thread, proposal = await talk("能不能幫我全部加入", language="zh-Hant")
+            assert "準備加入 2 筆" in proposal and local.pending, proposal
+            _, reply = await talk("可不可以加入所有裝置", thread, "zh-Hant")
+            assert "準備加入 2 筆" in reply and local.pending, reply
+            await talk("取消", thread, "zh-Hant")
+            assert not local.pending
             # Another assistant answering in the same conversation withdraws it too.
             thread, _ = await talk("add approved devices")
             await talk("cancel", thread, agent_id=conversation.HOME_ASSISTANT_AGENT)
@@ -868,6 +882,138 @@ async def release(directory):
         registry.async_update_child_device(channels[0].id, disabled_by=device_registry.DeviceEntryDisabler.USER)
         assert devices() == (linked + 2, registered + 3)
         print(f"PASS: Core {__version__} reload, late success, letter case and child devices")
+
+        # A discovery that an administrator opened stays with Core after the
+        # device vanishes, and IPP would add it without asking the printer.
+        def progress():
+            return {item["flow_id"] for item in flow.async_progress_by_handler("ipp")}
+
+        local = conversation.async_get_agent(hass, entry.entry_id)
+        assert isinstance(local, HomeAgent)
+        before, entered = (await tool("scan_home")).data, printers()
+        opened, vanished = await printer(190), await printer(191)
+        # The frontend shows a discovery by configuring it without input.
+        assert (await flow.async_configure(opened))["step_id"] == "zeroconf_confirm"
+        gone = {f"Private-{number}._ipp._tcp.local." for number in (190, 191)}
+        flow.async_dismiss_discovery_flows(ZeroconfServiceInfo, lambda info: info.name in gone)
+        assert opened in progress() and vanished not in progress()
+        report = (await tool("scan_home")).data
+        assert report["ready"] == before["ready"] and report["manual"] == before["manual"] + 1, report
+        with patch(setup, return_value=None) as loaded:
+            for language, words, expected in (
+                ("en", "add approved devices", "Already opened, so not added automatically: 1. Finish in Settings"),
+                ("zh-Hant", "全部加入", "已開啟過的探索（1 筆）不會自動加入"),
+            ):
+                _, reply = await talk(words, language=language)
+                assert expected in reply and not local.pending, reply
+            _, reply = await talk("scan home")
+            assert "Already opened" in reply, reply
+            outcome = (await tool("connect_home")).data
+            assert outcome["loaded"] == 0 and outcome["manual"] == report["manual"], outcome
+            # Opened after the proposal and before the confirmation.
+            late = await printer(192)
+            thread, proposal = await talk("add approved devices")
+            assert "Add 1 (ipp)?" in proposal and "not added automatically: 1." in proposal, proposal
+            await flow.async_configure(late)
+            _, summary = await talk("confirm add", thread)
+            assert "0 loaded" in summary and "1 for manual review" in summary, summary
+            assert not loaded.await_count and printers() == entered
+            # An untouched discovery is added as before.
+            untouched = await printer(193)
+            thread, proposal = await talk("add approved devices")
+            assert "Add 1 (ipp)?" in proposal and "not added automatically: 2." in proposal, proposal
+            _, summary = await talk("confirm add", thread)
+            assert "1 loaded" in summary and loaded.await_count == 1, summary
+        assert untouched not in progress() and entries.async_entry_for_domain_unique_id("ipp", "private-id-193")
+        assert {opened, late} <= progress() and printers() == entered + 1
+        # Opened while an earlier device of the same batch is still being set up.
+        ahead, behind = await printer(195), await printer(196)
+        started.clear()
+        release.clear()
+        with (
+            patch(setup, side_effect=held),
+            patch("custom_components.agentic_discovery.ITEM_SECONDS", 1),
+        ):
+            thread, proposal = await talk("add approved devices")
+            assert proposal.startswith("Add 2 (ipp)?"), proposal
+            batch = asyncio.create_task(talk("confirm add", thread))
+            await asyncio.wait_for(started.wait(), 10)
+            await flow.async_configure(behind)
+            _, summary = await asyncio.wait_for(batch, 10)
+            assert "1 uncertain, 0 not submitted, 1 for manual review" in summary, summary
+            # A reload while that setup still runs: the new instance does not
+            # call its predecessor's submission an opened discovery.
+            hint = entry.runtime_data.snapshot().opened
+            assert await asyncio.wait_for(entries.async_reload(entry.entry_id), 10)
+            assert ahead in progress() and entry.runtime_data.snapshot().opened == hint, hint
+            local = conversation.async_get_agent(hass, entry.entry_id)
+            model = await llm.async_get_api(hass, DOMAIN, context)
+            _, reply = await talk("scan home")
+            assert f"Already opened, so not added automatically: {hint}." in reply, reply
+            release.set()
+            await hass.async_block_till_done()
+        assert ahead not in progress() and behind in progress() and printers() == entered + 2
+        assert isinstance(local, HomeAgent)
+        print("PASS: a discovery opened in settings is never added automatically; untouched ones are")
+
+        # Outside the supported set the replies and the settings page name the reason.
+        async def rendered(page, key):
+            # As the frontend does: the viewer's language, then the placeholders.
+            texts, values = {}, page["description_placeholders"] or {}
+            for language in ("en", "zh-Hant"):
+                strings = await translation.async_get_translations(hass, language, "options", {DOMAIN})
+                texts[language] = re.sub(
+                    r"\{(\w+)\}", lambda name: values[name[1]],
+                    strings[f"component.{DOMAIN}.options.{key}"],
+                )
+            return texts
+
+        ready = await printer(194)
+        page = await entries.options.async_init(entry.entry_id)
+        assert not page["errors"] and "version" not in (page["description_placeholders"] or {}), page
+        for text in (await rendered(page, "step.init.description")).values():
+            assert "{" not in text and "\n\n\n" not in text, text
+        entries.options.async_abort(page["flow_id"])
+        older = "2026.11.1"
+        off = (f"Adding devices is off on Core {older}. This integration adds devices only on "
+               "Core 2026.12.2 and 2026.12.3. Scanning and checks still work.")
+        zh_off = f"這個 Core 版本（{older}）不開放加入裝置，只在 Core 2026.12.2 與 2026.12.3 開放；盤點與核對仍可使用。"
+        with (
+            patch("custom_components.agentic_discovery.__version__", older),
+            patch.object(entry.runtime_data, "refresh", return_value="requested") as rescan,
+            patch(setup, return_value=None) as loaded,
+        ):
+            for words, language, expected in (
+                ("add approved devices", "en", off), ("discover and add all", "en", off),
+                ("全部加入", "zh-Hant", zh_off), ("掃描並全部加入", "zh-Hant", zh_off),
+            ):
+                _, reply = await talk(words, language=language)
+                assert reply == expected and not local.pending, (words, reply)
+            # The counts keep their hints. The version note comes last.
+            for words, language, expected, hint in (
+                ("scan home", "en", off, "Already opened, so not added automatically"),
+                ("掃描家裡的設備", "zh-Hant", zh_off, "已開啟過的探索"),
+            ):
+                _, reply = await talk(words, language=language)
+                assert reply.endswith(expected) and hint in reply, (words, reply)
+            # The settings page shows a translated warning in either language.
+            page = await entries.options.async_init(entry.entry_id)
+            assert page["errors"] == {"base": "unsupported_core"}, page
+            assert await rendered(page, "error.unsupported_core") == {
+                "en": f"Adding devices is off on Core {older}. This integration adds devices only on "
+                      "Core 2026.12.2 / 2026.12.3. Permissions, scanning and checks still work.",
+                "zh-Hant": f"這個 Core 版本（{older}）不開放加入裝置，只在 Core 2026.12.2 / 2026.12.3 開放。"
+                           "授權、盤點與核對仍可使用。",
+            }, page
+            entries.options.async_abort(page["flow_id"])
+            report = (await tool("scan_home")).data
+            assert report["supported_core"] is False and report["ready"] == 0, report
+            rescan.assert_not_called()
+            assert not loaded.await_count and ready in progress()
+        thread, proposal = await talk("add approved devices")
+        assert proposal.startswith("Add 1 (ipp)?") and local.pending, proposal
+        await talk("cancel", thread)
+        print("PASS: a Core outside the supported set says in replies and settings why nothing is added")
     finally:
         await hass.async_stop(force=True)
 

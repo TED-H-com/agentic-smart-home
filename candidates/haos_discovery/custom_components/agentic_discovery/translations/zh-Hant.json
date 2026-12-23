@@ -36,7 +36,8 @@
     },
     "error": {
       "offline": "請啟用 Zeroconf 並檢查網路。",
-      "cooldown": "每 30 秒可重新探索一次。"
+      "cooldown": "每 30 秒可重新探索一次。",
+      "unsupported_core": "這個 Core 版本（{version}）不開放加入裝置，只在 Core {versions} 開放。授權、盤點與核對仍可使用。"
     }
   },
   "selector": {

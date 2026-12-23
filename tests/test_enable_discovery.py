@@ -22,6 +22,12 @@ LOADED = {
     "external_tools": False,
     "discovery": {"discovered": 0, "ready": 0, "unapproved": {}},
 }
+# BusyBox unzip on HAOS leaves the extracted folders writable by everyone.
+# Only this integration's folder is changed recursively, never another's.
+INSTALL_TAIL = (
+    "sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config && chmod go-w /config/custom_components"
+    " && chmod -R go-w /config/custom_components/agentic_discovery && ha core restart"
+)
 SPOKEN = {"response": {"response_type": "action_done", "speech": {"plain": {"speech": "Nothing new."}}}}
 
 
@@ -249,8 +255,24 @@ class EnableDiscovery(unittest.TestCase):
         self.home.handlers = []
         result = self.run_script()
         self.assertEqual(result.returncode, 1)
-        self.assertIn("unzip", result.stderr)
+        self.assertIn(INSTALL_TAIL, result.stderr)
         self.assertEqual(self.home.calls("POST", "/api/services/backup/create"), 0)
+
+    def test_documented_install_lines_match_the_hint(self) -> None:
+        root = SCRIPT.parents[1]
+        lines = [
+            line for document in ("README.md", "docs/HAOS-DISCOVERY.md")
+            for line in (root / document).read_text(encoding="utf-8").splitlines() if line.startswith("cd /tmp && curl")
+        ]
+        self.assertEqual(len(lines), 3)
+        for line in lines:
+            self.assertTrue(line.endswith(INSTALL_TAIL), line)
+        # The offline lines run the same tail from the Samba share folder.
+        offline = [
+            line for document in ("README.md", "docs/HAOS-DISCOVERY.md")
+            for line in (root / document).read_text(encoding="utf-8").splitlines() if line.startswith("cd /share")
+        ]
+        self.assertEqual(offline, [f"cd /share && {INSTALL_TAIL}"] * 3)
 
 
 if __name__ == "__main__":

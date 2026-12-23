@@ -34,12 +34,38 @@ RULES = {
     "shelly": ("confirm_discovery", {"zeroconf"}),
     "yeelight": ("discovery_confirm", {"zeroconf", "ssdp", "dhcp", "homekit"}),
 }
-SUPPORTED = __version__ in {"2026.12.2", "2026.12.3"}
+# The only Core releases on which this integration adds devices.
+SUPPORTED_CORES = ("2026.12.2", "2026.12.3")
 BATCH_LIMIT = 16
 REVIEW_LIMIT = 128
 BATCH_SECONDS = 30
 ITEM_SECONDS = 15
 REFRESH_SECONDS = 2
+
+
+def supported() -> bool:
+    """Whether this Core may add devices. The version is read on each call."""
+    return __version__ in SUPPORTED_CORES
+
+
+def unsupported() -> dict[str, str]:
+    """Placeholders for the translated settings warning. Empty where adding is on."""
+    if supported():
+        return {}
+    return {"version": __version__, "versions": " / ".join(SUPPORTED_CORES)}
+
+
+def adding_off(zh: bool) -> str:
+    """Say that this Core cannot add devices. Empty where it can."""
+    if supported():
+        return ""
+    *earlier, last = SUPPORTED_CORES
+    if zh:
+        versions = f"{'、'.join(earlier)} 與 {last}" if earlier else last
+        return f"這個 Core 版本（{__version__}）不開放加入裝置，只在 Core {versions} 開放；盤點與核對仍可使用。"
+    versions = f"{', '.join(earlier)} and {last}" if earlier else last
+    return (f"Adding devices is off on Core {__version__}. This integration adds devices only on "
+            f"Core {versions}. Scanning and checks still work.")
 
 
 def _signed_out(hass: HomeAssistant) -> bool:
@@ -65,6 +91,8 @@ class Inventory:
     discovered: int
     ready: dict[Candidate, ConfigFlowResult]
     unapproved: Counter[str]
+    # Approved discoveries that someone already opened. They stay manual.
+    opened: int
 
     @property
     def unapproved_label(self) -> str:
@@ -96,7 +124,7 @@ class DiscoveryAPI(llm.API):
     def external(self) -> bool:
         """Preview. External models may add devices only after an explicit opt-in."""
         options = self.entry.options
-        return bool(SUPPORTED and options.get("domains") and options.get("external"))
+        return bool(supported() and options.get("domains") and options.get("external"))
 
     async def async_get_api_instance(self, llm_context: llm.LLMContext) -> llm.APIInstance:
         tools: list[llm.Tool] = [Scan(self)]
@@ -138,11 +166,15 @@ class DiscoveryAPI(llm.API):
         source = flow["context"].get("source", "")
         uid = flow["context"].get("unique_id")
         if (
-            not SUPPORTED or domain not in RULES
+            not supported() or domain not in RULES
             or domain not in self.entry.options.get("domains", ())
             or flow.get("step_id") != RULES[domain][0] or source not in RULES[domain][1]
             or not isinstance(uid, str) or not uid or uid == DEFAULT_DISCOVERY_UNIQUE_ID
             or flow["flow_id"] in self.attempted or (domain, uid.casefold()) in self.submitted_devices
+            # Core marks a discovery as soon as anyone opens it, in settings or
+            # through us, and keeps it after the device stops announcing
+            # itself. IPP would then create the entry without contacting it.
+            or flow["context"].get("dismiss_protected")
         ):
             return None
         # Core compares identities literally. One device may announce the
@@ -184,7 +216,22 @@ class DiscoveryAPI(llm.API):
         }
         disabled = RULES.keys() - self.entry.options.get("domains", ())
         unapproved = Counter(f["handler"] for f in pending if f["handler"] in disabled)
-        return Inventory(len(pending), ready, unapproved)
+        approved = RULES.keys() - disabled
+
+        def has_entry(flow: ConfigFlowResult) -> bool:
+            if not isinstance(uid := flow["context"].get("unique_id"), str):
+                return False
+            if (domain := flow["handler"]) not in known:
+                known[domain] = self.taken(domain)
+            return uid.casefold() in known[domain]
+
+        # Our own submissions are reported in the batch result instead, also
+        # those of an instance from before a reload, whose entry exists already.
+        opened = sum(
+            1 for f in pending if f["handler"] in approved
+            and f["context"].get("dismiss_protected") and f["flow_id"] not in self.attempted and not has_entry(f)
+        )
+        return Inventory(len(pending), ready, unapproved, opened)
 
     async def enroll(
         self, context: llm.LLMContext, reviewed: tuple[Candidate, ...] | None = None,
@@ -209,7 +256,7 @@ class DiscoveryAPI(llm.API):
                 requested = dict.fromkeys(reviewed)
                 ready = [item for item in requested if item in eligible]
             manager = self.hass.config_entries.flow
-            loaded = pending = uncertain = skipped = 0
+            loaded = pending = uncertain = skipped = sent = 0
             limit = REVIEW_LIMIT if reviewed is not None else BATCH_LIMIT
             for item in ready[:limit]:
                 if not await self.admin(context):
@@ -219,6 +266,8 @@ class DiscoveryAPI(llm.API):
                 budget = deadline - monotonic()
                 if budget <= 0 or self.entry.options is not policy or not self.current() or (stop and stop()):
                     break
+                # Every target past this point is counted exactly once below.
+                sent += 1
                 try:
                     # Judge the device again by the rules of the first review. A
                     # second announcement, also in another letter case, may have
@@ -266,6 +315,11 @@ class DiscoveryAPI(llm.API):
                     loaded += 1
                 else:
                     pending += 1
+            # A target opened, replaced or gone while the batch ran can no
+            # longer be sent. It needs review rather than another request.
+            if (unsent := ready[sent:]) and self.entry.options is policy and self.current():
+                still = self.snapshot().ready
+                skipped += sum(1 for item in unsent if item not in still)
             counts: JsonObjectType = {
                 "loaded": loaded, "created_not_loaded": pending, "uncertain": uncertain,
                 "manual": manual + skipped, "remaining": len(ready) - loaded - pending - uncertain - skipped,
@@ -361,7 +415,7 @@ class DiscoveryAPI(llm.API):
         return llm.ToolResult(data={
             **self.counts(inventory),
             "unapproved": dict(inventory.unapproved),
-            "supported_core": SUPPORTED, "protocols": self.protocols(),
+            "supported_core": supported(), "protocols": self.protocols(),
             "by_integration": {key: families[key] for key in RULES},
         })
 

@@ -36,7 +36,8 @@
     },
     "error": {
       "offline": "Enable Zeroconf and check the network.",
-      "cooldown": "Wait 30 seconds between discovery requests."
+      "cooldown": "Wait 30 seconds between discovery requests.",
+      "unsupported_core": "Adding devices is off on Core {version}. This integration adds devices only on Core {versions}. Permissions, scanning and checks still work."
     }
   },
   "selector": {
