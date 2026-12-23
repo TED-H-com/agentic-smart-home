@@ -206,10 +206,19 @@ class DiscoveryAPI(llm.API):
         disabled = RULES.keys() - self.entry.options.get("domains", ())
         unapproved = Counter(f["handler"] for f in pending if f["handler"] in disabled)
         approved = RULES.keys() - disabled
-        # Our own submissions are reported in the batch result instead.
+
+        def has_entry(flow: ConfigFlowResult) -> bool:
+            if not isinstance(uid := flow["context"].get("unique_id"), str):
+                return False
+            if (domain := flow["handler"]) not in known:
+                known[domain] = self.taken(domain)
+            return uid.casefold() in known[domain]
+
+        # Our own submissions are reported in the batch result instead, also
+        # those of an instance from before a reload, whose entry exists already.
         opened = sum(
             1 for f in pending if f["handler"] in approved
-            and f["context"].get("dismiss_protected") and f["flow_id"] not in self.attempted
+            and f["context"].get("dismiss_protected") and f["flow_id"] not in self.attempted and not has_entry(f)
         )
         return Inventory(len(pending), ready, unapproved, opened)
 
@@ -236,7 +245,7 @@ class DiscoveryAPI(llm.API):
                 requested = dict.fromkeys(reviewed)
                 ready = [item for item in requested if item in eligible]
             manager = self.hass.config_entries.flow
-            loaded = pending = uncertain = skipped = 0
+            loaded = pending = uncertain = skipped = sent = 0
             limit = REVIEW_LIMIT if reviewed is not None else BATCH_LIMIT
             for item in ready[:limit]:
                 if not await self.admin(context):
@@ -246,6 +255,8 @@ class DiscoveryAPI(llm.API):
                 budget = deadline - monotonic()
                 if budget <= 0 or self.entry.options is not policy or not self.current() or (stop and stop()):
                     break
+                # Every target past this point is counted exactly once below.
+                sent += 1
                 try:
                     # Judge the device again by the rules of the first review. A
                     # second announcement, also in another letter case, may have
@@ -293,6 +304,11 @@ class DiscoveryAPI(llm.API):
                     loaded += 1
                 else:
                     pending += 1
+            # A target opened, replaced or gone while the batch ran can no
+            # longer be sent. It needs review rather than another request.
+            if (unsent := ready[sent:]) and self.entry.options is policy and self.current():
+                still = self.snapshot().ready
+                skipped += sum(1 for item in unsent if item not in still)
             counts: JsonObjectType = {
                 "loaded": loaded, "created_not_loaded": pending, "uncertain": uncertain,
                 "manual": manual + skipped, "remaining": len(ready) - loaded - pending - uncertain - skipped,

@@ -60,6 +60,11 @@ class LocalIntents(unittest.TestCase):
             "postpone adding all devices", "add all devices later", "leave all devices alone", "nevermind",
             "you mustn't add all devices", "dont add all devices", "add all devices except the lock",
             "why not wait to add all devices", "no problem, don't add all devices", "pass",
+            # Found in review.
+            "這個別加，其他全部加入", "这个别加，其他全部加入", "我没有同意连接所有设备", "我沒同意全部加入",
+            "阻止连接所有设备", "防止全部加入", "prevent adding all devices", "preventing all devices from being added",
+            "don't连接所有设备", "don’t連接所有設備", "還沒，等一下", "先pass", "先 pass", "I'll pass",
+            "pass on adding all devices",
         ))
 
     def test_opposite_actions_are_not_requests(self):
@@ -72,6 +77,10 @@ class LocalIntents(unittest.TestCase):
             "uninstall everything", "disable approved devices", "deactivate all devices", "turn off auto add",
             # Other actions on all devices are not adding either.
             "turn off all devices", "show all devices", "打開所有裝置", "直接顯示所有裝置",
+            # Found in review.
+            "切断全部连接", "切斷所有裝置", "turn auto-add off for all devices", "switch the discovery off",
+            "show all connected devices", "list connected devices", "unpair all devices", "disconnect all devices",
+            "unlink all devices",
         ))
 
     def test_requests_that_contain_negation_characters(self):
@@ -83,12 +92,19 @@ class LocalIntents(unittest.TestCase):
             # These words do not negate.
             "不好意思，幫我全部加入", "不錯，全部加入", "沒問題，全部加入", "沒關係，連接所有設備",
             "不同房間的裝置全部加入", "不管是什麼品牌，全部加入", "不止印表機，全部加入", "特別把已授權裝置全部加入",
-            "別的已授權裝置也全部加入", "个别加入所有设备", "加入開關、門禁等等所有裝置", "免設定的裝置全部加入",
-            "是否可以全部加入", "no problem, add all devices", "no worries, add approved devices",
+            "別的已授權裝置也全部加入", "加入開關、門禁等等所有裝置", "免設定的裝置全部加入",
+            "是否可以全部加入", "是否能全部加入", "no problem, add all devices", "no worries, add approved devices",
+            # English next to Chinese, and other verbs and word orders.
+            "幫我connect all devices", "幫我add all devices", "add all devices in one pass",
+            "Can you set all devices up?", "link all devices",
         ))
         self.check("scan", (
             "有沒有可以加入的裝置", "不知道有哪些裝置可以加入", "可不可以掃描設備？", "扫描设备",
             "會不會漏掉哪些裝置可以加入", "需不需要先掃描設備",
+            # Not sure what exists is a reason to scan.
+            "不確定有哪些裝置，幫我掃描", "不確定有哪些裝置可以加入", "不清楚有哪些裝置可以加入",
+            # Describing devices is not removing or refusing them.
+            "有哪些裝置還沒加入？", "scan for unpaired devices", "find disconnected devices",
         ))
 
     def test_asking_whether_to_add_is_not_a_request(self):
@@ -96,6 +112,8 @@ class LocalIntents(unittest.TestCase):
         self.check("help", (
             "要不要全部加入？", "要不要加入所有裝置", "會不會自動加入已授權裝置？", "全部加入會不會有問題？",
             "需不需要全部加入", "加不加入所有裝置有什麼差別？", "会不会自动加入？",
+            "需要不需要加入所有裝置？", "加入不加入所有裝置？", "應該不應該全部加入", "是否要全部加入",
+            "不確定是否該全部加入", "我不確定要不要全部加入",
             # Only the literal reply confirms, never a question or another script.
             "確不確認加入", "确认加入",
         ))
@@ -104,5 +122,7 @@ class LocalIntents(unittest.TestCase):
         # Pinned conservative misses: the request is refused and the user asks again.
         self.check("cancel", (
             "我不會手動設定，幫我自動加入已授權裝置", "不是只加一台，要加入所有裝置", "不得不全部加入",
-            "不確定有哪些裝置可以加入", "why not add them all", "not sure what is available, scan",
+            "why not add them all", "not sure what is available, scan",
+            # 個別 refuses so that 這個別加 does.
+            "个别加入所有设备", "個別加入所有裝置",
         ))

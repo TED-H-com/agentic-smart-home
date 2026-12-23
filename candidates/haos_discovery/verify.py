@@ -652,6 +652,8 @@ async def release(directory):
                 ("禁止全部加入", "zh-Hant", "已取消"), ("不允許全部加入", "zh-Hant", "已取消"),
                 ("forbid adding all devices", "en", "cancelled"), ("清除所有裝置", "zh-Hant", "試試"),
                 ("clear all devices", "en", "Try scan home"), ("要不要全部加入？", "zh-Hant", "試試"),
+                ("這個別加，其他全部加入", "zh-Hant", "已取消"), ("prevent adding all devices", "en", "cancelled"),
+                ("don't连接所有设备", "zh-Hant", "已取消"), ("turn auto-add off for all devices", "en", "Try scan home"),
             ):
                 thread, _ = await talk("add approved devices")
                 assert local.pending
@@ -922,6 +924,34 @@ async def release(directory):
             assert "1 loaded" in summary and loaded.await_count == 1, summary
         assert untouched not in progress() and entries.async_entry_for_domain_unique_id("ipp", "private-id-193")
         assert {opened, late} <= progress() and printers() == entered + 1
+        # Opened while an earlier device of the same batch is still being set up.
+        ahead, behind = await printer(195), await printer(196)
+        started.clear()
+        release.clear()
+        with (
+            patch(setup, side_effect=held),
+            patch("custom_components.agentic_discovery.ITEM_SECONDS", 1),
+        ):
+            thread, proposal = await talk("add approved devices")
+            assert proposal.startswith("Add 2 (ipp)?"), proposal
+            batch = asyncio.create_task(talk("confirm add", thread))
+            await asyncio.wait_for(started.wait(), 10)
+            await flow.async_configure(behind)
+            _, summary = await asyncio.wait_for(batch, 10)
+            assert "1 uncertain, 0 not submitted, 1 for manual review" in summary, summary
+            # A reload while that setup still runs: the new instance does not
+            # call its predecessor's submission an opened discovery.
+            hint = entry.runtime_data.snapshot().opened
+            assert await asyncio.wait_for(entries.async_reload(entry.entry_id), 10)
+            assert ahead in progress() and entry.runtime_data.snapshot().opened == hint, hint
+            local = conversation.async_get_agent(hass, entry.entry_id)
+            model = await llm.async_get_api(hass, DOMAIN, context)
+            _, reply = await talk("scan home")
+            assert f"Already opened, so not added automatically: {hint}." in reply, reply
+            release.set()
+            await hass.async_block_till_done()
+        assert ahead not in progress() and behind in progress() and printers() == entered + 2
+        assert isinstance(local, HomeAgent)
         print("PASS: a discovery opened in settings is never added automatically; untouched ones are")
 
         # Outside SUPPORTED the replies and the settings page name the reason.
