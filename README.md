@@ -20,10 +20,10 @@
 
 ## 安裝
 
-需要管理員帳號。在 Home Assistant 的終端機（Terminal & SSH App）貼上這一行。它會下載 v0.12.1、核對檔案完整、解壓到設定目錄、移除 `custom_components` 的群組與其他使用者寫入權限，並重新啟動 Core：
+需要管理員帳號。在 Home Assistant 的終端機（Terminal & SSH App）貼上這一行。它會下載 v0.12.1、核對檔案完整、解壓到設定目錄、移除 `custom_components` 資料夾本身與本整合資料夾的群組與其他使用者寫入權限（其他整合的資料夾不變），並重新啟動 Core：
 
 ```sh
-cd /tmp && curl -fsSL -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.1/agentic-discovery.zip -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.1/SHA256SUMS && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config && chmod -R go-w /config/custom_components && ha core restart
+cd /tmp && curl -fsSL -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.1/agentic-discovery.zip -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.1/SHA256SUMS && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config && chmod go-w /config/custom_components && chmod -R go-w /config/custom_components/agentic_discovery && ha core restart
 ```
 
 若 Home Assistant 無法從 GitHub 下載，請在另一台電腦下載 `agentic-discovery.zip` 與 `SHA256SUMS`，放到 Home Assistant 的同一個資料夾（例如用 Samba share App 放到 `/share`），在終端機 `cd` 到該資料夾，再從 `sha256sum -c SHA256SUMS` 開始執行這一行的其餘部分。
@@ -144,10 +144,10 @@ Agentic Smart Home lets the built-in AI assistant of stock Home Assistant OS rev
 
 ### Install
 
-As an administrator, paste this line into the Home Assistant terminal (Terminal & SSH App). It downloads v0.12.1, checks the file, extracts it into the configuration directory, removes group and other write permission from `custom_components` and restarts Core:
+As an administrator, paste this line into the Home Assistant terminal (Terminal & SSH App). It downloads v0.12.1, checks the file, extracts it into the configuration directory, removes group and other write permission from the `custom_components` folder itself and from this integration’s folder (other integrations’ folders stay as they are) and restarts Core:
 
 ```sh
-cd /tmp && curl -fsSL -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.1/agentic-discovery.zip -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.1/SHA256SUMS && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config && chmod -R go-w /config/custom_components && ha core restart
+cd /tmp && curl -fsSL -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.1/agentic-discovery.zip -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.1/SHA256SUMS && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config && chmod go-w /config/custom_components && chmod -R go-w /config/custom_components/agentic_discovery && ha core restart
 ```
 
 If Home Assistant cannot download from GitHub, download `agentic-discovery.zip` and `SHA256SUMS` on another computer and copy both into one folder on Home Assistant (for example `/share` with the Samba share App). In the terminal, `cd` into that folder and run the rest of the line, starting at `sha256sum -c SHA256SUMS`.
