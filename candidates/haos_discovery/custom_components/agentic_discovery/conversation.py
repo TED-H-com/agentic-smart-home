@@ -132,6 +132,17 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
         finally:
             if self._turns.get(key) is turn:
                 del self._turns[key]
+        if action == "advice":
+            # Worry or a question about adding gets the safeguards, never a proposal.
+            off = adding_off(zh)
+            if zh:
+                return ("加入只處理你在設定裡授權的類別中、不需要帳號密碼的裝置。我會先說要加入幾筆、哪些類別，"
+                        "你在 90 秒內回覆「確認加入」才會開始；回覆「取消」或不回覆就不會加入。"
+                        f"想先看看有哪些，可以說「掃描家裡的設備」。{off}")
+            off = f" {off}" if off else ""
+            return ("Adding covers only devices that need no credentials, in the families you approved in Settings. "
+                    "I first say how many and which families, and start only if you reply “confirm add” within "
+                    f"90 seconds; “cancel” or no reply adds nothing. To see what is there first, say scan home.{off}")
         if action == "connect":
             inventory = api.snapshot()
             ready = inventory.ready
