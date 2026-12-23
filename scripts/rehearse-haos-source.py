@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Build an offline layout rehearsal, not an installable release asset."""
+"""Preview / 試演模式: build an offline layout rehearsal, not an installable release asset.
+
+The released integration is packaged by scripts/package-discovery.sh. This tool
+only rehearses the source layout of the read-only candidate. It never uploads,
+tags or changes an installed package.
+"""
 
 import argparse
 import hashlib
@@ -7,6 +12,7 @@ import json
 import re
 import stat
 import subprocess
+import sys
 from io import BytesIO
 from pathlib import Path
 from zipfile import ZipFile, ZipInfo
@@ -140,7 +146,7 @@ def verify_source_zip(source, files):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("commit", help="Full SHA of a commit containing the candidate and draft metadata")
     parser.add_argument("archive", type=Path, help="ZIP path to create or verify")
     parser.add_argument(
@@ -148,6 +154,7 @@ def main():
         help="Verify a Git-generated source ZIP against this rehearsal projection",
     )
     args = parser.parse_args()
+    print("Preview / 試演模式: rehearsal output only. Do not install or publish this archive.", file=sys.stderr)
     files = collect(args.commit)
     if args.verify_source_zip:
         verify_source_zip(args.archive, files)

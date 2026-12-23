@@ -1,18 +1,18 @@
-# 開發預覽 / Developer preview
+# Preview 0.1.1 / 開發預覽
 
-僅在可拋棄的原版 Home Assistant OS 測試機上驗證。請勿當成正式版本安裝。
+這個 App 是 Preview：只有唯讀狀態頁，沒有裝置權限，不保存資料。僅在可拋棄的原版 Home Assistant OS 測試機上驗證，請勿當成正式功能安裝。盤點與加入裝置的正式功能在 [Agentic Home Discovery 整合](https://github.com/TED-H-com/agentic-smart-home#readme)，不需要這個 App。
 
 1. 在 **設定 → Apps → App 商店** 新增自訂儲存庫：`https://github.com/TED-H-com/agentic-smart-home`（網址後面不用加分支）。
-2. 找到 Agentic Smart Home，按「安裝」再「啟動」。如果商店沒看到，先確認儲存庫已成功新增；不要為了安裝改動權限或保護模式。
+2. 找到 Agentic Smart Home (Preview)，按「安裝」再「啟動」。如果商店沒看到，先確認儲存庫已成功新增；不要為了安裝改動權限或保護模式。
 3. 用管理員帳號在 App 資訊頁按 **Open Web UI（開啟 Web UI）**。這是最快的方式，不需要先更改設定。想固定放在側邊欄時，再開啟 **Show in sidebar（顯示在側邊欄）**。
 4. 畫面應顯示「App 已啟動」，而非「已連接設備」。如失敗，先在 App 資訊頁查看日誌。不需設定權杖、公開連接埠或啟用主機權限。
 5. 停止再啟動後應可重新開啟；解除安裝不應影響既有設備或自動化。
 
-This experimental app only serves a read-only setup/status screen through Home Assistant Ingress. There is no account setup, device access, external agent connection, persistent state, or VM to configure.
+This Preview app only serves a read-only setup/status screen through Home Assistant Ingress. There is no account setup, device access, external agent connection, persistent state, or VM to configure.
 
-[原版 amd64 HAOS 18.4 已驗證上述網址與瀏覽器流程](https://github.com/TED-H-com/agentic-smart-home/actions/runs/49011745412/job/150752434751)。曾用帶 `#分支` 網址安裝的測試版會被 HAOS 視為另一個 App，不是原地升級；如需切換，請只在隔離測試機移除舊測試版，再用上述網址安裝。這個版本沒有裝置設定需要移轉。
+[原版 amd64 HAOS 18.4 已用 0.1.0 驗證上述網址與瀏覽器流程](https://github.com/TED-H-com/agentic-smart-home/actions/runs/49011745412/job/150752434751)。0.1.1 改為可同時處理最多 16 條連線，已通過單元測試與容器建置，尚未在 HAOS 重跑這項驗收。曾用帶 `#分支` 網址安裝的測試版會被 HAOS 視為另一個 App，不是原地升級；如需切換，請只在隔離測試機移除舊測試版，再用上述網址安裝。這個版本沒有裝置設定需要移轉。
 
-**English quick start:** In **Settings → Apps → App store**, add `https://github.com/TED-H-com/agentic-smart-home` as a custom repository. Install and start Agentic Smart Home, then choose **Open Web UI** on the App info page. The sidebar shortcut is optional.
+**English quick start:** In **Settings → Apps → App store**, add `https://github.com/TED-H-com/agentic-smart-home` as a custom repository. Install and start Agentic Smart Home (Preview), then choose **Open Web UI** on the App info page. The sidebar shortcut is optional.
 
 ## 開發驗收 / Developer acceptance
 
