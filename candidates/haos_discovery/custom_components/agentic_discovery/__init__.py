@@ -414,6 +414,8 @@ class DiscoveryAPI(llm.API):
         families = Counter(item.domain for item in inventory.ready)
         return llm.ToolResult(data={
             **self.counts(inventory),
+            # Approved-family entries of "manual" that someone already opened in Settings.
+            "opened": inventory.opened,
             "unapproved": dict(inventory.unapproved),
             "supported_core": supported(), "protocols": self.protocols(),
             "by_integration": {key: families[key] for key in RULES},
@@ -422,7 +424,10 @@ class DiscoveryAPI(llm.API):
 
 class Scan(llm.Tool):
     name = "scan_home"
-    description = "Count registered devices, pending discovery flows and eligible confirmations."
+    description = (
+        "Count registered devices, pending discovery flows, eligible confirmations and approved"
+        " discoveries someone already opened in Settings, which must be finished by hand."
+    )
     integration = DOMAIN
     annotations = llm.ToolAnnotations(read_only=True, destructive=False, idempotent=True, open_world=False)
 
