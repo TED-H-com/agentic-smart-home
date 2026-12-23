@@ -1,15 +1,177 @@
 # Agentic Smart Home
 
-想在原版 Home Assistant OS 裡用 AI 管理家裡，不必先架第二台 VM。Agentic Smart Home 正朝這個方向開發：從 Home Assistant 開啟，先看懂連線狀態，再由你決定哪些設備可以讀取或操作。
+在原版 Home Assistant OS 裡，讓內建的 AI 助理盤點家中還沒設定的裝置，經你核對後交給 Home Assistant 完成加入。不需要第二台 VM，文字操作不需要模型金鑰。
 
-**目前是開發預覽，尚未發佈正式版。** [HAOS 原生預覽 PR #150](https://github.com/TED-H-com/agentic-smart-home/pull/150) 只有安裝與唯讀狀態頁，不連設備、不接模型、不改設定。已在隔離的原版 HAOS 18.4 驗證 [amd64 從預設儲存庫安裝與瀏覽器流程](https://github.com/TED-H-com/agentic-smart-home/actions/runs/49011745412/job/150752434751) 及 [arm64 安裝、入口、重啟與移除](https://github.com/TED-H-com/agentic-smart-home/actions/runs/49007619516/job/150738825753)。arm64 的證據來自相同 App 程式的預覽分支；尚未驗證 arm64 的預設來源或版本升級。
+**目前版本 v0.12.0** · [下載安裝檔](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.0/agentic-discovery.zip) · [雙語操作示範](https://ted-h-com.github.io/agentic-smart-home/) · [版本紀錄](CHANGELOG.md) · [English](#english)
 
-### 我該從哪裡開始？
+## 這個版本包含什麼
 
-- **想協助測試：** 在隔離的 HAOS 測試機照 [開發預覽安裝步驟](agentic_smart_home/DOCS.md) 操作。不用建第二台 VM 或設定 MCP。
-- **已經在跑 Hermes VM：** [舊版部署指南](docs/DEPLOY.md) 和 [MCP 權限說明](ha-mcp/README.md) 仍保留。這不是新版的安裝前提，也不需要為了新版先遷移。
-- **找更早的自製 Host OS：** 見[封存說明](docs/ARCHIVE.md)。
+| 項目 | 狀態 | 說明 |
+| --- | --- | --- |
+| **Agentic Home Discovery** 整合 | 正式 | 盤點、類別授權、加入、核對與診斷。 |
+| **Agentic Home** 本機對話代理 | 正式 | 中文與英文，在 Home Assistant 內執行，不需要模型金鑰。 |
+| 外部 AI 模型工具 `scan_home`、`connect_home` | Preview | 加入功能預設關閉，須在整合設定手動開啟。 |
+| Matter、Zigbee、藍牙配對引導 | Preview | 只指引你到原生配對畫面。 |
+| 側邊欄 App（唯讀狀態頁） | Preview | 沒有裝置權限，不保存資料。[安裝步驟](agentic_smart_home/DOCS.md) |
+
+**Preview** 表示已通過模擬測試，但尚未在實體設備或付費模型帳戶驗證。介面、對話回覆與文件都會標示 Preview。
+
+**加入裝置僅在 Home Assistant Core 2026.12.2 與 2026.12.3 啟用。** 其他版本可以安裝、盤點與核對，但不會送出任何設定。
+
+## 安裝
+
+需要管理員帳號。在 Home Assistant 的終端機（Terminal & SSH App）貼上這一行。它會下載 v0.12.0、核對檔案完整、解壓到設定目錄並重新啟動 Core：
+
+```sh
+cd /tmp && curl -fsSL -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.0/agentic-discovery.zip -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.0/SHA256SUMS && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config && ha core restart
+```
+
+也可以手動安裝：下載 [agentic-discovery.zip](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.0/agentic-discovery.zip)，解壓到 HA 設定目錄，確認有 `/config/custom_components/agentic_discovery/manifest.json`，再重新啟動 Core。
+
+接著二選一：
+
+- **在 Home Assistant 介面：**「設定 → 裝置與服務 → 新增整合」搜尋 **Agentic Home Discovery**，類別先留空。
+- **用一行指令：** 在任何能連到 Home Assistant 的電腦取得這個專案，然後執行下列指令。它會先建立備份，以未授權任何類別的狀態加入整合，再做唯讀檢查。檢查失敗會自動移除。
+
+  ```sh
+  cp .env.example .env    # 填入 HA_URL 與管理員的長效存取權杖 HA_TOKEN
+  python3 scripts/enable-discovery.py
+  ```
+
+  `--status` 只做唯讀檢查，`--rollback` 移除整合。已經加入的裝置不受影響。
+
+最後在語音助理設定選擇 **Agentic Home** 作為對話代理。
+
+## 使用
+
+1. 問「掃描家裡的設備」，查看已登錄裝置與待設定流程。若顯示「未授權類別（IPP × 2）」，代表有兩筆 IPP 流程尚未取得類別授權。「重新探索」會透過 HA 的 Zeroconf 查詢 2 秒，兩次之間至少間隔 30 秒。
+2. **僅在可信任網路授權。** 在整合設定勾選 IPP、WLED、Shelly 或 Yeelight。授權涵蓋同類別的合格流程，包含未來出現的陌生裝置。
+3. 說「全部加入」，核對數量與類別，在同一對話 90 秒內回覆「確認加入」或「取消」。一次最多 128 筆。只有提議當下的裝置會被加入，之後才出現的需要另提要求。「掃描並全部加入」會先重新探索，剛探索過請改說「全部加入」。
+4. 想自己挑選時，儲存授權後重新開啟整合設定，核對識別碼末六碼，再選取最多 16 台。也可以單獨勾選「只重新探索裝置」。
+5. 說「驗證設定」，或在整合選單下載診斷檔，核對已載入的設定與關聯的裝置。實機是否連線請到裝置頁確認。
+
+```text
+HA 原生探索與 mDNS → 待設定流程 → 管理員與類別授權
+                                     ↓
+本機 Assist 提議與確認 ／ 設定頁逐台勾選 ／ 外部 AI 模型工具（Preview，預設關閉）
+                                     ↓
+逐筆核對授權、身分與步驟 → Core 建立設定項目 → 登錄核對
+```
+
+### 確認與停止的規則
+
+- 只有明確的「確認加入」算同意。問句（「確認加入？」）、拒絕（「請勿全部加入」）或相反的要求（「移除所有裝置」）都會撤回提議。其他助理在同一段對話插話，提議也會失效。
+- 送出每一台之前，會重新確認類別授權、提出要求的管理員仍然有效、工作階段未被登出。清空類別、關閉設定對話框或重新載入整合，都會停止尚未送出的裝置。已送交 Core 的設定仍可完成。
+- 每筆最多等候 15 秒，整批共用 30 秒。遇到 `uncertain`（結果未知）或 `created_not_loaded`（已建立但未載入），先到「裝置與服務」查核，再處理 `remaining`。
+
+### Preview 功能
+
+- **外部 AI 模型工具。** 相容的對話代理可啟用名為「Agentic Home Discovery (Preview)」的工具。`scan_home` 只回傳統計。`connect_home` 預設不提供，須在整合設定開啟「Preview：允許外部 AI 模型加入裝置」。開啟後模型每次可直接送出最多 16 筆，沒有第二次確認，也不接受任何參數。設定頁與本機對話不受這個開關影響。
+- **配對引導。** 問「配對 Matter」、「配對 Zigbee」或「配對藍牙」會得到前往原生配對畫面的指引。請只在 HA 的配對畫面輸入配對碼。
+- **側邊欄 App。** 獨立的唯讀狀態頁，可與整合分開安裝，不是使用整合的前提。
+
+[安裝、授權與復原手冊](docs/HAOS-DISCOVERY.md)
+
+## 核對加入結果
+
+管理員可在整合選單下載診斷檔。查看 `data.discovery.unapproved` 的未授權類別、`data.verification.loaded` 的已載入筆數、`data.verification.linked` 的關聯裝置數，以及 `data.external_tools` 是否開啟。診斷檔不含裝置名稱或識別碼。兩個流程若共用識別碼（大小寫不同也算），系統會暫停自動加入。確認前消失的裝置會列入「需核對」。
+
+已知限制：若曾在 HA 原生畫面開啟某筆探索，之後裝置離線，該筆流程仍留在待設定清單，可能隨批次加入，結果會回報為 `created_not_loaded`。加入前請先略過不要的探索。
+
+## 驗證與量測
+
+每個合併到 `main` 的變更與每個版本標籤，都要通過同一道[發佈檢查](https://github.com/TED-H-com/agentic-smart-home/actions/workflows/ci.yml)。兩版 Core（2026.12.2、2026.12.3）各自執行：
+
+- 離線整合情境：模擬四類裝置、藍牙廣播與外部模型串流。單次確認加入 17 筆 IPP，排除提議後才出現的第 18 筆。邊界測試涵蓋外部工具 17 筆只送 16 筆、設定頁拒絕 17 筆、本機對話 129 筆只提議 128 筆。
+- Chromium 驗收：全新帳號登入、一行啟用指令（含備份）、整合頁、雙語 Assist、設定與診斷。隔離網路上的虛擬印表機經 mDNS 被發現，由原生 IPP 驅動加入，重啟後同一感測器仍回報 `idle`。最後執行狀態檢查與復原。
+- 所有 Python 檔的 Lint 與型別檢查，規則寫在 [pyproject.toml](pyproject.toml)。
+
+住宅實機、住家網路和外部模型帳戶尚未驗證。
+
+| 本機量測 | 原始中位數 | 目前中位數 |
+| --- | ---: | ---: |
+| 512 筆模擬探索流程產生設定表單，31 次 | 13.946 ms | 7.035 ms |
+| 另一條連線停滯 250 ms 時，回環介面 GET /healthz，7 次 | 253.488 ms | 1.583 ms |
+| 從同一份七檔投影收集 Git 內容，31 次 | 50.139 ms | 33.076 ms |
+
+設定頁共用一份探索清單，免除 512 次逐項讀取。App 的 Ingress 最多同時處理 16 條連線。封裝改用 Git 批次讀取，子程序從 9 個降到 3 個。以上是本機測試結果，不代表家庭網路延遲。
+
+### 自己重跑
+
+從專案根目錄執行。需要 Docker。
+
+```sh
+python3 -m unittest discover -s tests                   # 不需要 Core 的測試
+docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+  -v "$PWD/candidates/haos_discovery:/candidate:ro" --entrypoint python3 \
+  ghcr.io/home-assistant/home-assistant:2026.12.3 /candidate/verify.py
+scripts/check-python.sh <已備妥虛擬環境的 Core 原始碼目錄>   # Lint 與型別
+scripts/package-discovery.sh > agentic-discovery.zip    # 產生與 Release 相同的安裝檔
+```
+
+瀏覽器驗收與發佈步驟見[手冊](docs/HAOS-DISCOVERY.md#離線驗證與瀏覽器驗收)。
+
+## 其他產品線
+
+- **側邊欄 App（Preview）：** [安裝步驟](agentic_smart_home/DOCS.md)。已在隔離的原版 HAOS 18.4 以 0.1.0 驗證 [amd64 安裝與瀏覽器流程](https://github.com/TED-H-com/agentic-smart-home/actions/runs/49011745412/job/150752434751) 及 [arm64 安裝、入口、重啟與移除](https://github.com/TED-H-com/agentic-smart-home/actions/runs/49007619516/job/150738825753)。0.1.1 改為可同時處理多條連線，尚未在 HAOS 重跑這兩項驗收。
+- **Hermes VM：** [舊版部署指南](docs/DEPLOY.md) 和 [MCP 權限說明](ha-mcp/README.md) 仍保留，不是新版的安裝前提。
+- **更早的自製 Host OS：** 見[封存說明](docs/ARCHIVE.md)。
+
+## 授權
+
+保留所有權利，尚未開源授權。原始碼公開供閱讀與評估。在選定授權條款之前，未授予重製、修改或散布的權利。
 
 ## English
 
-Agentic Smart Home is being redesigned as an app for stock Home Assistant OS, without a companion VM. The [developer preview](https://github.com/TED-H-com/agentic-smart-home/pull/150) opens a read-only status screen in Home Assistant. It does not connect to devices or AI providers and is not a production release. See the [preview installation steps](agentic_smart_home/DOCS.md) for a disposable HAOS instance. For existing Hermes VM deployments, see the [legacy deployment docs](docs/DEPLOY.md).
+Agentic Smart Home lets the built-in AI assistant of stock Home Assistant OS review devices that Home Assistant has found but not set up, and add them after you confirm. No companion VM and no model key for text.
+
+**Current release: v0.12.0** · [Download](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.0/agentic-discovery.zip) · [Live demo](https://ted-h-com.github.io/agentic-smart-home/?lang=en) · [Changelog](CHANGELOG.md)
+
+| Part | Status | Notes |
+| --- | --- | --- |
+| **Agentic Home Discovery** integration | Released | Count, approve families, add, verify, diagnostics. |
+| **Agentic Home** local conversation agent | Released | English and Chinese, runs inside Home Assistant, no model key. |
+| External AI model tools `scan_home`, `connect_home` | Preview | Adding is off until you turn it on in the integration settings. |
+| Matter, Zigbee and Bluetooth pairing guidance | Preview | Points you to the native pairing screens. |
+| Sidebar App (read-only status page) | Preview | No device permissions, no stored data. [Steps](agentic_smart_home/DOCS.md) |
+
+**Preview** means it passed simulated tests but has not been verified on physical devices or paid model accounts. The interface, replies and documents label it.
+
+**Adding devices is enabled only on Home Assistant Core 2026.12.2 and 2026.12.3.** Other versions can install, count and verify, and never submit a setup.
+
+### Install
+
+As an administrator, paste this line into the Home Assistant terminal (Terminal & SSH App). It downloads v0.12.0, checks the file, extracts it into the configuration directory and restarts Core:
+
+```sh
+cd /tmp && curl -fsSL -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.0/agentic-discovery.zip -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.0/SHA256SUMS && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config && ha core restart
+```
+
+Then add **Agentic Home Discovery** in Settings → Devices & services with no families selected. Or, from any computer that can reach Home Assistant, let one command do it. It makes a backup first, adds the integration with nothing approved, runs a read-only check and removes the entry again if the check fails:
+
+```sh
+cp .env.example .env    # set HA_URL and an administrator's long-lived token HA_TOKEN
+python3 scripts/enable-discovery.py
+```
+
+Use `--status` for a read-only check and `--rollback` to remove the integration. Choose **Agentic Home** as the conversation agent in your assistant settings.
+
+### Use
+
+Say “scan home” to count pending discoveries, or “refresh discovery” for a two-second Zeroconf request. Allow 30 seconds between refreshes. On trusted networks only, approve IPP, WLED, Shelly or Yeelight in the integration settings. A grant also covers future unknown devices of that family. Say “add approved devices”, check the count and families, then reply “confirm add” or “cancel” in the same thread within 90 seconds. One confirmation covers up to 128 targets and only those proposed. “Discover and add all” refreshes first, so use “add approved devices” right after a refresh. To pick up to 16 devices yourself, reopen the integration settings after saving permissions.
+
+Only a clear “confirm add” counts. A question, a refusal, the opposite request or another assistant answering in the same thread withdraws the proposal. Before each device the integration rechecks the grant, the administrator and the session. Clearing grants, closing the settings dialog or reloading the integration stops devices that were not submitted yet. Submitted work can still finish. Each setup gets at most 15 seconds within a 30-second batch wait. Check `uncertain` and `created_not_loaded` results in Devices & services. “Verify setup” and the diagnostics download report loaded entries and linked devices without device names. [Installation and recovery guide](docs/HAOS-DISCOVERY.md)
+
+Preview: compatible agents can enable the tool API named “Agentic Home Discovery (Preview)”. `scan_home` returns counts. `connect_home` is offered only after you turn on “Preview: let external AI models add devices”. It then submits up to 16 eligible entries per request without a second prompt and takes no arguments. “Pair Matter”, “pair Zigbee” and “pair Bluetooth” give guidance to the native pairing screens. Keep pairing codes out of chat.
+
+Known limitation: a discovery you once opened in Home Assistant stays pending after its device goes offline and can be included in a batch. The result is reported as `created_not_loaded`.
+
+### Verification
+
+Every change merged to `main` and every release tag passes the same [release gate](https://github.com/TED-H-com/agentic-smart-home/actions/workflows/ci.yml) on Core 2026.12.2 and 2026.12.3: offline scenarios with four simulated device families, boundary tests for the limits of 16 and 128, a fresh-owner Chromium run with the one-line enable command, a virtual printer found over mDNS and added through the native IPP driver, restart persistence, status check and rollback, plus lint and type checks from [pyproject.toml](pyproject.toml). Physical devices, home networks and paid providers remain unverified.
+
+Local medians: preparing the form for 512 simulated flows fell from 13.946 to 7.035 ms over 31 runs. The loopback health check behind a 250 ms stalled connection improved from 253.488 to 1.583 ms over 7 runs. Collecting 7 Git blobs fell from 50.139 to 33.076 ms over 31 runs.
+
+### License
+
+All rights reserved. No open-source license has been chosen yet. The source is public for reading and evaluation only.

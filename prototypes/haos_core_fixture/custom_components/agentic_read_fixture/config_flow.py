@@ -1,9 +1,12 @@
 """The fixture uses Core's native entity selector, not a new picker."""
 
 import probatio
-
 from homeassistant.config_entries import (
-    ConfigEntry, ConfigEntryState, ConfigFlow, OptionsFlow, UnknownEntry,
+    ConfigEntry,
+    ConfigEntryState,
+    ConfigFlow,
+    OptionsFlow,
+    UnknownEntry,
 )
 from homeassistant.core import callback
 from homeassistant.helpers.selector import EntitySelector, EntitySelectorConfig

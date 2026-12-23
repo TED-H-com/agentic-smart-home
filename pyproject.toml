@@ -1,0 +1,58 @@
+# Lint and type rules for every tracked Python module. This is not a Python
+# package: nothing is built or installed from this file.
+#
+#   scripts/check-python.sh <Core checkout>   lint + types (the CI command)
+#   python3 -m unittest discover -s tests     tests without Core
+#
+# The tools come from the virtualenv of the pinned Home Assistant Core
+# checkout, so the versions below are the ones Core 2026.12 itself uses.
+
+[tool.ruff]
+required-version = "==0.17.5"
+target-version = "py314"
+
+[tool.ruff.lint]
+# Ruff's defaults stay on. Each family below is enforced in full, because a
+# finding in any of them is a likely defect and not a matter of taste.
+extend-select = [
+  "F",            # undefined names, unused imports and variables
+  "E4", "E7", "E9", # misplaced imports, ambiguous statements, syntax errors
+  "W",            # invalid escapes and other parser warnings
+  "B",            # likely bugs: mutable defaults, lost exceptions, late binding
+  "BLE",          # except clauses that swallow everything
+  "ASYNC",        # blocking calls and missing timeouts in coroutines
+  "PLE", "PLW",   # pylint errors and warnings
+  "RUF",          # unused awaits, dangling tasks, mutable class defaults
+  "UP",           # syntax older than the Python 3.14 target
+  "SIM", "PIE", "RET", "C4", "PERF", "FURB", # code that hides its intent
+  "PYI",          # type-hint mistakes
+  "DTZ",          # naive datetimes
+  "LOG", "G",     # logging calls that drop or misformat arguments
+  "A",            # shadowed builtins
+  "I",            # import order
+]
+ignore = [
+  # Replies and tests are bilingual. Full-width punctuation is the text itself.
+  "RUF001", "RUF003",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Acceptance scripts poll a running Core until a deadline. There is no event
+# to wait on from outside Core.
+"**/verify.py" = ["ASYNC110"]
+
+[tool.mypy]
+python_version = "3.14"
+explicit_package_bases = true
+follow_imports = "silent"
+check_untyped_defs = true
+warn_unused_ignores = true
+# The Core checkout is added through MYPYPATH by scripts/check-python.sh.
+mypy_path = "$MYPY_CONFIG_FILE_DIR/candidates/haos_discovery"
+
+# Lab-only libraries. They ship in the Core container or in the browser
+# virtualenv, not in the Core test environment that runs mypy. Every other
+# import must resolve.
+[[tool.mypy.overrides]]
+module = ["playwright.*", "pyipp.*"]
+ignore_missing_imports = true

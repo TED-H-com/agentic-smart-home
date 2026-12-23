@@ -1,21 +1,31 @@
 """Exercise actual Home Assistant Core using only a throwaway configuration."""
 
 import asyncio
-from html import unescape
-from pathlib import Path
 import shutil
 import tempfile
+from html import unescape
+from pathlib import Path
 from unittest.mock import patch
 
 from homeassistant.bootstrap import async_setup_hass
-from homeassistant.config_entries import SOURCE_RECONFIGURE, SOURCE_USER, ConfigEntryState
+from homeassistant.config_entries import (
+    SOURCE_RECONFIGURE,
+    SOURCE_USER,
+    ConfigEntryState,
+)
 from homeassistant.const import (
-    ATTR_DEVICE_CLASS, ATTR_UNIT_OF_MEASUREMENT, STATE_UNAVAILABLE, STATE_UNKNOWN,
-    UnitOfTemperature, __version__,
+    ATTR_DEVICE_CLASS,
+    ATTR_UNIT_OF_MEASUREMENT,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+    UnitOfTemperature,
+    __version__,
 )
 from homeassistant.data_entry_flow import FlowResultType, InvalidData, UnknownFlow
-from homeassistant.helpers import entity_registry as er, translation
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import translation
 from homeassistant.runner import RuntimeConfig, create_event_loop
+from zeroconf import IPVersion
 
 DOMAIN = "agentic_read_fixture"
 PLATFORM = "agentic_fixture_source"
@@ -26,6 +36,12 @@ async def verify(config_dir):
     assert hass is not None and not hass.config.recovery_mode
     try:
         await hass.async_start()
+        async with asyncio.timeout(15):
+            for domain in ("analytics", "marketplace"):
+                for item in hass.config_entries.async_entries(domain):
+                    while item.state in (ConfigEntryState.NOT_LOADED, ConfigEntryState.SETUP_IN_PROGRESS):
+                        await asyncio.sleep(0.05)
+                    assert item.state is ConfigEntryState.LOADED, (domain, item.state)
         registry = er.async_get(hass)
         selected = registry.async_get_or_create(
             "sensor", PLATFORM, "fixture_temp", suggested_object_id="fixture_temperature",
@@ -114,6 +130,7 @@ async def verify(config_dir):
                           side_effect=type(hass.states).get) as lookup:
             cancelled = await start_prompt()
             assert cancelled["type"] is FlowResultType.FORM
+            assert cancelled["description_placeholders"] is not None
             assert unescape(cancelled["description_placeholders"]["sensor"]) == selected.original_name
             assert cancelled["description_placeholders"]["sensor"] != selected.original_name
             for _ in range(2):
@@ -145,6 +162,7 @@ async def verify(config_dir):
             lookup.assert_not_called()
             result = await options.async_configure(flow_id, {})
             assert result["reason"] == "read_complete"
+            assert result["description_placeholders"] is not None
             assert unescape(result["description_placeholders"]["sample"]) == "23 °C"
             try:
                 await options.async_configure(flow_id, {})
@@ -197,6 +215,7 @@ async def verify(config_dir):
                 prompt = await start_prompt()
                 lookup.assert_not_called()
                 result = await options.async_configure(prompt["flow_id"], {})
+                assert result["description_placeholders"] is not None
                 assert unescape(result["description_placeholders"]["sample"]) == expected
                 lookup.assert_called_once_with(hass.states, selected.entity_id)
 
@@ -327,10 +346,12 @@ async def verify(config_dir):
             lookup.assert_not_called()
 
             new_prompt = await options.async_init(entry.entry_id)
+            assert new_prompt["description_placeholders"] is not None
             assert unescape(new_prompt["description_placeholders"]["sensor"]) == "Office test thermometer"
             lookup.assert_not_called()
             new = await options.async_configure(new_prompt["flow_id"], {})
             assert new["reason"] == "read_complete"
+            assert new["description_placeholders"] is not None
             assert unescape(new["description_placeholders"]["sample"]) == "67.25 °F"
             lookup.assert_called_once_with(hass.states, source_b.entity_id)
         await hass.config_entries.async_remove(entry.entry_id)
@@ -348,7 +369,13 @@ def main():
         (config / "configuration.yaml").write_text("homeassistant: {}\n")
         (config / ".HA_VERSION").write_text(__version__)
         shutil.copytree(Path(__file__).parent / "custom_components", config / "custom_components")
-        with asyncio.Runner(loop_factory=create_event_loop) as runner:
+        # Docker --network none exposes only loopback. Keep the real shared
+        # Zeroconf sockets and lifecycle without joining the host network.
+        with (
+            patch("homeassistant.components.zeroconf._async_get_zc_args",
+                  return_value={"interfaces": ["127.0.0.1"], "ip_version": IPVersion.V4Only}),
+            asyncio.Runner(loop_factory=create_event_loop) as runner,
+        ):
             runner.run(verify(directory))
 
 

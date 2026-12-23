@@ -4,6 +4,7 @@ on:
     paths:
       - 'prototypes/haos_core_fixture/**'
       - '.github/workflows/core-read-fixture.yml'
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:

@@ -1,0 +1,417 @@
+"""Admin-only discovery and enrollment via Home Assistant's own flow manager."""
+
+import asyncio
+from collections import Counter
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from functools import partial
+from time import monotonic
+
+from homeassistant.components.http import KEY_HASS_REFRESH_TOKEN_ID
+from homeassistant.components.websocket_api import current_connection
+from homeassistant.config_entries import (
+    DEFAULT_DISCOVERY_UNIQUE_ID,
+    DISCOVERY_SOURCES,
+    ConfigEntry,
+    ConfigEntryState,
+    ConfigFlowResult,
+)
+from homeassistant.const import Platform, __version__
+from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType, UnknownFlow
+from homeassistant.exceptions import Unauthorized
+from homeassistant.helpers import device_registry, llm
+from homeassistant.helpers.http import current_request
+from homeassistant.loader import IntegrationNotLoaded, async_get_loaded_integration
+from homeassistant.util.json import JsonObjectType
+
+DOMAIN = "agentic_discovery"
+# These built-in confirmation steps create the entry on {}. Never advance
+# credentials, reauth, user-started, or arbitrary third-party config flows.
+RULES = {
+    "ipp": ("zeroconf_confirm", {"zeroconf"}),
+    "wled": ("zeroconf_confirm", {"zeroconf"}),
+    "shelly": ("confirm_discovery", {"zeroconf"}),
+    "yeelight": ("discovery_confirm", {"zeroconf", "ssdp", "dhcp", "homekit"}),
+}
+SUPPORTED = __version__ in {"2026.12.2", "2026.12.3"}
+BATCH_LIMIT = 16
+REVIEW_LIMIT = 128
+BATCH_SECONDS = 30
+ITEM_SECONDS = 15
+REFRESH_SECONDS = 2
+
+
+def _signed_out(hass: HomeAssistant) -> bool:
+    """Whether the browser or app session behind this call was revoked."""
+    token: str | None = None
+    if (connection := current_connection.get()) is not None:
+        token = connection.refresh_token_id
+    elif (request := current_request.get()) is not None:
+        token = request.get(KEY_HASS_REFRESH_TOKEN_ID)
+    return token is not None and hass.auth.async_get_refresh_token(token) is None
+
+
+@dataclass(frozen=True, slots=True)
+class Candidate:
+    flow_id: str
+    domain: str
+    source: str
+    unique_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class Inventory:
+    discovered: int
+    ready: dict[Candidate, ConfigFlowResult]
+    unapproved: Counter[str]
+
+    @property
+    def unapproved_label(self) -> str:
+        return ", ".join(f"{domain.upper()} × {count}" for domain, count in sorted(self.unapproved.items()))
+
+
+@dataclass(kw_only=True)
+class DiscoveryAPI(llm.API):
+    entry: ConfigEntry
+    attempted: set[str] = field(default_factory=set)
+    submitted_devices: set[tuple[str, str]] = field(default_factory=set)
+    busy: bool = False
+    next_refresh: float = 0
+    stopped: asyncio.Event = field(default_factory=asyncio.Event)
+    inflight: asyncio.Task[ConfigFlowResult] | None = None
+
+    def finished(self, item: Candidate, task: asyncio.Task[ConfigFlowResult]) -> None:
+        if self.inflight is task:
+            self.inflight = None
+        # Observe errors even after a chat disconnect.
+        if task.cancelled() or task.exception() is not None:
+            return
+        result = task.result()
+        # A slow driver can finish after the caller stopped waiting. Only a
+        # confirmed entry takes over the replay guard.
+        if result["type"] is FlowResultType.CREATE_ENTRY and result["result"].unique_id == item.unique_id:
+            self.submitted_devices.discard((item.domain, item.unique_id.casefold()))
+
+    def external(self) -> bool:
+        """Preview. External models may add devices only after an explicit opt-in."""
+        options = self.entry.options
+        return bool(SUPPORTED and options.get("domains") and options.get("external"))
+
+    async def async_get_api_instance(self, llm_context: llm.LLMContext) -> llm.APIInstance:
+        tools: list[llm.Tool] = [Scan(self)]
+        prompt = (
+            "Scan first. Report loaded entries separately from devices, "
+            "and direct manual setup to Settings > Devices & services. "
+            "Discovery is partial. Never ask for pairing secrets in chat."
+        )
+        if self.external():
+            tools.append(Connect(self))
+            prompt += " Only call connect_home on an explicit request to add all eligible devices."
+        else:
+            prompt += " This API cannot add devices. Adding is done in Settings or by the Agentic Home assistant."
+        return llm.APIInstance(api=self, llm_context=llm_context, tools=tools, api_prompt=prompt)
+
+    def current(self) -> bool:
+        return self.entry.state is ConfigEntryState.LOADED and self.entry.runtime_data is self
+
+    async def admin(self, context: llm.LLMContext) -> bool:
+        request = context.context
+        return bool(
+            request and request.user_id
+            and (user := await self.hass.auth.async_get_user(request.user_id))
+            and user.is_active and user.is_admin and not _signed_out(self.hass)
+        )
+
+    async def check_access(self, context: llm.LLMContext) -> None:
+        if not await self.admin(context) or not self.current():
+            raise Unauthorized(context=context.context)
+
+    def taken(self, domain: str) -> set[str]:
+        return {
+            entry.unique_id.casefold() for entry in self.hass.config_entries.async_entries(domain)
+            if isinstance(entry.unique_id, str)
+        }
+
+    def candidate(self, flow: ConfigFlowResult, known: dict[str, set[str]] | None = None) -> Candidate | None:
+        domain = flow["handler"]
+        source = flow["context"].get("source", "")
+        uid = flow["context"].get("unique_id")
+        if (
+            not SUPPORTED or domain not in RULES
+            or domain not in self.entry.options.get("domains", ())
+            or flow.get("step_id") != RULES[domain][0] or source not in RULES[domain][1]
+            or not isinstance(uid, str) or not uid or uid == DEFAULT_DISCOVERY_UNIQUE_ID
+            or flow["flow_id"] in self.attempted or (domain, uid.casefold()) in self.submitted_devices
+        ):
+            return None
+        # Core compares identities literally. One device may announce the
+        # same identifier in another letter case on a second service.
+        if known is None:
+            used = self.taken(domain)
+        else:
+            if domain not in known:
+                known[domain] = self.taken(domain)
+            used = known[domain]
+        if uid.casefold() in used:
+            return None
+        try:
+            if not async_get_loaded_integration(self.hass, domain).is_built_in:
+                return None
+        except IntegrationNotLoaded:
+            return None
+        return Candidate(flow["flow_id"], domain, source, uid)
+
+    def snapshot(self) -> Inventory:
+        pending = [
+            f for f in self.hass.config_entries.flow.async_progress()
+            if f["context"].get("source") in DISCOVERY_SOURCES
+        ]
+        # A second advertisement may replace a flow ID during driver setup.
+        # Neither a duplicate identity nor an uncertain write can be auto-retried.
+        identities = Counter(
+            (f["handler"], uid.casefold()) for f in pending
+            if isinstance(uid := f["context"].get("unique_id"), str)
+        )
+        known: dict[str, set[str]] = {}
+        if self.attempted:
+            self.attempted.intersection_update(f["flow_id"] for f in pending)
+        # Empty discovery windows do not settle an uncertain driver write.
+        # Only a confirmed entry can take over its replay guard.
+        ready = {
+            item: f for f in pending
+            if (item := self.candidate(f, known)) and identities[item.domain, item.unique_id.casefold()] == 1
+        }
+        disabled = RULES.keys() - self.entry.options.get("domains", ())
+        unapproved = Counter(f["handler"] for f in pending if f["handler"] in disabled)
+        return Inventory(len(pending), ready, unapproved)
+
+    async def enroll(
+        self, context: llm.LLMContext, reviewed: tuple[Candidate, ...] | None = None,
+        stop: Callable[[], bool] | None = None,
+    ) -> llm.ToolResult:
+        """Submit a reviewed batch, or an external model's unreviewed request."""
+        policy = self.entry.options
+        deadline = monotonic() + BATCH_SECONDS
+        await self.check_access(context)
+        if reviewed is None and not self.external():
+            return llm.ToolResult(data={"disabled": True, "loaded": 0}, error=True)
+        if self.busy or (self.inflight is not None and not self.inflight.done()):
+            return llm.ToolResult(data={"busy": True, "loaded": 0}, error=True)
+        self.busy = True
+        try:
+            inventory = self.snapshot()
+            eligible = inventory.ready
+            manual = inventory.discovered - len(eligible)
+            if reviewed is None:
+                ready = list(eligible)
+            else:
+                requested = dict.fromkeys(reviewed)
+                ready = [item for item in requested if item in eligible]
+            manager = self.hass.config_entries.flow
+            loaded = pending = uncertain = skipped = 0
+            limit = REVIEW_LIMIT if reviewed is not None else BATCH_LIMIT
+            for item in ready[:limit]:
+                if not await self.admin(context):
+                    raise Unauthorized(context=context.context)
+                # A reload, a saved policy or a closed dialog ends the batch
+                # and still reports what already loaded.
+                budget = deadline - monotonic()
+                if budget <= 0 or self.entry.options is not policy or not self.current() or (stop and stop()):
+                    break
+                try:
+                    matches = manager.async_progress_by_handler(
+                        item.domain, match_context={"unique_id": item.unique_id}
+                    )
+                    if len(matches) != 1 or self.candidate(matches[0]) != item:
+                        skipped += 1
+                        continue
+                    # Fence replays even on a timeout or caller cancellation.
+                    self.attempted.add(item.flow_id)
+                    self.submitted_devices.add((item.domain, item.unique_id.casefold()))
+                    # Core inserts an entry before first refresh and schedules
+                    # its save afterward. Only bound the wait, never that write.
+                    task = self.hass.async_create_task(
+                        manager.async_configure(item.flow_id, {}), "complete native discovery"
+                    )
+                    self.inflight = task
+                    task.add_done_callback(partial(self.finished, item))
+                except UnknownFlow:
+                    skipped += 1
+                    continue
+                # Waiting on the task leaves an already-submitted write with
+                # Core even if the caller disappears or our deadline expires.
+                done, _ = await asyncio.wait({task}, timeout=min(ITEM_SECONDS, budget))
+                if not done:
+                    uncertain += 1
+                    break
+                if task.cancelled():
+                    uncertain += 1
+                    continue
+                if (error := task.exception()) is not None:
+                    if isinstance(error, UnknownFlow):
+                        skipped += 1
+                    else:
+                        # Never echo driver exceptions to the model.
+                        uncertain += 1
+                    continue
+                result = task.result()
+                if result["type"] is not FlowResultType.CREATE_ENTRY:
+                    skipped += 1
+                    continue
+                created = result["result"]
+                if created.unique_id == item.unique_id:
+                    self.submitted_devices.discard((item.domain, item.unique_id.casefold()))
+                if created.state is ConfigEntryState.LOADED:
+                    loaded += 1
+                else:
+                    pending += 1
+            counts: JsonObjectType = {
+                "loaded": loaded, "created_not_loaded": pending, "uncertain": uncertain,
+                "manual": manual + skipped, "remaining": len(ready) - loaded - pending - uncertain - skipped,
+            }
+            if reviewed is not None:
+                counts["review_required"] = len(requested) - len(ready) + skipped
+            return llm.ToolResult(data=counts)
+        finally:
+            self.busy = False
+
+    async def refresh(self, context: llm.LLMContext) -> str:
+        """Prompt fresh advertisements on Core's shared mDNS cache and listener."""
+        await self.check_access(context)
+        if self.stopped.is_set() or "zeroconf" not in self.hass.config.components:
+            return "offline"
+        from homeassistant.components import zeroconf
+        from zeroconf import NotRunningException
+        from zeroconf.asyncio import AsyncServiceBrowser
+
+        if (now := monotonic()) < self.next_refresh:
+            return "cooldown"
+        self.next_refresh = now + 30
+        services = [
+            "_ipp._tcp.local.", "_ipps._tcp.local.", "_wled._tcp.local.",
+            "_miio._udp.local.", "_shelly._tcp.local.", "_http._tcp.local.",
+            "_matterc._udp.local.",
+        ]
+        try:
+            shared = await zeroconf.async_get_instance(self.hass)
+            # HA handles the responses. Do not retain or forward device names.
+            async with AsyncServiceBrowser(shared, services, handlers=[lambda **event: None]):
+                try:
+                    async with asyncio.timeout(REFRESH_SECONDS):
+                        await self.stopped.wait()
+                        return "offline"
+                except TimeoutError:
+                    pass
+        except (OSError, NotRunningException):
+            return "offline"
+        return "requested"
+
+    def verification(self) -> dict[str, int]:
+        """Check Core's registry after setup without reading household state."""
+        registry = device_registry.async_get(self.hass)
+        linked: set[str] = set()
+        loaded = unloaded = 0
+        for domain in (*RULES, "zha", "matter", "bluetooth"):
+            for entry in self.hass.config_entries.async_entries(domain, include_ignore=False):
+                if entry.state is not ConfigEntryState.LOADED:
+                    unloaded += 1
+                    continue
+                loaded += 1
+                # Core keeps the channels of a multi-channel device as child devices.
+                linked.update(
+                    device.id for device in (
+                        *device_registry.async_entries_for_config_entry(registry, entry.entry_id),
+                        *device_registry.async_child_entries_for_config_entry(registry, entry.entry_id),
+                    ) if not device.disabled
+                )
+        return {"loaded": loaded, "unloaded": unloaded, "linked": len(linked)}
+
+    def protocols(self) -> JsonObjectType:
+        """Distinguish installed integrations from live scanners and advertised devices."""
+        protocols: JsonObjectType = {}
+        for key in ("matter", "zha", "bluetooth"):
+            entries = self.hass.config_entries.async_entries(key, include_ignore=False)
+            protocols[key] = {
+                "configured": len(entries),
+                "loaded": sum(entry.state is ConfigEntryState.LOADED for entry in entries),
+            }
+        scanners = advertisements = None
+        if "bluetooth" in self.hass.config.components:
+            from homeassistant.components import bluetooth
+
+            scanners = bluetooth.async_scanner_count(self.hass, connectable=False)
+            advertisements = sum(1 for _ in bluetooth.async_discovered_service_info(self.hass, connectable=False))
+        ble = protocols["bluetooth"]
+        assert isinstance(ble, dict)
+        ble.update({"scanners": scanners, "advertisements": advertisements})
+        return protocols
+
+    def counts(self, inventory: Inventory) -> dict[str, int]:
+        discovered, ready = inventory.discovered, len(inventory.ready)
+        registry = device_registry.async_get(self.hass)
+        return {
+            "registered": len(registry.devices) + len(registry.child_devices),
+            "discovered": discovered, "ready": ready, "manual": discovered - ready,
+        }
+
+    def report(self) -> llm.ToolResult:
+        inventory = self.snapshot()
+        families = Counter(item.domain for item in inventory.ready)
+        return llm.ToolResult(data={
+            **self.counts(inventory),
+            "unapproved": dict(inventory.unapproved),
+            "supported_core": SUPPORTED, "protocols": self.protocols(),
+            "by_integration": {key: families[key] for key in RULES},
+        })
+
+
+class Scan(llm.Tool):
+    name = "scan_home"
+    description = "Count registered devices, pending discovery flows and eligible confirmations."
+    integration = DOMAIN
+    annotations = llm.ToolAnnotations(read_only=True, destructive=False, idempotent=True, open_world=False)
+
+    def __init__(self, api: DiscoveryAPI) -> None:
+        self.api = api
+
+    async def async_call(
+        self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext
+    ) -> llm.ToolResult:
+        await self.api.check_access(llm_context)
+        return self.api.report()
+
+
+class Connect(llm.Tool):
+    name = "connect_home"
+    description = (
+        "Add up to 16 approved no-credential discoveries. Takes no arguments and "
+        "cannot be narrowed to one device or family. Never retry uncertain results."
+    )
+    integration = DOMAIN
+
+    def __init__(self, api: DiscoveryAPI) -> None:
+        self.api = api
+
+    async def async_call(
+        self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext
+    ) -> llm.ToolResult:
+        await self.api.check_access(llm_context)
+        # Core does not validate arguments. A model that sends a filter or a
+        # dry-run flag expects less than the whole batch.
+        if tool_input.tool_args:
+            return llm.ToolResult(data={"unsupported_arguments": True, "loaded": 0}, error=True)
+        return await self.api.enroll(llm_context)
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry[DiscoveryAPI]) -> bool:
+    api = DiscoveryAPI(hass=hass, id=DOMAIN, name="Agentic Home Discovery (Preview)", requires_admin=True, entry=entry)
+    entry.runtime_data = api
+    entry.async_on_unload(api.stopped.set)
+    entry.async_on_unload(llm.async_register_api(hass, api))
+    await hass.config_entries.async_forward_entry_setups(entry, [Platform.CONVERSATION])
+    return True
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry[DiscoveryAPI]) -> bool:
+    return await hass.config_entries.async_unload_platforms(entry, [Platform.CONVERSATION])

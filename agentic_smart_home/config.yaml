@@ -1,7 +1,7 @@
-name: Agentic Smart Home
-version: "0.1.0"
+name: Agentic Smart Home (Preview)
+version: "0.1.1"
 slug: agentic_smart_home
-description: HAOS-native setup and status preview, with no device permissions.
+description: Preview. Read-only status page with no device permissions and no stored data.
 url: https://github.com/TED-H-com/agentic-smart-home
 arch:
   - aarch64

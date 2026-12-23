@@ -57,10 +57,10 @@ class FixtureConsent:
             # Observe errors even when the request already returned on revocation.
             reader.exception()
 
-    async def read(self, entity_id: str) -> Reading:
+    async def read(self, entity_id: str | None) -> Reading:
         if not self._connected:
             return Reading("disconnected")
-        if self._selected is None or entity_id != self._selected:
+        if entity_id is None or entity_id != self._selected:
             return Reading("not_selected")
         generation = self._generation
 

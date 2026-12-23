@@ -1,0 +1,64 @@
+name: Native discovery agent
+# Runs inside the release gate on every pull request, on main and on release
+# tags. It can also be started by hand.
+on:
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  discovery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        core: ['2026.12.2', '2026.12.3']
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Check the config-root archive
+        run: |
+          python3 -m unittest discover -s tests -p test_discovery_package.py
+          scripts/package-discovery.sh > "$RUNNER_TEMP/discovery.zip"
+          unzip -q "$RUNNER_TEMP/discovery.zip" -d "$RUNNER_TEMP/discovery"
+          cp candidates/haos_discovery/verify.py "$RUNNER_TEMP/discovery/"
+      - name: Exercise packaged discovery with simulated hardware
+        run: |
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --mount "type=bind,src=$RUNNER_TEMP/discovery,dst=/candidate,readonly" \
+            --entrypoint python3 ghcr.io/home-assistant/home-assistant:${{ matrix.core }} /candidate/verify.py
+
+      - name: Verify a fresh login, Assist and settings in Chromium
+        env:
+          CORE_VERSION: ${{ matrix.core }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/browser"
+          "$RUNNER_TEMP/browser/bin/pip" install playwright==1.66.1
+          "$RUNNER_TEMP/browser/bin/playwright" install --only-shell chromium
+          lab=candidates/haos_discovery/acceptance
+          "$lab/serve.sh" "$RUNNER_TEMP/browser/bin/python" "$lab/browser.py"
+
+  package:
+    needs: discovery
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Build the archive from the verified commit
+        run: |
+          mkdir "$RUNNER_TEMP/release"
+          scripts/package-discovery.sh > "$RUNNER_TEMP/release/agentic-discovery.zip"
+          cd "$RUNNER_TEMP/release"
+          sha256sum agentic-discovery.zip | tee SHA256SUMS
+          unzip -l agentic-discovery.zip
+      # The same commit always gives these bytes, so a release asset can be
+      # compared with this artifact before it is published.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: agentic-discovery
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error

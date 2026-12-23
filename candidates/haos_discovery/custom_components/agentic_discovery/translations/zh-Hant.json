@@ -1,0 +1,52 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "允許自動加入裝置",
+        "description": "全部留空時只能查看探索結果。請僅在可信任的網路上啟用。管理員可在本頁或透過 Agentic Home 助理（會先請你確認），加入 Home Assistant 探索到、屬於勾選類別且無需憑證即可設定的所有裝置，包括日後出現的陌生裝置。系統不會在背景自動加入裝置。取消勾選並儲存即可撤銷授權，已加入的裝置會保留。",
+        "data": {
+          "domains": "裝置類別"
+        }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "探索與授權",
+        "description": "已登錄 {registered} 台 · 待設定 {discovered} 筆 · 可加入 {ready} 筆 · 手動處理 {manual} 筆\n\n偵測到未授權類別 · {unapproved}\n\n支援的整合 · 已載入 {loaded} 筆 · 未載入 {unloaded} 筆 · 關聯 {linked} 台啟用的裝置。請到裝置頁確認實機連線。\n\n全部留空時只能查看探索結果。請僅在可信任的網路上啟用。管理員可在本頁或透過 Agentic Home 助理（會先請你確認），加入 Home Assistant 探索到、屬於勾選類別且無需憑證即可設定的所有裝置，包括日後出現的陌生裝置。系統不會在背景自動加入裝置。取消勾選並儲存即可撤銷授權，已加入的裝置會保留。\n\n先儲存類別並重新開啟，再選擇要加入的裝置。名稱來自裝置，請核對識別碼末六碼。\n\nPreview（尚未經實機驗證）：[Matter](/config/matter/add)、[ZHA](/config/zha/add)、[藍牙](/config/integrations/integration/bluetooth) 的配對引導，以及外部 AI 模型工具。請先設定對應整合。請勿在對話輸入配對碼。",
+        "data": {
+          "domains": "裝置類別",
+          "external": "Preview：允許外部 AI 模型加入裝置",
+          "devices": "立即加入選取的裝置（最多 16 筆）",
+          "refresh": "只重新探索裝置"
+        },
+        "data_description": {
+          "external": "預設關閉。開啟後，使用 Agentic Home Discovery 工具的模型每次要求最多可加入 16 筆，不會再次確認。本頁與 Agentic Home 助理不受這個開關影響。"
+        }
+      }
+    },
+    "abort": {
+      "stale": "其他工作階段已修改授權。請重新開啟設定，確認目前的選項。",
+      "unavailable": "請啟用整合後重新開啟。",
+      "review": "請分開儲存授權，重新開啟後最多選取 16 筆。",
+      "busy": "已有工作進行中。",
+      "batch": "已載入 {loaded} 筆。請在裝置與服務核對其餘 {review} 筆。",
+      "separate_refresh": "請分開執行重新探索、儲存授權與加入裝置。"
+    },
+    "error": {
+      "offline": "請啟用 Zeroconf 並檢查網路。",
+      "cooldown": "每 30 秒可重新探索一次。"
+    }
+  },
+  "selector": {
+    "families": {
+      "options": {
+        "ipp": "IPP 印表機",
+        "wled": "WLED",
+        "yeelight": "Yeelight",
+        "shelly": "Shelly"
+      }
+    }
+  }
+}

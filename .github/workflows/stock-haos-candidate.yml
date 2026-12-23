@@ -1,14 +1,23 @@
 name: Disposable HAOS exact candidate acceptance
+# Evidence run for the read-only candidate in a disposable stock HAOS guest.
+# Started by hand: it boots a full guest and is not part of the release gate.
 on:
-  push:
-    branches:
-      - candidate/haos-native-temperature
-      - candidate/haos-native-delete-confirmation
-      - candidate/haos-stock-version-restart
+  workflow_dispatch:
+    inputs:
+      core:
+        description: Exact Core version the fresh guest must report
+        type: choice
+        options: ['2026.12.3', '2026.12.2']
+        default: '2026.12.3'
+      scenario:
+        description: read = install and read once, delete = also remove the entry, restart = also replace the version and restart Core
+        type: choice
+        options: [read, delete, restart]
+        default: read
 permissions:
   contents: read
 concurrency:
-  group: haos-native-candidate-${{ github.ref }}
+  group: haos-native-candidate-${{ github.ref }}-${{ inputs.core }}-${{ inputs.scenario }}
   cancel-in-progress: true
 jobs:
   stock-haos:
@@ -16,10 +25,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      # A newly bootstrapped guest on the removal lane currently runs Core .3.
-      # Keep the existing .2 evidence distinct; never accept a rolling version.
-      HAOS_EXPECTED_CORE: ${{ github.ref == 'refs/heads/candidate/haos-native-delete-confirmation' && '2026.12.3' || '2026.12.2' }}
-      HAOS_EXPECTED_FRONTEND: ${{ github.ref == 'refs/heads/candidate/haos-native-delete-confirmation' && '20261125.7' || '20261125.5' }}
+      # The guest installs whatever Core is current. Name the version you
+      # expect; the run fails on any other, so a rolling version is never accepted.
+      HAOS_EXPECTED_CORE: ${{ inputs.core }}
+      HAOS_EXPECTED_FRONTEND: ${{ inputs.core == '2026.12.3' && '20261125.7' || '20261125.5' }}
+      HAOS_SCENARIO: ${{ inputs.scenario }}
       HAOS_IMAGE: https://github.com/home-assistant/operating-system/releases/download/18.4/haos_ova-18.4.qcow2.xz
       HAOS_SHA256: 756ec485b1b153099ca53e88a5eebd63a801d56b791afe5c6d63ef94a35dc02d
     steps:
@@ -111,7 +121,7 @@ jobs:
         run: |
           export HAOS_PLAYWRIGHT="$RUNNER_TEMP/haos-ui/node_modules/playwright/index.mjs"
           node --check candidates/haos_integration/acceptance/journey.mjs
-          if test "$GITHUB_REF" = refs/heads/candidate/haos-stock-version-restart; then
+          if [[ "$HAOS_SCENARIO" == restart ]]; then
             export HAOS_TEST_VERSION_RESTART=1
           fi
           node candidates/haos_integration/acceptance/journey.mjs

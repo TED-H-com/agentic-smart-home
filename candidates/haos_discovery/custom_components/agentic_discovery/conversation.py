@@ -1,0 +1,196 @@
+"""Local Home Assistant Assist agent for trusted household setup."""
+from dataclasses import dataclass, replace
+from itertools import islice
+from time import monotonic
+
+from homeassistant.components import conversation
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import Unauthorized
+from homeassistant.helpers import intent
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+
+from . import DOMAIN, REVIEW_LIMIT, Candidate, DiscoveryAPI, Inventory
+from .intents import classify
+
+
+async def async_setup_entry(
+    hass: HomeAssistant, entry: ConfigEntry[DiscoveryAPI], async_add_entities: AddConfigEntryEntitiesCallback
+) -> None:
+    async_add_entities([HomeAgent(entry)])
+
+
+@dataclass(frozen=True, slots=True)
+class Proposal:
+    expires: float
+    policy: object
+    targets: tuple[Candidate, ...]
+    prompt: object = None
+
+
+def _permission_hint(inventory: Inventory, zh: bool) -> str:
+    if not inventory.unapproved:
+        return ""
+    families = inventory.unapproved_label
+    if zh:
+        return f"偵測到未授權類別（{families}）。請在「設定 → 裝置與服務」檢查探索權限。"
+    return f"Detected but unapproved: {families}. Review discovery permissions in Settings → Devices & services."
+
+
+class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversationAgent):
+    _attr_name = "Agentic Home"
+
+    def __init__(self, entry: ConfigEntry[DiscoveryAPI]) -> None:
+        self.entry = entry
+        self.api = entry.runtime_data
+        self.pending: dict[tuple[str | None, str], Proposal] = {}
+        self._turns: dict[tuple[str | None, str], object] = {}
+        self._attr_unique_id = entry.entry_id
+
+    @property
+    def supported_languages(self) -> list[str]:
+        return ["en", "zh", "zh-Hant", "zh-TW"]
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        conversation.async_set_agent(self.hass, self.entry, self)
+
+    async def async_will_remove_from_hass(self) -> None:
+        conversation.async_unset_agent(self.hass, self.entry)
+        await super().async_will_remove_from_hass()
+
+    async def _async_handle_message(
+        self, user_input: conversation.ConversationInput, chat_log: conversation.ChatLog
+    ) -> conversation.ConversationResult:
+        zh = user_input.language.startswith("zh")
+        key = (user_input.context.user_id, chat_log.conversation_id)
+        log = chat_log.content
+        # Core appends this message before calling the agent. A confirmation
+        # counts only as the direct reply to our own question, so a turn that
+        # another assistant answered in between withdraws the request.
+        if (asked := self.pending.get(key)) and (len(log) < 2 or log[-2] is not asked.prompt):
+            del self.pending[key]
+        del log
+        try:
+            reply = await self.answer(user_input, chat_log.conversation_id, zh)
+        except Unauthorized:
+            reply = "請使用管理員帳號。" if zh else "Please sign in as an administrator."
+        chat_log.async_add_assistant_content_without_tools(
+            conversation.AssistantContent(agent_id=self.entity_id, content=reply)
+        )
+        if asked := self.pending.get(key):
+            self.pending[key] = replace(asked, prompt=chat_log.content[-1])
+        response = intent.IntentResponse(language=user_input.language)
+        response.async_set_speech(reply)
+        return conversation.ConversationResult(
+            response, chat_log.conversation_id, continue_conversation=key in self.pending,
+        )
+
+    async def answer(self, request: conversation.ConversationInput, thread: str, zh: bool) -> str:
+        context = request.as_llm_context(DOMAIN)
+        key = (request.context.user_id, thread)
+        previous = self.pending.pop(key, None)
+        api = self.api
+        # A later message owns this thread even if an older lookup finishes last.
+        self._turns[key] = turn = object()
+        superseded = "已由較新的訊息取代。" if zh else "Superseded by a newer message."
+        try:
+            await api.check_access(context)
+            if self._turns.get(key) is not turn:
+                return superseded
+            action = classify(request.text)
+            now = monotonic()
+            if action == "cancel":
+                return "已取消待確認的要求。" if zh else "Pending request cancelled."
+            if action in {"refresh", "discover_add"}:
+                policy = self.entry.options
+                refresh_status = await api.refresh(context)
+                await api.check_access(context)
+                if self._turns.get(key) is not turn:
+                    return superseded
+                if policy is not self.entry.options:
+                    return "授權已改變，請重新提出要求。" if zh else "Permissions changed. Ask again."
+                if refresh_status == "offline":
+                    return "請啟用 Zeroconf 並檢查網路。" if zh else "Enable Zeroconf and check the network."
+                if refresh_status == "cooldown":
+                    return "每 30 秒可重新探索一次。" if zh else "Wait 30 seconds between discovery requests."
+                action = "scan" if action == "refresh" else "connect"
+        finally:
+            if self._turns.get(key) is turn:
+                del self._turns[key]
+        if action == "connect":
+            inventory = api.snapshot()
+            ready = inventory.ready
+            targets = tuple(islice(ready, REVIEW_LIMIT))
+            if not targets:
+                if inventory.unapproved:
+                    return _permission_hint(inventory, zh)
+                return ("沒有已授權的待加入裝置。請查看裝置與服務。" if zh else
+                        "No approved discoveries. Review Devices & services.")
+            if len(self.pending) >= 32:
+                self.pending.pop(next(iter(self.pending)))
+            self.pending[key] = Proposal(monotonic() + 90, self.entry.options, targets)
+            families = ", ".join(sorted({c.domain for c in targets}))
+            extra = len(ready) - len(targets)
+            if zh:
+                more = f"其餘 {extra} 筆請另外提出要求。" if extra else ""
+                return f"準備加入 {len(targets)} 筆（{families}）。{more}請在 90 秒內回覆「確認加入」或「取消」。"
+            more = f" Ask again for the other {extra}." if extra else ""
+            return f"Add {len(targets)} ({families})?{more} Reply “confirm add” within 90 seconds or “cancel”."
+        if action == "confirm":
+            if previous is None or previous.expires <= now or previous.policy is not self.entry.options:
+                return "沒有有效的要求，請重新提出。" if zh else "No active request. Ask again."
+            outcome = await api.enroll(context, previous.targets)
+            if outcome.error:
+                return "仍有工作進行中。" if zh else "A setup is already running."
+            data = outcome.data
+            loaded = data["loaded"]
+            remaining = data["remaining"]
+            uncertain = data["uncertain"]
+            pending = data["created_not_loaded"]
+            review = data["review_required"]
+            if zh:
+                return (f"已載入 {loaded} 筆，尚未載入 {pending} 筆，結果不確定 {uncertain} 筆，"
+                        f"尚未送出 {remaining} 筆，需核對 {review} 筆。請在裝置與服務核對。")
+            return (f"{loaded} loaded, {pending} not loaded, {uncertain} uncertain, "
+                    f"{remaining} not submitted, {review} for manual review. Check Devices & services.")
+        if action in {"matter", "zha", "bluetooth"}:
+            status = api.protocols()[action]
+            assert isinstance(status, dict)
+            # Preview. These steps were checked against Core, not real radios.
+            note = "（Preview 引導，尚未經實機驗證。）" if zh else " (Preview guidance, not yet verified on real hardware.)"
+            if action == "matter":
+                if not status["loaded"]:
+                    return ("請先在裝置與服務設定 Matter，再用手機 App 掃描 QR 碼。" if zh else
+                            "Set up Matter in Devices & services first, then scan the QR code in the mobile app.") + note
+                return ("請在手機 App 新增 Matter 裝置，掃描 QR 碼。請勿傳送配對碼。" if zh else
+                        "Choose Add Matter device in the mobile app and scan the QR code. Keep codes out of chat.") + note
+            if action == "zha":
+                if not status["loaded"]:
+                    return ("請先連接 Zigbee 協調器並設定 ZHA。" if zh else
+                            "Connect a Zigbee coordinator and set up ZHA first.") + note
+                return ("請在 ZHA 選擇新增裝置，然後按裝置配對鍵。" if zh else
+                        "Open ZHA, choose Add device, then press the device pairing button.") + note
+            if not status["scanners"]:
+                return ("請先設定藍牙介面或代理。" if zh else "Set up a Bluetooth adapter or proxy first.") + note
+            return ("請讓裝置進入配對模式，再到裝置與服務完成設定。" if zh else
+                    "Put the device in pairing mode and finish setup under Devices & services.") + note
+        if action == "verify":
+            check = api.verification()
+            if zh:
+                return (f"支援的整合已載入 {check['loaded']} 筆，未載入 {check['unloaded']} 筆，"
+                        f"關聯 {check['linked']} 台啟用的裝置。請在裝置頁確認實機連線。")
+            return (f"Supported integrations: {check['loaded']} loaded, {check['unloaded']} unloaded, "
+                    f"{check['linked']} linked enabled devices. Check physical connectivity on each device page.")
+        if action == "scan":
+            inventory = api.snapshot()
+            report = api.counts(inventory)
+            hint = _permission_hint(inventory, zh)
+            if zh:
+                return (f"已登錄 {report['registered']} 台，待設定 {report['discovered']} 筆，"
+                        f"可加入 {report['ready']} 筆，手動處理 {report['manual']} 筆。{hint}")
+            return (f"{report['registered']} registered devices, {report['discovered']} pending flows, "
+                    f"{report['ready']} ready, {report['manual']} manual. {hint}").rstrip()
+        return ("試試「掃描家裡的設備」、「重新探索」或「全部加入」。Preview：「配對 Matter」、「配對 Zigbee」、「配對藍牙」。"
+                if zh else "Try scan home, refresh discovery or add approved devices. "
+                "Preview: pair Matter, pair Zigbee or pair Bluetooth.")

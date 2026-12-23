@@ -1,27 +1,23 @@
 """Run inside the pinned Home Assistant Core Marketplace test suite."""
 
-from http import HTTPStatus
 import json
 import os
-from pathlib import Path
 import runpy
 import sys
+from http import HTTPStatus
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-
 from homeassistant.components.marketplace.const import RESTART_ISSUE_PREFIX
-from homeassistant.components.update import (
-    DOMAIN as UPDATE_DOMAIN,
-    UpdateService,
-)
+from homeassistant.components.update import DOMAIN as UPDATE_DOMAIN
+from homeassistant.components.update import UpdateService
 from homeassistant.const import Platform
 from homeassistant.core import Context
 from homeassistant.helpers import entity_registry, issue_registry
 from homeassistant.setup import async_setup_component
-
-from . import github_api_calls, mocked_response
-from .const import REPOSITORY_INTEGRATION
+from tests.components.marketplace import github_api_calls, mocked_response
+from tests.components.marketplace.const import REPOSITORY_INTEGRATION
 
 
 @pytest.fixture(scope="module")

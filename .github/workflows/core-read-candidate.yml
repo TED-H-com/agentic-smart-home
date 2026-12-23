@@ -4,6 +4,7 @@ on:
     paths:
       - 'candidates/haos_integration/**'
       - '.github/workflows/core-read-candidate.yml'
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:

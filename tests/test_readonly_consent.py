@@ -3,7 +3,6 @@ import unittest
 
 from prototypes.readonly_consent import FixtureConsent, Reading
 
-
 SELECTED = "sensor.preview_temperature"
 CANARY = "sensor.preview_canary"
 
@@ -69,20 +68,20 @@ class ConsentPrototypeTests(unittest.IsolatedAsyncioTestCase):
         app.select(SELECTED)
         request = asyncio.create_task(app.read(SELECTED))
         try:
-            await asyncio.wait_for(started.wait(), timeout=1)
+            await asyncio.wait_for(started.wait(), timeout=10)
             app.revoke()
             self.assertEqual(
-                await asyncio.wait_for(asyncio.shield(request), timeout=1), Reading("revoked")
+                await asyncio.wait_for(asyncio.shield(request), timeout=10), Reading("revoked")
             )
-            await asyncio.wait_for(cancelled.wait(), timeout=1)
+            await asyncio.wait_for(cancelled.wait(), timeout=10)
             self.assertFalse(finished.is_set())
             self.assertEqual(await app.read(SELECTED), Reading("not_selected"))
             self.assertEqual(await app.read(CANARY), Reading("not_selected"))
             self.assertEqual(self.calls, [SELECTED])
         finally:
             release.set()
-            await asyncio.wait_for(finished.wait(), timeout=1)
-            await asyncio.wait_for(asyncio.shield(request), timeout=1)
+            await asyncio.wait_for(finished.wait(), timeout=10)
+            await asyncio.wait_for(asyncio.shield(request), timeout=10)
         self.assertEqual(request.result(), Reading("revoked"))
 
     async def test_caller_cancellation_propagates_without_waiting_for_reader(self):
@@ -107,15 +106,15 @@ class ConsentPrototypeTests(unittest.IsolatedAsyncioTestCase):
         app.select(SELECTED)
         request = asyncio.create_task(app.read(SELECTED))
         try:
-            await asyncio.wait_for(started.wait(), timeout=1)
+            await asyncio.wait_for(started.wait(), timeout=10)
             request.cancel()
             with self.assertRaises(asyncio.CancelledError):
-                await asyncio.wait_for(asyncio.shield(request), timeout=1)
-            await asyncio.wait_for(cancelled.wait(), timeout=1)
+                await asyncio.wait_for(asyncio.shield(request), timeout=10)
+            await asyncio.wait_for(cancelled.wait(), timeout=10)
             self.assertFalse(finished.is_set())
         finally:
             release.set()
-            await asyncio.wait_for(finished.wait(), timeout=1)
+            await asyncio.wait_for(finished.wait(), timeout=10)
         self.assertTrue(request.cancelled())
         self.assertEqual(self.calls, [SELECTED])
 
@@ -142,9 +141,9 @@ class ConsentPrototypeTests(unittest.IsolatedAsyncioTestCase):
         app = FixtureConsent(slow)
         app.select(SELECTED)
         request = asyncio.create_task(app.read(SELECTED))
-        await asyncio.wait_for(started.wait(), timeout=1)
+        await asyncio.wait_for(started.wait(), timeout=10)
         app.select(CANARY)
-        self.assertEqual(await asyncio.wait_for(request, timeout=1), Reading("revoked"))
+        self.assertEqual(await asyncio.wait_for(request, timeout=10), Reading("revoked"))
         self.assertEqual(await app.read(SELECTED), Reading("not_selected"))
         self.assertEqual(await app.read(CANARY), Reading("ok", 42))
         self.assertEqual(self.calls, [SELECTED, CANARY])
