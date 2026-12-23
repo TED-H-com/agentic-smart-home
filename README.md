@@ -2,7 +2,7 @@
 
 在原版 Home Assistant OS 裡，讓內建的 AI 助理盤點家中還沒設定的裝置，經你核對後交給 Home Assistant 完成加入。不需要第二台 VM，文字操作不需要模型金鑰。
 
-**目前版本 v0.12.0** · [下載安裝檔](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.0/agentic-discovery.zip) · [雙語操作示範](https://ted-h-com.github.io/agentic-smart-home/) · [版本紀錄](CHANGELOG.md) · [English](#english)
+**目前版本 v0.12.1** · [下載安裝檔](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.1/agentic-discovery.zip) · [雙語操作示範](https://ted-h-com.github.io/agentic-smart-home/) · [版本紀錄](CHANGELOG.md) · [English](#english)
 
 ## 這個版本包含什麼
 
@@ -16,19 +16,19 @@
 
 **Preview** 表示已通過模擬測試，但尚未在實體設備或付費模型帳戶驗證。介面、對話回覆與文件都會標示 Preview。
 
-**加入裝置僅在 Home Assistant Core 2026.12.2 與 2026.12.3 啟用。** 其他版本若能載入此整合，仍可盤點與核對，但不會提交裝置加入流程。
+**加入裝置僅在 Home Assistant Core 2026.12.2 與 2026.12.3 啟用。** 其他版本若能載入此整合，仍可盤點與核對，但不會提交裝置加入流程，對話回覆與整合設定頁會說明這一點。
 
 ## 安裝
 
-需要管理員帳號。在 Home Assistant 的終端機（Terminal & SSH App）貼上這一行。它會下載 v0.12.0、核對檔案完整、解壓到設定目錄、移除 `custom_components` 的群組與其他使用者寫入權限，並重新啟動 Core：
+需要管理員帳號。在 Home Assistant 的終端機（Terminal & SSH App）貼上這一行。它會下載 v0.12.1、核對檔案完整、解壓到設定目錄、移除 `custom_components` 的群組與其他使用者寫入權限，並重新啟動 Core：
 
 ```sh
-cd /tmp && curl -fsSL -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.0/agentic-discovery.zip -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.0/SHA256SUMS && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config && chmod -R go-w /config/custom_components && ha core restart
+cd /tmp && curl -fsSL -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.1/agentic-discovery.zip -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.1/SHA256SUMS && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config && chmod -R go-w /config/custom_components && ha core restart
 ```
 
 若 Home Assistant 無法從 GitHub 下載，請在另一台電腦下載 `agentic-discovery.zip` 與 `SHA256SUMS`，放到 Home Assistant 的同一個資料夾（例如用 Samba share App 放到 `/share`），在終端機 `cd` 到該資料夾，再從 `sha256sum -c SHA256SUMS` 開始執行這一行的其餘部分。
 
-也可以手動安裝：下載 [agentic-discovery.zip](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.0/agentic-discovery.zip)，解壓到 HA 設定目錄，確認有 `/config/custom_components/agentic_discovery/manifest.json`，再重新啟動 Core。
+也可以手動安裝：下載 [agentic-discovery.zip](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.1/agentic-discovery.zip)，解壓到 HA 設定目錄，確認有 `/config/custom_components/agentic_discovery/manifest.json`，再重新啟動 Core。
 
 接著二選一：
 
@@ -62,7 +62,8 @@ HA 原生探索與 mDNS → 待設定流程 → 管理員與類別授權
 
 ### 確認與停止的規則
 
-- 只有明確的「確認加入」算同意。問句（「確認加入？」）、拒絕（「請勿全部加入」）或相反的要求（「移除所有裝置」）都會撤回提議。其他助理在同一段對話插話，提議也會失效。代理只辨識常見的拒絕語句。沒有辨識出來的句子可能被當成新的加入要求，代理會重新提議。沒有明確回覆「確認加入」就不會加入任何裝置。
+- 只有明確的「確認加入」算同意。問句（「確認加入？」）、拒絕（「請勿全部加入」）或相反的要求（「移除所有裝置」）都會撤回提議。其他助理在同一段對話插話，提議也會失效。
+- 拒絕、禁止、延後或其他否定說法（例如「不要」、「禁止全部加入」、「晚點再說」）會取消，不會產生新的提議。「能不能幫我全部加入」、「可不可以加入所有裝置」這類問法仍算加入要求。相反的要求（清除、重設、停用等）和「要不要全部加入」這類詢問只會得到操作說明。只有提到加入或連接的句子才會產生提議。沒有否定字眼卻提到加入的句子（例如「全部加入太危險了」）仍可能得到新的提議。沒有明確回覆「確認加入」就不會加入任何裝置。
 - 送出每一台之前，會重新確認類別授權與提出要求的管理員仍然有效。要求經由登入的連線送達時（瀏覽器、App 或存取權杖），也會確認該登入未被登出或撤銷。清空類別、關閉設定對話框或重新載入整合，都會停止尚未送出的裝置。已送交 Core 的設定仍可完成。
 - 每筆最多等候 15 秒，整批共用 30 秒。回覆若列出「結果不確定」或「尚未載入」的筆數，先到「裝置與服務」查核，再處理「尚未送出」的部分。Preview 外部工具回傳的對應欄位是 `uncertain`、`created_not_loaded` 和 `remaining`。
 
@@ -78,7 +79,7 @@ HA 原生探索與 mDNS → 待設定流程 → 管理員與類別授權
 
 管理員可在整合選單下載診斷檔。查看 `data.discovery.unapproved` 的未授權類別、`data.verification.loaded` 的已載入筆數、`data.verification.linked` 的關聯裝置數，以及 `data.external_tools`（外部模型目前是否真的可以加入裝置）。診斷檔不含裝置名稱或識別碼。兩個流程若共用識別碼（大小寫不同也算），系統會暫停自動加入。確認前消失的裝置會列入「需核對」。
 
-已知限制：若曾在 HA 原生畫面開啟某筆探索，之後裝置離線，該筆流程仍留在待設定清單，可能隨批次加入。設定項目若已建立但未載入，本機對話會列在「尚未載入」，設定頁列入需核對的筆數，Preview 外部工具回報在 `created_not_loaded`。加入前請先略過不要的探索。
+曾在 Home Assistant 開啟過的探索不會自動加入。Core 會把開啟過的探索留在待設定清單，裝置離線後也一樣。本機對話、設定頁與 Preview 外部工具都不會送出這類流程，而是計入手動處理的筆數。本機對話會列出已授權類別中這類探索的筆數，請在「設定 → 裝置與服務」完成或略過。
 
 ## 驗證與量測
 
@@ -127,7 +128,7 @@ scripts/package-discovery.sh > agentic-discovery.zip    # 產生與 Release 相�
 
 Agentic Smart Home lets the built-in AI assistant of stock Home Assistant OS review devices that Home Assistant has found but not set up, and add them after you confirm. No companion VM and no model key for text.
 
-**Current release: v0.12.0** · [Download](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.0/agentic-discovery.zip) · [Live demo](https://ted-h-com.github.io/agentic-smart-home/?lang=en) · [Changelog](CHANGELOG.md)
+**Current release: v0.12.1** · [Download](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.1/agentic-discovery.zip) · [Live demo](https://ted-h-com.github.io/agentic-smart-home/?lang=en) · [Changelog](CHANGELOG.md)
 
 | Part | Status | Notes |
 | --- | --- | --- |
@@ -139,14 +140,14 @@ Agentic Smart Home lets the built-in AI assistant of stock Home Assistant OS rev
 
 **Preview** means it passed simulated tests but has not been verified on physical devices or paid model accounts. The interface, replies and documents label it.
 
-**Adding devices is enabled only on Home Assistant Core 2026.12.2 and 2026.12.3.** On other Core versions that can load the integration, counting and verifying remain available, but no device setup is submitted.
+**Adding devices is enabled only on Home Assistant Core 2026.12.2 and 2026.12.3.** On other Core versions that can load the integration, counting and verifying remain available, but no device setup is submitted, and the replies and the integration settings say so.
 
 ### Install
 
-As an administrator, paste this line into the Home Assistant terminal (Terminal & SSH App). It downloads v0.12.0, checks the file, extracts it into the configuration directory, removes group and other write permission from `custom_components` and restarts Core:
+As an administrator, paste this line into the Home Assistant terminal (Terminal & SSH App). It downloads v0.12.1, checks the file, extracts it into the configuration directory, removes group and other write permission from `custom_components` and restarts Core:
 
 ```sh
-cd /tmp && curl -fsSL -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.0/agentic-discovery.zip -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.0/SHA256SUMS && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config && chmod -R go-w /config/custom_components && ha core restart
+cd /tmp && curl -fsSL -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.1/agentic-discovery.zip -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.1/SHA256SUMS && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config && chmod -R go-w /config/custom_components && ha core restart
 ```
 
 If Home Assistant cannot download from GitHub, download `agentic-discovery.zip` and `SHA256SUMS` on another computer and copy both into one folder on Home Assistant (for example `/share` with the Samba share App). In the terminal, `cd` into that folder and run the rest of the line, starting at `sha256sum -c SHA256SUMS`.
@@ -164,11 +165,11 @@ Use `--status` for a read-only check and `--rollback` to remove the integration.
 
 Say “scan home” to count pending discoveries, or “refresh discovery” for a two-second Zeroconf request. Allow 30 seconds between refreshes. On trusted networks only, approve IPP, WLED, Shelly or Yeelight in the integration settings. A grant also covers future unknown devices of that family. Say “add approved devices”, check the count and families, then reply “confirm add” or “cancel” in the same thread within 90 seconds. One confirmation covers up to 128 targets and only those proposed. “Discover and add all” refreshes first, so use “add approved devices” right after a refresh. To pick up to 16 devices yourself, reopen the integration settings after saving permissions.
 
-Only a clear “confirm add” counts. A question, a refusal, the opposite request or another assistant answering in the same thread withdraws the proposal. The agent recognises common refusals only. A sentence it does not recognise can be read as a new request to add, and the agent proposes again. Nothing is added without a clear “confirm add”. Before each device the integration rechecks the grant and the administrator. When the request arrives over a signed-in connection (browser, app or access token), that sign-in must not have been revoked. Clearing grants, closing the settings dialog or reloading the integration stops devices that were not submitted yet. Submitted work can still finish. Each setup gets at most 15 seconds within a 30-second batch wait. When a reply counts entries as “uncertain” or “not loaded”, check them in Devices & services. The Preview tool returns them as `uncertain` and `created_not_loaded`. “Verify setup” and the diagnostics download report loaded entries and linked devices without device names. [Installation and recovery guide](docs/HAOS-DISCOVERY.md)
+Only a clear “confirm add” counts. A question, a refusal, the opposite request or another assistant answering in the same thread withdraws the proposal. A refusal, a prohibition, a deferral or another negation (for example “don’t”, “forbid adding all devices”, “later”) cancels and does not propose again. Chinese questions such as 能不能 (“can you”) still count as requests. The opposite request (clear, reset, disable and so on) and Chinese questions about whether to add, such as 要不要, get help instead of a proposal. Only a sentence that names adding or connecting can propose. A sentence that names adding without any negation, such as “adding all devices is a bad idea” or “should I add all devices?”, can still get a new proposal. Nothing is added without a clear “confirm add”. Before each device the integration rechecks the grant and the administrator. When the request arrives over a signed-in connection (browser, app or access token), that sign-in must not have been revoked. Clearing grants, closing the settings dialog or reloading the integration stops devices that were not submitted yet. Submitted work can still finish. Each setup gets at most 15 seconds within a 30-second batch wait. When a reply counts entries as “uncertain” or “not loaded”, check them in Devices & services. The Preview tool returns them as `uncertain` and `created_not_loaded`. “Verify setup” and the diagnostics download report loaded entries and linked devices without device names. [Installation and recovery guide](docs/HAOS-DISCOVERY.md)
 
 Preview: compatible agents can enable the tool API named “Agentic Home Discovery (Preview)”. `scan_home` returns counts. `connect_home` is offered only when “Preview: let external AI models add devices” is on, at least one family is approved and Core is 2026.12.2 or 2026.12.3. It then submits up to 16 eligible entries per request without a second prompt and takes no arguments. “Pair Matter”, “pair Zigbee” and “pair Bluetooth” give guidance to the native pairing screens. Keep pairing codes out of chat.
 
-Known limitation: a discovery you once opened in Home Assistant stays pending after its device goes offline and can be included in a batch. If its entry is created but does not load, the local agent counts it as “not loaded”, the settings dialog counts it for review, and the Preview tool reports it as `created_not_loaded`.
+A discovery that someone opened in Home Assistant is never added automatically. Core keeps an opened discovery pending, even after its device goes offline. The local agent, the settings dialog and the Preview tool do not submit it and count it as manual. The local agent says how many approved discoveries are in this state. Finish or ignore them in Settings → Devices & services.
 
 ### Verification
 

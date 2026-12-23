@@ -4,6 +4,33 @@
 
 Version numbers follow the discovery integration's `manifest.json` and the GitHub Release. The sidebar App is a separate Preview with its own version.
 
+## 0.12.1 — 2026-12-23
+
+修正 0.12.0 記載的兩項已知限制：拒絕或相反的要求不再被當成新的加入要求，曾開啟過的探索不再自動加入。在支援範圍外的 Core 上，對話回覆與整合設定頁會說明為什麼不加入裝置。
+
+Fixes the two known limitations of 0.12.0. A refusal or the opposite request is no longer read as a new request to add, and a discovery that was already opened is no longer added automatically. On a Core outside the supported set, the replies and the integration settings say why nothing is added. The install line now removes group and other write permission from `custom_components`.
+
+### 這一版修正的行為 / Fixed in this release
+
+- 本機對話代理把拒絕、禁止、延後與其他否定說法（例如「禁止全部加入」、「不允許全部加入」、「晚點再說」、“forbid adding all devices”）當成取消，不會產生新的提議。「能不能幫我全部加入」、「可不可以加入所有裝置」這類問法仍是加入要求。相反的要求（清除、清空、重設、重置、卸載、停用、clear、wipe、reset、uninstall、disable 等）和「要不要全部加入」這類詢問只會得到操作說明。只有提到加入或連接的句子才會產生提議。分類器仍在本機執行，沒有新增相依套件。
+- 曾在 Home Assistant 開啟過的探索不會自動加入。Core 會把開啟過的探索留在待設定清單，裝置離線後也一樣，而 IPP 不聯繫印表機就會建立設定項目。本機對話、設定頁與 Preview 外部工具都不會送出這類流程，而是計入手動處理的筆數。本機對話的提議、掃描與加入回覆會列出已授權類別中這類探索的筆數，請管理員到「設定 → 裝置與服務」完成。提議之後才被開啟的探索，確認時不會送出，計入「需核對」。
+- 在 Core 2026.12.2 與 2026.12.3 以外的版本，「全部加入」與「掃描並全部加入」會回覆這個版本不開放加入裝置，並列出開放的版本。掃描回覆與整合設定頁也有同樣的說明。支援的版本只定義在一處。在支援的版本上，回覆與設定頁不變。
+- 安裝指令在重新啟動 Core 前執行 `chmod -R go-w /config/custom_components`，移除 HAOS 終端機的 BusyBox `unzip` 留下的群組與其他使用者寫入權限。啟用指令印出的安裝指令也一樣。README 與手冊補充無法從 GitHub 下載時，如何在另一台電腦下載後再安裝。
+
+### 驗證 / Verification
+
+- 兩版 Core（2026.12.2、2026.12.3）的離線整合情境新增三組並通過：有提議時，拒絕（「禁止全部加入」）與相反要求不留下提議，也不寫入任何裝置；開啟後裝置消失的 IPP 探索不寫入、計入手動處理並告知管理員，未開啟的探索仍可加入；把版本設為不支援時，中英文回覆與設定頁都說明不開放加入。
+- 單元測試新增中英文的拒絕、延後、相反要求、「能不能」問法與「要不要」詢問的分類案例。
+- 在本機逐一還原兩項修正與版本說明，新增的測試都會失敗。
+
+### 已知限制 / Known limitations
+
+- 尚未在實體設備、住家網路或付費模型帳戶驗證。
+- 沒有否定字眼卻提到加入的句子（例如「全部加入太危險了」、“should I add all devices?”）仍可能得到新的提議。沒有明確回覆「確認加入」就不會加入任何裝置。
+- 含有其他否定字眼的加入要求（例如「我不會手動設定，幫我全部加入」）會被當成取消，請換個說法再要求一次。
+- Preview 外部工具 `scan_home` 把開啟過的探索計入 `manual`，沒有另外的欄位。
+- 尚未選定開源授權，保留所有權利。
+
 ## 0.12.0 — 2026-12-23
 
 第一個正式版本。安裝檔是 Release 附件 `agentic-discovery.zip`，由標籤所在的 commit 產生。封裝指令固定時區、換行轉換與大檔門檻，這些設定不同的電腦仍會從同一個 commit 重建出相同的位元組。
