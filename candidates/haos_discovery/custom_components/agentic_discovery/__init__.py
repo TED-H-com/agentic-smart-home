@@ -34,12 +34,27 @@ RULES = {
     "shelly": ("confirm_discovery", {"zeroconf"}),
     "yeelight": ("discovery_confirm", {"zeroconf", "ssdp", "dhcp", "homekit"}),
 }
-SUPPORTED = __version__ in {"2026.12.2", "2026.12.3"}
+# The only Core releases on which this integration adds devices.
+SUPPORTED_CORES = ("2026.12.2", "2026.12.3")
+SUPPORTED = __version__ in SUPPORTED_CORES
 BATCH_LIMIT = 16
 REVIEW_LIMIT = 128
 BATCH_SECONDS = 30
 ITEM_SECONDS = 15
 REFRESH_SECONDS = 2
+
+
+def adding_off(zh: bool) -> str:
+    """Say that this Core cannot add devices. Empty where it can."""
+    if SUPPORTED:
+        return ""
+    *earlier, last = SUPPORTED_CORES
+    if zh:
+        versions = f"{'、'.join(earlier)} 與 {last}" if earlier else last
+        return f"這個 Core 版本（{__version__}）不開放加入裝置，只在 Core {versions} 開放；盤點與核對仍可使用。"
+    versions = f"{', '.join(earlier)} and {last}" if earlier else last
+    return (f"Adding devices is off on Core {__version__}. This integration adds devices only on "
+            f"Core {versions}. Scanning and checks still work.")
 
 
 def _signed_out(hass: HomeAssistant) -> bool:

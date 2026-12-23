@@ -10,7 +10,7 @@ from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import intent
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from . import DOMAIN, REVIEW_LIMIT, Candidate, DiscoveryAPI, Inventory
+from . import DOMAIN, REVIEW_LIMIT, Candidate, DiscoveryAPI, Inventory, adding_off
 from .intents import classify
 
 
@@ -114,6 +114,8 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
             now = monotonic()
             if action == "cancel":
                 return "已取消待確認的要求。" if zh else "Pending request cancelled."
+            if action in {"connect", "discover_add"} and (off := adding_off(zh)):
+                return off
             if action in {"refresh", "discover_add"}:
                 policy = self.entry.options
                 refresh_status = await api.refresh(context)
@@ -200,7 +202,7 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
         if action == "scan":
             inventory = api.snapshot()
             report = api.counts(inventory)
-            hint = _hints(inventory, zh)
+            hint = adding_off(zh) or _hints(inventory, zh)
             if zh:
                 return (f"已登錄 {report['registered']} 台，待設定 {report['discovered']} 筆，"
                         f"可加入 {report['ready']} 筆，手動處理 {report['manual']} 筆。{hint}")

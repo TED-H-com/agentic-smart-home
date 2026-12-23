@@ -23,7 +23,7 @@ from homeassistant.helpers.selector import (
     SelectSelectorMode,
 )
 
-from . import BATCH_LIMIT, DOMAIN, RULES, Candidate, DiscoveryAPI
+from . import BATCH_LIMIT, DOMAIN, RULES, Candidate, DiscoveryAPI, adding_off
 
 
 class _Switch(BooleanSelector):
@@ -140,11 +140,14 @@ class DiscoveryOptions(OptionsFlow):
                 label = f"{target.domain} · {str(name)[:60]} · {target.unique_id[-6:]}"
                 choices.append({"label": label, "value": target.flow_id})
             counts = api.counts(inventory) | api.verification()
+            # Placeholders are not translated. Follow the system language.
+            off = adding_off(self.hass.config.language.startswith("zh"))
             return self.async_show_form(
                 step_id="init", data_schema=_schema(saved, choices, external), errors=errors,
                 description_placeholders={
                     **{key: str(value) for key, value in counts.items()},
                     "unapproved": inventory.unapproved_label or "—",
+                    "core": f"\n\n{off}" if off else "",
                 },
             )
         selected = user_input.get("devices", [])

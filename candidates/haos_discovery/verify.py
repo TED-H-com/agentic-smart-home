@@ -923,6 +923,42 @@ async def release(directory):
         assert untouched not in progress() and entries.async_entry_for_domain_unique_id("ipp", "private-id-193")
         assert {opened, late} <= progress() and printers() == entered + 1
         print("PASS: a discovery opened in settings is never added automatically; untouched ones are")
+
+        # Outside SUPPORTED the replies and the settings page name the reason.
+        ready = await printer(194)
+        page = await entries.options.async_init(entry.entry_id)
+        assert (page["description_placeholders"] or {}).get("core") == "", page
+        entries.options.async_abort(page["flow_id"])
+        off = (f"Adding devices is off on Core {__version__}. This integration adds devices only on "
+               "Core 2026.12.2 and 2026.12.3. Scanning and checks still work.")
+        zh_off = f"這個 Core 版本（{__version__}）不開放加入裝置，只在 Core 2026.12.2 與 2026.12.3 開放；盤點與核對仍可使用。"
+        with (
+            patch("custom_components.agentic_discovery.SUPPORTED", False),
+            patch.object(entry.runtime_data, "refresh", return_value="requested") as rescan,
+            patch(setup, return_value=None) as loaded,
+        ):
+            for words, language, expected in (
+                ("add approved devices", "en", off), ("discover and add all", "en", off),
+                ("全部加入", "zh-Hant", zh_off), ("掃描並全部加入", "zh-Hant", zh_off),
+            ):
+                _, reply = await talk(words, language=language)
+                assert reply == expected and not local.pending, (words, reply)
+            for words, language, expected in (("scan home", "en", off), ("掃描家裡的設備", "zh-Hant", zh_off)):
+                _, reply = await talk(words, language=language)
+                assert reply.endswith(expected) and "Already opened" not in reply, (words, reply)
+            for language, expected in (("en", off), ("zh-Hant", zh_off)):
+                with patch.object(hass.config, "language", language):
+                    page = await entries.options.async_init(entry.entry_id)
+                assert (page["description_placeholders"] or {}).get("core") == f"\n\n{expected}", page
+                entries.options.async_abort(page["flow_id"])
+            report = (await tool("scan_home")).data
+            assert report["supported_core"] is False and report["ready"] == 0, report
+            rescan.assert_not_called()
+            assert not loaded.await_count and ready in progress()
+        thread, proposal = await talk("add approved devices")
+        assert proposal.startswith("Add 1 (ipp)?") and local.pending, proposal
+        await talk("cancel", thread)
+        print("PASS: a Core outside the supported set says in replies and settings why nothing is added")
     finally:
         await hass.async_stop(force=True)
 
