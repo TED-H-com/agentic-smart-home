@@ -249,7 +249,11 @@ class EnableDiscovery(unittest.TestCase):
         self.home.handlers = []
         result = self.run_script()
         self.assertEqual(result.returncode, 1)
-        self.assertIn("unzip", result.stderr)
+        # BusyBox unzip on HAOS leaves the extracted folders writable by everyone.
+        self.assertIn(
+            "unzip -o agentic-discovery.zip -d /config && chmod -R go-w /config/custom_components && ha core restart",
+            result.stderr,
+        )
         self.assertEqual(self.home.calls("POST", "/api/services/backup/create"), 0)
 
 

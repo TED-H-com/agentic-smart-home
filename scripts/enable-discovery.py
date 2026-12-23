@@ -34,7 +34,8 @@ STARTUP_SECONDS = 300
 INSTALL = (
     "The integration files are not installed. In the Home Assistant terminal run:\n"
     "  cd /tmp && curl -fsSL -O {base}/agentic-discovery.zip -O {base}/SHA256SUMS"
-    " && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config && ha core restart"
+    " && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config"
+    " && chmod -R go-w /config/custom_components && ha core restart"
 )
 RELEASE = "https://github.com/TED-H-com/agentic-smart-home/releases/latest/download"
 
