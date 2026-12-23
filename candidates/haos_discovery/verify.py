@@ -25,7 +25,7 @@ from homeassistant.components.yeelight.scanner import YeelightScanner
 from homeassistant.config_entries import SOURCE_USER, SOURCE_ZEROCONF, ConfigEntryState
 from homeassistant.const import __version__
 from homeassistant.core import Context
-from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.data_entry_flow import FlowResultType, InvalidData
 from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import chat_session, device_registry, llm, translation
 from homeassistant.helpers.http import current_request
@@ -338,9 +338,11 @@ async def verify(directory):
         with patch.object(flow, "async_progress", return_value=[observed, duplicate]):
             ambiguous = await call("scan_home", authorized)
             assert ambiguous["ready"] == 0 and ambiguous["manual"] == 2, ambiguous
-        # A second announcement can arrive while authorization is being checked.
+        # A second announcement can arrive after the batch was reviewed and
+        # before this device is submitted.
+        reviews = iter(([observed],))
         with (
-            patch.object(flow, "async_progress_by_handler", return_value=[observed, duplicate]),
+            patch.object(flow, "async_progress", side_effect=lambda *a, **k: next(reviews, [observed, duplicate])),
             patch.object(flow, "async_configure", return_value={"type": FlowResultType.ABORT}) as late,
         ):
             await call("connect_home", authorized)
@@ -663,6 +665,18 @@ async def release(directory):
             assert "2 loaded" in reply and loaded.await_count == 2 and printers() == 2, reply
         print("PASS: external tools off by default; questions, refusals and another assistant withdraw a request")
 
+        # Only a real true turns a switch on. Core's own switch would read the
+        # word "false" as on.
+        switches = (await entries.options.async_init(entry.entry_id))["flow_id"]
+        for key, wrong in (("external", "false"), ("external", "true"), ("external", 1), ("external", None),
+                           ("refresh", "false")):
+            try:
+                await entries.options.async_configure(switches, {"domains": ["ipp"], key: wrong})
+            except InvalidData:
+                continue
+            raise AssertionError((key, wrong))
+        entries.options.async_abort(switches)
+        assert not entry.options.get("external")
         await save(True)
         model = await llm.async_get_api(hass, DOMAIN, context)
         assert {item.name for item in model.tools} == {"scan_home", "connect_home"}
@@ -672,9 +686,10 @@ async def release(directory):
         with patch(setup, return_value=None) as loaded:
             # Core passes arguments through unchecked. A narrowed or dry-run
             # request must not become the whole batch.
-            for arguments in ({"domains": ["ipp"]}, {"dry_run": True}):
-                scoped = await tool("connect_home", arguments)
-                assert scoped.error and scoped.data == {"unsupported_arguments": True, "loaded": 0}
+            unwanted: tuple[Any, ...] = ({"domains": ["ipp"]}, {"dry_run": True}, None, False, 0, [], "")
+            for arguments in unwanted:
+                scoped = await model.async_call_tool(llm.ToolInput("connect_home", arguments))
+                assert scoped.error and scoped.data == {"unsupported_arguments": True, "loaded": 0}, arguments
             assert not loaded.await_count and printers() == 2
             # Turning the switch off stops a model that still holds the tool.
             await save(False)
@@ -813,6 +828,22 @@ async def release(directory):
         await printer(182, "AB12CD34-0000-4000-8000-00000000C0DE")
         report = (await tool("scan_home")).data
         assert report["ready"] == 0 and report["manual"] == 1 and printers() == 168, report
+        # The same holds when the second announcement arrives while an earlier
+        # device of the batch is still being set up.
+        one = await printer(183, "cd34ab12-0000-4000-8000-00000000c0de")
+        two = await printer(184, "ef56ab12-0000-4000-8000-00000000c0de")
+        started.clear()
+        release.clear()
+        with patch(setup, side_effect=held):
+            _, request = await choose([one, two])
+            batch = asyncio.create_task(request)
+            await asyncio.wait_for(started.wait(), 10)
+            twin = await printer(185, "EF56AB12-0000-4000-8000-00000000C0DE")
+            release.set()
+            done = await asyncio.wait_for(batch, 10)
+            await hass.async_block_till_done()
+        assert done["reason"] == "batch" and done["description_placeholders"] == {"loaded": "1", "review": "1"}, done
+        assert printers() == 169 and {two, twin} <= {item["flow_id"] for item in flow.async_progress_by_handler("ipp")}
         # Channels that Core stores as child devices count as devices.
         api = entry.runtime_data
         registry = device_registry.async_get(hass)

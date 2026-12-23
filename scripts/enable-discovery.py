@@ -17,13 +17,15 @@ the integration entry is removed again.
 import argparse
 import json
 import os
+import re
 import sys
 import time
+from http.client import HTTPException
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote
-from urllib.request import ProxyHandler, Request, build_opener
+from urllib.parse import quote, urlsplit
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 ROOT = Path(__file__).resolve().parents[1]
 DOMAIN = "agentic_discovery"
@@ -45,6 +47,17 @@ class Missing(Stop):
     """Home Assistant does not have what was asked for, or not yet."""
 
 
+class Unready(Stop):
+    """Home Assistant did not answer, or answered that it cannot serve yet."""
+
+
+class _Stay(HTTPRedirectHandler):
+    """Never follow a redirect: it would carry the token to another address."""
+
+    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
+        return None
+
+
 def settings(path: Path) -> tuple[str, str]:
     """Read HA_URL and HA_TOKEN. The environment wins over the file."""
     values: dict[str, str] = {}
@@ -53,10 +66,17 @@ def settings(path: Path) -> tuple[str, str]:
             key, found, value = line.partition("=")
             if found and not key.lstrip().startswith("#"):
                 values[key.strip()] = value.split(" #")[0].strip().strip("\"'")
-    url = os.environ.get("HA_URL") or values.get("HA_URL", "")
-    token = os.environ.get("HA_TOKEN") or values.get("HA_TOKEN", "")
+    url = (os.environ.get("HA_URL") or values.get("HA_URL", "")).strip()
+    token = (os.environ.get("HA_TOKEN") or values.get("HA_TOKEN", "")).strip()
     if not url.startswith(("http://", "https://")) or not token:
         raise Stop(f"Set HA_URL and HA_TOKEN in {path} (copy .env.example) or in the environment.")
+    # Reject values the HTTP client would refuse. Its error would quote them.
+    if re.search(r"[\s\x00-\x1f\x7f]", url):
+        raise Stop("HA_URL must be one address without spaces or line breaks.")
+    if "@" in urlsplit(url).netloc:
+        raise Stop("HA_URL must not carry a user name or password.")
+    if not re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", token):
+        raise Stop("HA_TOKEN has characters a token cannot contain. Paste the long-lived token alone.")
     return url.rstrip("/"), token
 
 
@@ -67,25 +87,39 @@ class Home:
         self.url = url
         self._token = token
         # Talk to the home directly, never through a proxy from the environment.
-        self._opener = build_opener(ProxyHandler({}))
+        self._opener = build_opener(ProxyHandler({}), _Stay())
 
     def call(self, method: str, path: str, body: Any = None, wait: float = 30) -> Any:
         data = None if body is None else json.dumps(body).encode()
         headers = {"Authorization": "Bearer " + self._token, "Content-Type": "application/json"}
-        request = Request(f"{self.url}/api/{path}", data=data, method=method, headers=headers)
+        what = f"{method} /api/{path}"
         try:
+            request = Request(f"{self.url}/api/{path}", data=data, method=method, headers=headers)
             with self._opener.open(request, timeout=wait) as response:
                 payload = response.read()
         except HTTPError as error:
             if error.code in (401, 403):
                 raise Stop(
-                    f"{method} /api/{path}: not allowed. HA_TOKEN must be a long-lived token of an administrator."
+                    f"{what}: not allowed. HA_TOKEN must be a long-lived token of an administrator."
                 ) from None
-            kind = Missing if error.code == 404 else Stop
-            raise kind(f"{method} /api/{path}: HTTP {error.code}") from None
-        except (URLError, TimeoutError, OSError) as error:
-            raise Stop(f"Cannot reach {self.url}: {getattr(error, 'reason', error)}") from None
-        return json.loads(payload) if payload else None
+            if 300 <= error.code < 400:
+                raise Stop(
+                    f"{self.url} redirects to another address. The token is not sent there. "
+                    "Set HA_URL to the address Home Assistant itself answers on."
+                ) from None
+            if error.code == 404:
+                raise Missing(f"{what}: HTTP 404") from None
+            kind = Unready if error.code >= 500 else Stop
+            raise kind(f"{what}: HTTP {error.code}") from None
+        except (URLError, OSError, HTTPException) as error:
+            raise Unready(f"Cannot reach {self.url}: {getattr(error, 'reason', error)}") from None
+        except ValueError:
+            # The client quotes the offending header or address. Do not repeat it.
+            raise Stop("The request could not be built. Check HA_URL and HA_TOKEN.") from None
+        try:
+            return json.loads(payload) if payload else None
+        except ValueError:
+            raise Stop(f"{what}: the answer is not JSON. Is HA_URL a Home Assistant address?") from None
 
 
 def entry(home: Home) -> dict[str, Any] | None:
@@ -94,14 +128,22 @@ def entry(home: Home) -> dict[str, Any] | None:
 
 
 def preflight(home: Home) -> dict[str, Any]:
-    # Right after a restart Core answers before it has finished starting.
+    # During a restart Core refuses connections, then answers 5xx, then
+    # answers before it has finished starting. A wrong token fails at once.
     deadline = time.monotonic() + STARTUP_SECONDS
     told = False
-    while (config := home.call("GET", "config")).get("state") != "RUNNING":
+    while True:
+        try:
+            config = home.call("GET", "config")
+            if config.get("state") == "RUNNING":
+                break
+            waiting = f"Home Assistant is still {config.get('state')}"
+        except Unready as problem:
+            waiting = str(problem)
         if time.monotonic() > deadline:
-            raise Stop(f"Home Assistant is still {config.get('state')}. Try again when it has started.")
+            raise Stop(f"{waiting}. Try again when Home Assistant has started.")
         if not told:
-            print("...  waiting for Home Assistant to finish starting")
+            print(f"...  waiting up to {STARTUP_SECONDS // 60} minutes for Home Assistant to start ({waiting})")
             told = True
         time.sleep(2)
     print(f"OK   Home Assistant Core {config['version']} is running")
@@ -127,20 +169,31 @@ def backup(home: Home, config: dict[str, Any]) -> None:
         raise Stop("No backup service on this system. Make a backup yourself, then rerun with --no-backup.")
 
 
-def add(home: Home) -> tuple[str, bool]:
-    """Return the entry id and whether this run created it."""
-    if (existing := entry(home)) is not None:
-        print("OK   integration is already added; nothing changed")
-        return existing["entry_id"], False
+def add(home: Home) -> str:
+    """Create the entry with nothing approved and return its id."""
     flow = home.call("POST", "config/config_entries/flow", {"handler": DOMAIN})
     if flow.get("type") != "form":
         raise Stop(f"Home Assistant did not open the setup form: {flow.get('reason') or flow.get('type')}")
-    # An empty list approves no device family. Nothing can be added yet.
-    result = home.call("POST", "config/config_entries/flow/" + quote(flow["flow_id"]), {"domains": []})
+    try:
+        # An empty list approves no device family. Nothing can be added yet.
+        result = home.call("POST", "config/config_entries/flow/" + quote(flow["flow_id"]), {"domains": []})
+    except Stop as problem:
+        # The answer can be lost after Home Assistant already made the entry.
+        raise Stop(f"{problem}. Run again with --status to see whether the entry exists, or --rollback.") from None
     if result.get("type") != "create_entry":
         raise Stop(f"Setup did not finish: {result.get('reason') or result.get('errors') or result.get('type')}")
     print("OK   integration added with no device family approved")
-    return result["result"]["entry_id"], True
+    return result["result"]["entry_id"]
+
+
+def remove(home: Home, entry_id: str) -> None:
+    """Take back the entry this run added. Never hides the first problem."""
+    try:
+        home.call("DELETE", "config/config_entries/entry/" + quote(entry_id))
+    except Stop as problem:
+        print(f"NOT ROLLED BACK ({problem}). Remove the entry with --rollback.", file=sys.stderr)
+    else:
+        print("ROLLED BACK the entry this run added", file=sys.stderr)
 
 
 def check(home: Home, entry_id: str, fresh: bool) -> None:
@@ -195,22 +248,33 @@ def main() -> int:
                 raise Stop("The integration is not added yet. Run without --status to enable it.")
             check(home, existing["entry_id"], fresh=False)
             return 0
-        created = False
-        if entry(home) is None:
+        # One lookup decides. An entry is only created after the backup.
+        if (existing := entry(home)) is not None:
+            print("OK   integration is already added; nothing changed")
+            check(home, existing["entry_id"], fresh=False)
+        else:
             if args.no_backup:
                 print("NOTE backup skipped on request")
             else:
                 backup(home, config)
-        entry_id, created = add(home)
-        try:
-            check(home, entry_id, fresh=created)
-        except Stop:
-            if created:
-                home.call("DELETE", "config/config_entries/entry/" + quote(entry_id))
-                print("ROLLED BACK the entry this run added", file=sys.stderr)
-            raise
+            entry_id = add(home)
+            checked = False
+            try:
+                check(home, entry_id, fresh=True)
+                checked = True
+            finally:
+                # Also on an interrupt or an answer that cannot be read.
+                if not checked:
+                    remove(home, entry_id)
     except Stop as problem:
         print(f"STOP {problem}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("STOP interrupted", file=sys.stderr)
+        return 130
+    except (LookupError, TypeError, AttributeError) as problem:
+        # An answer without the expected fields. No traceback: it helps nobody here.
+        print(f"STOP Home Assistant gave an answer this command cannot read ({type(problem).__name__}).", file=sys.stderr)
         return 1
     print("DONE Open Settings → Devices & services → Agentic Home Discovery to choose device families.")
     return 0

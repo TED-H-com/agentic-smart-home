@@ -220,10 +220,10 @@ class DiscoveryAPI(llm.API):
                 if budget <= 0 or self.entry.options is not policy or not self.current() or (stop and stop()):
                     break
                 try:
-                    matches = manager.async_progress_by_handler(
-                        item.domain, match_context={"unique_id": item.unique_id}
-                    )
-                    if len(matches) != 1 or self.candidate(matches[0]) != item:
+                    # Judge the device again by the rules of the first review. A
+                    # second announcement, also in another letter case, may have
+                    # arrived while an earlier device was being set up.
+                    if item not in self.snapshot().ready:
                         skipped += 1
                         continue
                     # Fence replays even on a timeout or caller cancellation.
@@ -397,9 +397,10 @@ class Connect(llm.Tool):
         self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext
     ) -> llm.ToolResult:
         await self.api.check_access(llm_context)
-        # Core does not validate arguments. A model that sends a filter or a
-        # dry-run flag expects less than the whole batch.
-        if tool_input.tool_args:
+        # Core does not validate arguments. A model that sends a filter, a
+        # dry-run flag or anything but an empty object expects something else
+        # than the whole batch.
+        if tool_input.tool_args != {}:
             return llm.ToolResult(data={"unsupported_arguments": True, "loaded": 0}, error=True)
         return await self.api.enroll(llm_context)
 

@@ -1,7 +1,6 @@
 """Check the actual config-root archive without installing Core."""
 import json
 import os
-import re
 import subprocess
 import tempfile
 import unittest
@@ -31,6 +30,9 @@ class DiscoveryPackage(unittest.TestCase):
             self.assertCountEqual(names, [PREFIX + name for name in FILES])
             for name in names:
                 self.assertEqual(archive.read(name), (ROOT / "candidates/haos_discovery" / name).read_bytes())
+                # Byte for byte what the commit holds, not a converted copy.
+                blob = subprocess.check_output(["git", "cat-file", "blob", f"HEAD:candidates/haos_discovery/{name}"], cwd=ROOT)
+                self.assertEqual(archive.read(name), blob)
             manifest = json.loads(archive.read(PREFIX + "manifest.json"))
             self.assertEqual(manifest["domain"], "agentic_discovery")
             self.assertTrue(manifest["config_flow"])
@@ -42,13 +44,17 @@ class DiscoveryPackage(unittest.TestCase):
         first = subprocess.check_output([SCRIPT], env={**os.environ, "TZ": "Asia/Taipei"})
         second = subprocess.check_output([SCRIPT, "HEAD"], env={**os.environ, "TZ": "America/New_York"})
         self.assertEqual(first, second)
+        # A machine set up for Windows line endings must not change the files.
+        windows = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.autocrlf", "GIT_CONFIG_VALUE_0": "true"}
+        self.assertEqual(first, subprocess.check_output([SCRIPT], env={**os.environ, **windows}))
 
     def test_version_is_a_release_number_and_matches_a_release_tag(self):
         version = json.loads((ROOT / SOURCE / "manifest.json").read_text())["version"]
         self.assertRegex(version, r"^\d+\.\d+\.\d+$")
         # CI runs this on the tag before anything is published.
         tag = os.environ.get("GITHUB_REF_NAME", "") if os.environ.get("GITHUB_REF_TYPE") == "tag" else ""
-        if re.fullmatch(r"v\d+\.\d+\.\d+", tag):
+        # Every v tag is a release tag: v0.12 or v0.12.0-rc1 must fail, not slip through.
+        if tag.startswith("v"):
             self.assertEqual("v" + version, tag)
         self.assertIn(f"## {version} ", (ROOT / "CHANGELOG.md").read_text())
 
@@ -74,3 +80,21 @@ class DiscoveryPackage(unittest.TestCase):
             named = subprocess.run([script, "HEAD"], cwd=clone, capture_output=True, check=False)
             self.assertEqual(named.returncode, 0, named.stderr)
             self.assertEqual(named.stdout, clean.stdout)
+            # An empty argument is a mistake, not another way to say HEAD.
+            for arguments in ([""], ["HEAD", "HEAD"]):
+                wrong = subprocess.run([script, *arguments], cwd=clone, capture_output=True, check=False)
+                self.assertEqual(wrong.returncode, 2, arguments)
+                self.assertEqual(wrong.stdout, b"")
+
+    def test_a_new_file_is_refused_even_when_git_hides_untracked_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            clone = Path(directory) / "clone"
+            subprocess.run(["git", "clone", "--quiet", "--no-hardlinks", str(ROOT), str(clone)], check=True)
+            subprocess.run(["git", "checkout", "--quiet", "--detach", git("rev-parse", "HEAD")], cwd=clone, check=True)
+            script = clone / "scripts/package-discovery.sh"
+            script.write_bytes(SCRIPT.read_bytes())
+            subprocess.run(["git", "config", "status.showUntrackedFiles", "no"], cwd=clone, check=True)
+            (clone / SOURCE / "extra.py").write_text("")
+            dirty = subprocess.run([script], cwd=clone, capture_output=True, check=False)
+            self.assertEqual(dirty.returncode, 2)
+            self.assertEqual(dirty.stdout, b"")

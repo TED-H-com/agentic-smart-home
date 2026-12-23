@@ -62,11 +62,11 @@ HA 原生探索與 mDNS → 待設定流程 → 管理員與類別授權
 
 - 只有明確的「確認加入」算同意。問句（「確認加入？」）、拒絕（「請勿全部加入」）或相反的要求（「移除所有裝置」）都會撤回提議。其他助理在同一段對話插話，提議也會失效。
 - 送出每一台之前，會重新確認類別授權、提出要求的管理員仍然有效、工作階段未被登出。清空類別、關閉設定對話框或重新載入整合，都會停止尚未送出的裝置。已送交 Core 的設定仍可完成。
-- 每筆最多等候 15 秒，整批共用 30 秒。遇到 `uncertain`（結果未知）或 `created_not_loaded`（已建立但未載入），先到「裝置與服務」查核，再處理 `remaining`。
+- 每筆最多等候 15 秒，整批共用 30 秒。回覆若列出「結果不確定」或「尚未載入」的筆數，先到「裝置與服務」查核，再處理「尚未送出」的部分。Preview 外部工具回傳的對應欄位是 `uncertain`、`created_not_loaded` 和 `remaining`。
 
 ### Preview 功能
 
-- **外部 AI 模型工具。** 相容的對話代理可啟用名為「Agentic Home Discovery (Preview)」的工具。`scan_home` 只回傳統計。`connect_home` 預設不提供，須在整合設定開啟「Preview：允許外部 AI 模型加入裝置」。開啟後模型每次可直接送出最多 16 筆，沒有第二次確認，也不接受任何參數。設定頁與本機對話不受這個開關影響。
+- **外部 AI 模型工具。** 相容的對話代理可啟用名為「Agentic Home Discovery (Preview)」的工具。`scan_home` 只回傳統計。`connect_home` 預設不提供。須在整合設定開啟「Preview：允許外部 AI 模型加入裝置」，並且已授權至少一個類別、Core 為 2026.12.2 或 2026.12.3，才會提供。提供後模型每次可直接送出最多 16 筆，沒有第二次確認，也不接受任何參數。設定頁與本機對話不受這個開關影響。
 - **配對引導。** 問「配對 Matter」、「配對 Zigbee」或「配對藍牙」會得到前往原生配對畫面的指引。請只在 HA 的配對畫面輸入配對碼。
 - **側邊欄 App。** 獨立的唯讀狀態頁，可與整合分開安裝，不是使用整合的前提。
 
@@ -74,9 +74,9 @@ HA 原生探索與 mDNS → 待設定流程 → 管理員與類別授權
 
 ## 核對加入結果
 
-管理員可在整合選單下載診斷檔。查看 `data.discovery.unapproved` 的未授權類別、`data.verification.loaded` 的已載入筆數、`data.verification.linked` 的關聯裝置數，以及 `data.external_tools` 是否開啟。診斷檔不含裝置名稱或識別碼。兩個流程若共用識別碼（大小寫不同也算），系統會暫停自動加入。確認前消失的裝置會列入「需核對」。
+管理員可在整合選單下載診斷檔。查看 `data.discovery.unapproved` 的未授權類別、`data.verification.loaded` 的已載入筆數、`data.verification.linked` 的關聯裝置數，以及 `data.external_tools`（外部模型目前是否真的可以加入裝置）。診斷檔不含裝置名稱或識別碼。兩個流程若共用識別碼（大小寫不同也算），系統會暫停自動加入。確認前消失的裝置會列入「需核對」。
 
-已知限制：若曾在 HA 原生畫面開啟某筆探索，之後裝置離線，該筆流程仍留在待設定清單，可能隨批次加入，結果會回報為 `created_not_loaded`。加入前請先略過不要的探索。
+已知限制：若曾在 HA 原生畫面開啟某筆探索，之後裝置離線，該筆流程仍留在待設定清單，可能隨批次加入，結果會列在「尚未載入」（外部工具的欄位是 `created_not_loaded`）。加入前請先略過不要的探索。
 
 ## 驗證與量測
 
@@ -91,10 +91,10 @@ HA 原生探索與 mDNS → 待設定流程 → 管理員與類別授權
 | 本機量測 | 原始中位數 | 目前中位數 |
 | --- | ---: | ---: |
 | 512 筆模擬探索流程產生設定表單，31 次 | 13.946 ms | 7.035 ms |
-| 另一條連線停滯 250 ms 時，回環介面 GET /healthz，7 次 | 253.488 ms | 1.583 ms |
-| 從同一份七檔投影收集 Git 內容，31 次 | 50.139 ms | 33.076 ms |
+| 側邊欄 App（Preview）：另一條連線停滯 250 ms 時，回環介面 GET /healthz，7 次 | 253.488 ms | 1.583 ms |
+| 試演工具（Preview）：從同一份七檔投影收集 Git 內容，31 次 | 50.139 ms | 33.076 ms |
 
-設定頁共用一份探索清單，免除 512 次逐項讀取。App 的 Ingress 最多同時處理 16 條連線。封裝改用 Git 批次讀取，子程序從 9 個降到 3 個。以上是本機測試結果，不代表家庭網路延遲。
+設定頁共用一份探索清單，免除 512 次逐項讀取。App 的 Ingress 最多同時處理 16 條連線。試演工具改用 Git 批次讀取，子程序從 9 個降到 3 個。以上是本機測試結果，不代表家庭網路延遲。
 
 ### 自己重跑
 
@@ -160,17 +160,17 @@ Use `--status` for a read-only check and `--rollback` to remove the integration.
 
 Say “scan home” to count pending discoveries, or “refresh discovery” for a two-second Zeroconf request. Allow 30 seconds between refreshes. On trusted networks only, approve IPP, WLED, Shelly or Yeelight in the integration settings. A grant also covers future unknown devices of that family. Say “add approved devices”, check the count and families, then reply “confirm add” or “cancel” in the same thread within 90 seconds. One confirmation covers up to 128 targets and only those proposed. “Discover and add all” refreshes first, so use “add approved devices” right after a refresh. To pick up to 16 devices yourself, reopen the integration settings after saving permissions.
 
-Only a clear “confirm add” counts. A question, a refusal, the opposite request or another assistant answering in the same thread withdraws the proposal. Before each device the integration rechecks the grant, the administrator and the session. Clearing grants, closing the settings dialog or reloading the integration stops devices that were not submitted yet. Submitted work can still finish. Each setup gets at most 15 seconds within a 30-second batch wait. Check `uncertain` and `created_not_loaded` results in Devices & services. “Verify setup” and the diagnostics download report loaded entries and linked devices without device names. [Installation and recovery guide](docs/HAOS-DISCOVERY.md)
+Only a clear “confirm add” counts. A question, a refusal, the opposite request or another assistant answering in the same thread withdraws the proposal. Before each device the integration rechecks the grant, the administrator and the session. Clearing grants, closing the settings dialog or reloading the integration stops devices that were not submitted yet. Submitted work can still finish. Each setup gets at most 15 seconds within a 30-second batch wait. When a reply counts entries as “uncertain” or “not loaded”, check them in Devices & services. The Preview tool returns them as `uncertain` and `created_not_loaded`. “Verify setup” and the diagnostics download report loaded entries and linked devices without device names. [Installation and recovery guide](docs/HAOS-DISCOVERY.md)
 
-Preview: compatible agents can enable the tool API named “Agentic Home Discovery (Preview)”. `scan_home` returns counts. `connect_home` is offered only after you turn on “Preview: let external AI models add devices”. It then submits up to 16 eligible entries per request without a second prompt and takes no arguments. “Pair Matter”, “pair Zigbee” and “pair Bluetooth” give guidance to the native pairing screens. Keep pairing codes out of chat.
+Preview: compatible agents can enable the tool API named “Agentic Home Discovery (Preview)”. `scan_home` returns counts. `connect_home` is offered only when “Preview: let external AI models add devices” is on, at least one family is approved and Core is 2026.12.2 or 2026.12.3. It then submits up to 16 eligible entries per request without a second prompt and takes no arguments. “Pair Matter”, “pair Zigbee” and “pair Bluetooth” give guidance to the native pairing screens. Keep pairing codes out of chat.
 
-Known limitation: a discovery you once opened in Home Assistant stays pending after its device goes offline and can be included in a batch. The result is reported as `created_not_loaded`.
+Known limitation: a discovery you once opened in Home Assistant stays pending after its device goes offline and can be included in a batch. It is then counted as “not loaded” (`created_not_loaded` in the Preview tool).
 
 ### Verification
 
 Every change merged to `main` and every release tag passes the same [release gate](https://github.com/TED-H-com/agentic-smart-home/actions/workflows/ci.yml) on Core 2026.12.2 and 2026.12.3: offline scenarios with four simulated device families, boundary tests for the limits of 16 and 128, a fresh-owner Chromium run with the one-line enable command, a virtual printer found over mDNS and added through the native IPP driver, restart persistence, status check and rollback, plus lint and type checks from [pyproject.toml](pyproject.toml). Physical devices, home networks and paid providers remain unverified.
 
-Local medians: preparing the form for 512 simulated flows fell from 13.946 to 7.035 ms over 31 runs. The loopback health check behind a 250 ms stalled connection improved from 253.488 to 1.583 ms over 7 runs. Collecting 7 Git blobs fell from 50.139 to 33.076 ms over 31 runs.
+Local medians: preparing the form for 512 simulated flows fell from 13.946 to 7.035 ms over 31 runs. In the Preview sidebar App, the loopback health check behind a 250 ms stalled connection improved from 253.488 to 1.583 ms over 7 runs. In the Preview rehearsal tool, collecting 7 Git blobs fell from 50.139 to 33.076 ms over 31 runs.
 
 ### License
 

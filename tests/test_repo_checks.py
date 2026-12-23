@@ -74,6 +74,27 @@ class SecretScan(unittest.TestCase):
         self.assertIn("forbidden filename: .env", result.stderr)
         self.assertIn("signed web token", result.stderr)
 
+    def test_odd_file_names_do_not_end_the_scan(self):
+        # grep takes "-" for standard input, which here is the rest of the file list.
+        for name in ("-", "--help", "-n"):
+            (self.repo / name).write_text("plain text\n")
+        last = self.repo / "zz-last.txt"
+        last.write_text(SAMPLES["GitHub token"] + "\n")
+        result = self.scan()
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("GitHub token: zz-last.txt", result.stderr)
+        last.unlink()
+        clean = self.scan()
+        self.assertEqual(clean.returncode, 0, clean.stderr)
+        # The five files of the fixture and the three odd names, each one read.
+        self.assertIn("no-secrets: ok (8 files)", clean.stdout)
+
+    def test_a_credential_inside_a_binary_file_is_reported(self):
+        (self.repo / "blob.bin").write_bytes(b"\x00\x01" + SAMPLES["GitHub token"].encode() + b"\x00\xff")
+        result = self.scan()
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("GitHub token: blob.bin", result.stderr)
+
     @unittest.skipIf(os.geteuid() == 0, "root can read every file")
     def test_an_unreadable_file_fails_the_scan(self):
         locked = self.repo / "locked.txt"
