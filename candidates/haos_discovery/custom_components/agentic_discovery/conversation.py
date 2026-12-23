@@ -202,7 +202,7 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
         if action == "scan":
             inventory = api.snapshot()
             report = api.counts(inventory)
-            hint = adding_off(zh) or _hints(inventory, zh)
+            hint = ("" if zh else " ").join(filter(None, (_hints(inventory, zh), adding_off(zh))))
             if zh:
                 return (f"已登錄 {report['registered']} 台，待設定 {report['discovered']} 筆，"
                         f"可加入 {report['ready']} 筆，手動處理 {report['manual']} 筆。{hint}")

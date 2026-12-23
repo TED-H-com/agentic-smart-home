@@ -1,5 +1,6 @@
 """Exercise the actual HA flow manager, authorization and LLM tool registry offline."""
 import asyncio
+import re
 import shutil
 import subprocess
 import sys
@@ -955,16 +956,30 @@ async def release(directory):
         assert isinstance(local, HomeAgent)
         print("PASS: a discovery opened in settings is never added automatically; untouched ones are")
 
-        # Outside SUPPORTED the replies and the settings page name the reason.
+        # Outside the supported set the replies and the settings page name the reason.
+        async def rendered(page, key):
+            # As the frontend does: the viewer's language, then the placeholders.
+            texts, values = {}, page["description_placeholders"] or {}
+            for language in ("en", "zh-Hant"):
+                strings = await translation.async_get_translations(hass, language, "options", {DOMAIN})
+                texts[language] = re.sub(
+                    r"\{(\w+)\}", lambda name: values[name[1]],
+                    strings[f"component.{DOMAIN}.options.{key}"],
+                )
+            return texts
+
         ready = await printer(194)
         page = await entries.options.async_init(entry.entry_id)
-        assert (page["description_placeholders"] or {}).get("core") == "", page
+        assert not page["errors"] and "version" not in (page["description_placeholders"] or {}), page
+        for text in (await rendered(page, "step.init.description")).values():
+            assert "{" not in text and "\n\n\n" not in text, text
         entries.options.async_abort(page["flow_id"])
-        off = (f"Adding devices is off on Core {__version__}. This integration adds devices only on "
+        older = "2026.11.1"
+        off = (f"Adding devices is off on Core {older}. This integration adds devices only on "
                "Core 2026.12.2 and 2026.12.3. Scanning and checks still work.")
-        zh_off = f"這個 Core 版本（{__version__}）不開放加入裝置，只在 Core 2026.12.2 與 2026.12.3 開放；盤點與核對仍可使用。"
+        zh_off = f"這個 Core 版本（{older}）不開放加入裝置，只在 Core 2026.12.2 與 2026.12.3 開放；盤點與核對仍可使用。"
         with (
-            patch("custom_components.agentic_discovery.SUPPORTED", False),
+            patch("custom_components.agentic_discovery.__version__", older),
             patch.object(entry.runtime_data, "refresh", return_value="requested") as rescan,
             patch(setup, return_value=None) as loaded,
         ):
@@ -974,14 +989,23 @@ async def release(directory):
             ):
                 _, reply = await talk(words, language=language)
                 assert reply == expected and not local.pending, (words, reply)
-            for words, language, expected in (("scan home", "en", off), ("掃描家裡的設備", "zh-Hant", zh_off)):
+            # The counts keep their hints. The version note comes last.
+            for words, language, expected, hint in (
+                ("scan home", "en", off, "Already opened, so not added automatically"),
+                ("掃描家裡的設備", "zh-Hant", zh_off, "已開啟過的探索"),
+            ):
                 _, reply = await talk(words, language=language)
-                assert reply.endswith(expected) and "Already opened" not in reply, (words, reply)
-            for language, expected in (("en", off), ("zh-Hant", zh_off)):
-                with patch.object(hass.config, "language", language):
-                    page = await entries.options.async_init(entry.entry_id)
-                assert (page["description_placeholders"] or {}).get("core") == f"\n\n{expected}", page
-                entries.options.async_abort(page["flow_id"])
+                assert reply.endswith(expected) and hint in reply, (words, reply)
+            # The settings page shows a translated warning in either language.
+            page = await entries.options.async_init(entry.entry_id)
+            assert page["errors"] == {"base": "unsupported_core"}, page
+            assert await rendered(page, "error.unsupported_core") == {
+                "en": f"Adding devices is off on Core {older}. This integration adds devices only on "
+                      "Core 2026.12.2 / 2026.12.3. Permissions, scanning and checks still work.",
+                "zh-Hant": f"這個 Core 版本（{older}）不開放加入裝置，只在 Core 2026.12.2 / 2026.12.3 開放。"
+                           "授權、盤點與核對仍可使用。",
+            }, page
+            entries.options.async_abort(page["flow_id"])
             report = (await tool("scan_home")).data
             assert report["supported_core"] is False and report["ready"] == 0, report
             rescan.assert_not_called()

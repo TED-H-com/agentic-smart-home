@@ -36,7 +36,6 @@ RULES = {
 }
 # The only Core releases on which this integration adds devices.
 SUPPORTED_CORES = ("2026.12.2", "2026.12.3")
-SUPPORTED = __version__ in SUPPORTED_CORES
 BATCH_LIMIT = 16
 REVIEW_LIMIT = 128
 BATCH_SECONDS = 30
@@ -44,9 +43,21 @@ ITEM_SECONDS = 15
 REFRESH_SECONDS = 2
 
 
+def supported() -> bool:
+    """Whether this Core may add devices. The version is read on each call."""
+    return __version__ in SUPPORTED_CORES
+
+
+def unsupported() -> dict[str, str]:
+    """Placeholders for the translated settings warning. Empty where adding is on."""
+    if supported():
+        return {}
+    return {"version": __version__, "versions": " / ".join(SUPPORTED_CORES)}
+
+
 def adding_off(zh: bool) -> str:
     """Say that this Core cannot add devices. Empty where it can."""
-    if SUPPORTED:
+    if supported():
         return ""
     *earlier, last = SUPPORTED_CORES
     if zh:
@@ -113,7 +124,7 @@ class DiscoveryAPI(llm.API):
     def external(self) -> bool:
         """Preview. External models may add devices only after an explicit opt-in."""
         options = self.entry.options
-        return bool(SUPPORTED and options.get("domains") and options.get("external"))
+        return bool(supported() and options.get("domains") and options.get("external"))
 
     async def async_get_api_instance(self, llm_context: llm.LLMContext) -> llm.APIInstance:
         tools: list[llm.Tool] = [Scan(self)]
@@ -155,7 +166,7 @@ class DiscoveryAPI(llm.API):
         source = flow["context"].get("source", "")
         uid = flow["context"].get("unique_id")
         if (
-            not SUPPORTED or domain not in RULES
+            not supported() or domain not in RULES
             or domain not in self.entry.options.get("domains", ())
             or flow.get("step_id") != RULES[domain][0] or source not in RULES[domain][1]
             or not isinstance(uid, str) or not uid or uid == DEFAULT_DISCOVERY_UNIQUE_ID
@@ -404,7 +415,7 @@ class DiscoveryAPI(llm.API):
         return llm.ToolResult(data={
             **self.counts(inventory),
             "unapproved": dict(inventory.unapproved),
-            "supported_core": SUPPORTED, "protocols": self.protocols(),
+            "supported_core": supported(), "protocols": self.protocols(),
             "by_integration": {key: families[key] for key in RULES},
         })
 

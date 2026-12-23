@@ -14,7 +14,7 @@
     "step": {
       "init": {
         "title": "Discovery and permissions",
-        "description": "{registered} registered devices · {discovered} pending flows · {ready} ready · {manual} manual{core}\n\nDetected without permission · {unapproved}\n\nSupported integrations · {loaded} loaded · {unloaded} not loaded · {linked} linked enabled devices. Check device pages for connectivity.\n\nLeave all boxes clear for read-only discovery. On a trusted network, you can let an administrator add every device in the selected families that Home Assistant discovers and can set up without credentials, from this page or by asking the Agentic Home assistant, which confirms first. This includes unknown devices discovered later. Nothing runs in the background. Clear a family and save to revoke permission. Previously added devices stay connected.\n\nSave permissions and reopen before selecting devices. Check the last six ID characters. Devices supply their own names.\n\nPreview, not yet verified on real hardware: pairing help for [Matter](/config/matter/add), [ZHA](/config/zha/add) and [Bluetooth](/config/integrations/integration/bluetooth), and tools for external AI models. Set up the integration first. Keep pairing codes out of chat.",
+        "description": "{registered} registered devices · {discovered} pending flows · {ready} ready · {manual} manual\n\nDetected without permission · {unapproved}\n\nSupported integrations · {loaded} loaded · {unloaded} not loaded · {linked} linked enabled devices. Check device pages for connectivity.\n\nLeave all boxes clear for read-only discovery. On a trusted network, you can let an administrator add every device in the selected families that Home Assistant discovers and can set up without credentials, from this page or by asking the Agentic Home assistant, which confirms first. This includes unknown devices discovered later. Nothing runs in the background. Clear a family and save to revoke permission. Previously added devices stay connected.\n\nSave permissions and reopen before selecting devices. Check the last six ID characters. Devices supply their own names.\n\nPreview, not yet verified on real hardware: pairing help for [Matter](/config/matter/add), [ZHA](/config/zha/add) and [Bluetooth](/config/integrations/integration/bluetooth), and tools for external AI models. Set up the integration first. Keep pairing codes out of chat.",
         "data": {
           "domains": "Device families",
           "external": "Preview: let external AI models add devices",
@@ -36,7 +36,8 @@
     },
     "error": {
       "offline": "Enable Zeroconf and check the network.",
-      "cooldown": "Wait 30 seconds between discovery requests."
+      "cooldown": "Wait 30 seconds between discovery requests.",
+      "unsupported_core": "Adding devices is off on Core {version}. This integration adds devices only on Core {versions}. Permissions, scanning and checks still work."
     }
   },
   "selector": {
