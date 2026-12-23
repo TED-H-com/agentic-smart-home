@@ -3,14 +3,25 @@ import json
 import os
 import secrets
 import subprocess
+import sys
 import time
 from ipaddress import IPv4Address
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
 
 DOMAIN = "agentic_discovery"
+ENABLE = Path(__file__).resolve().parents[3] / "scripts/enable-discovery.py"
+
+
+def enable(base: str, token: str, *arguments: str) -> subprocess.CompletedProcess[str]:
+    """Run the documented one-line command as an operator would, with no .env file."""
+    return subprocess.run(
+        [sys.executable, str(ENABLE), "--env", os.devnull, *arguments], capture_output=True, text=True,
+        env={**os.environ, "HA_URL": base, "HA_TOKEN": token}, timeout=300, check=False,
+    )
 
 
 def restart_lab(host: IPv4Address) -> None:
@@ -63,10 +74,28 @@ def run():
             if any(s["step"] == step and not s["done"] for s in steps):
                 post("onboarding/" + step, {"client_id": client, "redirect_uri": client}
                      if step == "integration" else {})
-        path = "config/config_entries/flow"
-        flow = post(path, {"handler": DOMAIN})
-        installed = post(path + "/" + flow["flow_id"], {"domains": []})
-        assert installed["type"] == "create_entry"
+        # The documented enable command adds the integration: a backup first,
+        # nothing approved, then a read-only check. A bad token changes nothing.
+        token = tokens.json()["access_token"]
+        entries = base + "/api/config/config_entries/entry?domain=" + DOMAIN
+        refused = enable(base, "not-a-token")
+        assert refused.returncode == 1 and "administrator" in refused.stderr, refused
+        assert "not-a-token" not in refused.stdout + refused.stderr
+        assert http.get(entries, headers=headers).json() == []
+        enabled = enable(base, token)
+        assert enabled.returncode == 0, enabled
+        for expected in ("backup created", "no device family approved", "approved families: none",
+                         "external AI tools (Preview): off", "DONE"):
+            assert expected in enabled.stdout, (expected, enabled.stdout)
+        saved_backups = subprocess.check_output(
+            ["docker", "exec", os.environ["DISCOVERY_TEST_CONTAINER"], "sh", "-c", "ls /config/backups"], text=True
+        ).split()
+        assert len(saved_backups) == 1 and saved_backups[0].endswith(".tar"), saved_backups
+        again = enable(base, token)
+        assert again.returncode == 0 and "already added" in again.stdout and "backup" not in again.stdout, again
+        [installed] = http.get(entries, headers=headers).json()
+        entry_id = installed["entry_id"]
+        print("PASS: one command made a backup, added the integration with nothing approved and checked it")
         page = context.new_page()
         page.set_default_timeout(20000)
         page.goto(client, wait_until="domcontentloaded")
@@ -90,12 +119,11 @@ def run():
                           "agent_id": agent["id"]})
             assert expected in reply["response"]["speech"]["plain"]["speech"]
         options = "config/config_entries/options/flow"
-        form = post(options, {"handler": installed["result"]["entry_id"]})
+        form = post(options, {"handler": entry_id})
         refreshed = post(options + "/" + form["flow_id"], {"refresh": True, "domains": []})
         assert refreshed["type"] == "form" and not refreshed.get("errors"), refreshed.get("errors")
         assert "registered" in refreshed["description_placeholders"]
         assert refreshed["description_placeholders"]["linked"] == "0"
-        entry_id = installed["result"]["entry_id"]
         capabilities = call({"type": "diagnostics/get", "domain": DOMAIN})
         assert capabilities["handlers"]["config_entry"]
         url = base + "/api/diagnostics/config_entry/" + entry_id
@@ -104,6 +132,7 @@ def run():
         assert report.ok and "attachment" in report.headers["content-disposition"]
         data = report.json()["data"]
         assert data["approved_families"] == [] and data["mdns_available"]
+        assert data["external_tools"] is False
         assert data["verification"]["linked"] == 0 and entry_id not in str(data)
         for _ in range(30):
             flows = call({"type": "config_entries/flow/progress"})
@@ -121,6 +150,8 @@ def run():
         dialog = page.locator("dialog-data-entry-flow")
         dialog.get_by_text("0 linked enabled devices", exact=False).first.wait_for()
         dialog.get_by_text("IPP × 1", exact=False).first.wait_for()
+        # The Preview switch is labelled as such and starts off.
+        dialog.get_by_text("Preview: let external AI models add devices", exact=False).first.wait_for()
         print("PASS: admin diagnostics download, anonymous denial and native options rendered")
         print("PASS: fresh owner, Chromium integration page, Assist listing, bilingual chat and options refresh")
         saved = post(options + "/" + form["flow_id"], {"domains": ["ipp"]})
@@ -187,6 +218,15 @@ def run():
             assert client_after_boot.get(state_url).json()["state"] == "idle"
             print("PASS: the original IPP sensor is still linked and idle after restart")
             print("PASS: cold Core restart preserved owner access, entry identity and IPP permission")
+            status = enable(base, token, "--status")
+            assert status.returncode == 0 and "approved families: ipp" in status.stdout, status
+            # Rolling back removes only this integration. The printer it added stays.
+            removed = enable(base, token, "--rollback")
+            assert removed.returncode == 0 and "entry removed" in removed.stdout, removed
+            assert client_after_boot.get(entries).json() == []
+            assert client_after_boot.get(state_url).json()["state"] == "idle"
+            assert enable(base, token, "--status").returncode == 1
+            print("PASS: status check and rollback; the printer added earlier is untouched")
         finally:
             client_after_boot.dispose()
 

@@ -33,6 +33,7 @@ api:
 onboarding:
 conversation:
 zeroconf:
+backup:
 YAML
 bridge=$(docker network create --internal "discovery-test-${work##*/}")
 printer=$(docker run -d --network "$bridge" --cap-drop ALL --security-opt no-new-privileges \
