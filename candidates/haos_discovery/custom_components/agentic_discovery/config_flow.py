@@ -26,6 +26,15 @@ from homeassistant.helpers.selector import (
 from . import BATCH_LIMIT, DOMAIN, RULES, Candidate, DiscoveryAPI
 
 
+class _Switch(BooleanSelector):
+    """On only for a real true. Core's own switch would read the word "false" as on."""
+
+    def __call__(self, data: Any) -> bool:
+        if not isinstance(data, bool):
+            raise probatio.Invalid("expected true or false")
+        return data
+
+
 def _schema(
     current: list[str], choices: list[SelectOptionDict] | None = None, external: bool = False
 ) -> probatio.Schema:
@@ -38,8 +47,8 @@ def _schema(
     }
     if choices is not None:
         # Preview. Leaving the key out keeps the saved choice.
-        fields[probatio.Optional("external", default=external)] = BooleanSelector()
-        fields[probatio.Optional("refresh", default=False)] = BooleanSelector()
+        fields[probatio.Optional("external", default=external)] = _Switch()
+        fields[probatio.Optional("refresh", default=False)] = _Switch()
     if choices:
         fields[probatio.Optional("devices")] = SelectSelector(
             SelectSelectorConfig(options=choices, multiple=True, mode=SelectSelectorMode.LIST)
@@ -139,7 +148,7 @@ class DiscoveryOptions(OptionsFlow):
                 },
             )
         selected = user_input.get("devices", [])
-        allowed = bool(user_input.get("external", external))
+        allowed = user_input.get("external", external) is True
         if not selected:
             return self.async_create_entry(
                 title="", data={"domains": user_input["domains"], "external": allowed}
