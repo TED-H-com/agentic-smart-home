@@ -55,7 +55,7 @@ jobs:
           cd "$RUNNER_TEMP/release"
           sha256sum agentic-discovery.zip | tee SHA256SUMS
           unzip -l agentic-discovery.zip
-      # The same commit always gives these bytes, so a release asset can be
+      # The packaging script rebuilds these bytes from the same commit, so a release asset can be
       # compared with this artifact before it is published.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

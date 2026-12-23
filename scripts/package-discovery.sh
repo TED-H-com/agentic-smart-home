@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Write a config-root ZIP of the committed integration. One commit always gives
-# the same bytes, so a release asset can be compared with the CI artifact.
+# Write a config-root ZIP of the committed integration. The time zone, the
+# line-ending conversion and the large-file threshold are fixed here, so
+# computers that differ in those settings rebuild the same bytes from one
+# commit, and a release asset can be compared with the CI artifact.
 # Usage: scripts/package-discovery.sh [commit] > agentic-discovery.zip
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -22,5 +24,7 @@ if [[ $# -eq 0 ]]; then
   if [[ -n "$changes" ]]; then echo "Commit or discard the changes under $source first" >&2; exit 2; fi
 fi
 cd candidates/haos_discovery
-# The bytes are those of the commit: no line-ending conversion from local settings.
-TZ=UTC exec git -c core.autocrlf=false -c core.eol=lf archive --format=zip -0 "$commit" custom_components/agentic_discovery
+# The bytes are those of the commit: no line-ending conversion from local
+# settings. A low core.bigFileThreshold would store the same files with other
+# ZIP headers, so Git's default threshold is set here.
+TZ=UTC exec git -c core.autocrlf=false -c core.eol=lf -c core.bigFileThreshold=512m archive --format=zip -0 "$commit" custom_components/agentic_discovery

@@ -2,7 +2,7 @@
 
 適用 v0.12.0。這個 Core 自訂整合與內建的 **Agentic Home** 對話代理是正式功能。外部 AI 模型工具、配對引導與側邊欄 App 是 **Preview**：已通過模擬測試，尚未在實體設備驗證。下列步驟使用管理員帳號。
 
-加入裝置僅在 Home Assistant Core 2026.12.2 與 2026.12.3 啟用。其他版本可以安裝、盤點與核對，但不會送出任何設定。
+加入裝置僅在 Home Assistant Core 2026.12.2 與 2026.12.3 啟用。其他版本若能載入此整合，仍可盤點與核對，但不會提交裝置加入流程。
 
 ## 安裝與盤點
 
@@ -15,7 +15,7 @@
 cd /tmp && curl -fsSL -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.0/agentic-discovery.zip -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.0/SHA256SUMS && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config && ha core restart
 ```
 
-`SHA256SUMS` 與安裝檔來自同一個 Release，用來確認下載完整。安裝檔由標籤所在的 commit 產生，ZIP 註解就是那個 commit。同一個 commit 每次產生的位元組相同，可以自己重建比對：
+`SHA256SUMS` 與安裝檔來自同一個 Release，用來確認下載完整。安裝檔由標籤所在的 commit 產生，ZIP 註解就是那個 commit。封裝指令固定時區、換行轉換與大檔門檻，這些設定不同的電腦仍會從同一個 commit 重建出相同的位元組，可以自己重建比對：
 
 ```sh
 git checkout v0.12.0
@@ -60,11 +60,11 @@ python3 scripts/enable-discovery.py
 
 下列情況會讓提議或尚未送出的裝置停止：
 
-- 回覆不是明確的「確認加入」。問句、拒絕、相反的要求都會撤回提議。
+- 回覆不是明確的「確認加入」。問句、拒絕、相反的要求都會撤回提議。代理只辨識常見的拒絕語句。沒有辨識出來的句子可能被當成新的加入要求，代理會重新提議。沒有明確回覆「確認加入」就不會加入任何裝置。
 - 其他助理在同一段對話回覆。
 - 超過 90 秒。
 - 清空類別、關閉外部工具開關、關閉設定對話框，或重新載入整合。
-- 提出要求的管理員被停用，或該工作階段被登出。
+- 提出要求的管理員被停用，或送出要求的登入（瀏覽器、App 或存取權杖）被登出或撤銷。
 
 已送交 Core 的作業仍可完成。清空類別不會移除既有裝置。
 
@@ -76,7 +76,7 @@ python3 scripts/enable-discovery.py
 
 ## 查核與復原
 
-- 在整合選單下載診斷檔。管理員可在 `data` 查看 `approved_families`、`external_tools`（外部模型目前是否真的可以加入裝置）、`mdns_available`、`setup_in_progress`、`discovery.unapproved` 和 `verification`。此整合只提供類別與統計，HA 的外層檔案另含系統資訊。分享前請先檢查內容。
+- 在整合選單下載診斷檔。管理員可在 `data` 查看 `approved_families`、`external_tools`（外部模型目前是否真的可以加入裝置）、`mdns_available`、`setup_in_progress`、`discovery.unapproved` 和 `verification`。此整合只提供類別、統計與運作狀態，不含裝置名稱或識別碼。HA 的外層檔案另含系統資訊。分享前請先檢查內容。
 - 要求「驗證設定」可查看四個支援類別與 Zigbee（ZHA）、Matter、藍牙整合中已載入與未載入的設定筆數，以及關聯的啟用裝置數（含子裝置）。登錄資料不能證明實機在線。請到裝置頁核對。
 - 每筆最多等候 15 秒，整批共用 30 秒。先檢查回覆中「結果不確定」與「尚未載入」的筆數，確認實際狀態後再處理「尚未送出」的部分。設定頁只顯示已載入的筆數與其餘需核對的筆數。Preview 外部工具回傳的對應欄位是 `uncertain`、`created_not_loaded` 和 `remaining`。結果未知的流程在同次整合載入期間不會自動重送。逾時後才成功的設定會自動解除這項保護。
 - 若要停用，先清空授權並關閉外部工具開關，從代理移除工具，再從「裝置與服務」移除此整合，或執行 `scripts/enable-discovery.py --rollback`。要完全移除檔案，刪除 `/config/custom_components/agentic_discovery` 後重新啟動 Core。已加入的其他整合需分別管理。
@@ -84,7 +84,7 @@ python3 scripts/enable-discovery.py
 ### 已知限制
 
 - 尚未在實體設備、住家網路或付費模型帳戶驗證。
-- 若曾在 HA 原生畫面開啟某筆探索，之後裝置離線，該筆流程仍留在待設定清單，可能隨批次加入。結果會列在「尚未載入」。加入前請先在「裝置與服務」略過不要的探索，或加入後移除。
+- 若曾在 HA 原生畫面開啟某筆探索，之後裝置離線，該筆流程仍留在待設定清單，可能隨批次加入。設定項目若已建立但未載入，本機對話會列在「尚未載入」，設定頁列入需核對的筆數。加入前請先在「裝置與服務」略過不要的探索，或加入後移除。
 
 ### Preview：配對引導
 
@@ -94,17 +94,17 @@ python3 scripts/enable-discovery.py
 
 v0.12.0. The integration and its local **Agentic Home** agent are released. External AI model tools, pairing guidance and the sidebar App are **Preview**: they passed simulated tests and are not yet verified on physical devices. Adding devices is enabled only on Core 2026.12.2 and 2026.12.3.
 
-Paste the install line above into the Home Assistant terminal, or extract the ZIP into the HA configuration directory and restart Core. Add **Agentic Home Discovery** in Settings → Devices & services with no families selected, or run `python3 scripts/enable-discovery.py` after filling in `.env`. It makes a backup, adds the integration with nothing approved, runs a read-only check and removes the entry again if the check fails. Choose **Agentic Home** as the conversation agent in your assistant. The local English and Chinese classifier needs no model key.
+Paste the install line above into the Home Assistant terminal, or extract the ZIP into the HA configuration directory and restart Core. Add **Agentic Home Discovery** in Settings → Devices & services with no families selected, or run `python3 scripts/enable-discovery.py` after filling in `.env`. It makes a backup, adds the integration with nothing approved, runs a read-only check and, if the check fails, tries to remove the entry it added and reports whether that worked. Choose **Agentic Home** as the conversation agent in your assistant. The local English and Chinese classifier needs no model key.
 
 As an administrator, try “scan home” for current counts or “refresh discovery” for a two-second Zeroconf request. Refreshes share one 30-second cooldown, which also applies to “discover and add all”. Right after a refresh, say “add approved devices” instead. On a trusted network, enable IPP, WLED, Shelly or Yeelight. This grants access to matching future discoveries, including unknown devices.
 
-Check the count and families, then reply “confirm add” or “cancel” in the same thread within 90 seconds. Only the proposed targets qualify, up to 128. A question, a refusal, the opposite request or another assistant answering in the thread withdraws the proposal. To pick up to 16 individual devices, reopen the integration settings after saving permissions.
+Check the count and families, then reply “confirm add” or “cancel” in the same thread within 90 seconds. Only the proposed targets qualify, up to 128. A question, a refusal, the opposite request or another assistant answering in the thread withdraws the proposal. The agent recognises common refusals only. A sentence it does not recognise can be read as a new request to add, and the agent proposes again. Nothing is added without a clear “confirm add”. To pick up to 16 individual devices, reopen the integration settings after saving permissions.
 
-Each setup gets at most 15 seconds within a 30-second batch wait. Before each device the integration rechecks the grant, the administrator and the session. Clearing permissions, closing the settings dialog or reloading the integration stops devices that were not submitted yet and leaves existing entries in place. Submitted work can still finish. Check uncertain results in Devices & services before continuing. “Verify setup” checks registry counts. Confirm connectivity on the device page.
+Each setup gets at most 15 seconds within a 30-second batch wait. Before each device the integration rechecks the grant and the administrator. When the request arrives over a signed-in connection (browser, app or access token), that sign-in must not have been revoked. Clearing permissions, closing the settings dialog or reloading the integration stops devices that were not submitted yet and leaves existing entries in place. Submitted work can still finish. Check uncertain results in Devices & services before continuing. “Verify setup” checks registry counts. Confirm connectivity on the device page.
 
 Preview: the tool API “Agentic Home Discovery (Preview)” gives external agents `scan_home` counts. `connect_home` appears only when “Preview: let external AI models add devices” is on, at least one family is approved and Core is 2026.12.2 or 2026.12.3. It then submits up to 16 eligible entries per request without a second prompt and takes no arguments. Use “pair Matter”, “pair Zigbee” or “pair Bluetooth” for native setup guidance. Keep pairing codes out of chat.
 
-If a scan shows “IPP × 1” under unapproved families, review the source before granting IPP. Check the count again after saving. Conflicting identifiers block automatic setup. If a discovery disappears, Assist counts it for manual review. An administrator can download diagnostics from the integration menu. Compare `data.discovery.unapproved` with `data.verification.loaded` and `data.verification.linked`. Inspect HA’s system metadata before sharing the file. Known limitation: a discovery you once opened in Home Assistant stays pending after its device goes offline, can be included in a batch and is then counted as “not loaded”.
+If a scan shows “IPP × 1” under unapproved families, review the source before granting IPP. Check the count again after saving. Conflicting identifiers block automatic setup. If a discovery disappears, Assist counts it for manual review. An administrator can download diagnostics from the integration menu. Compare `data.discovery.unapproved` with `data.verification.loaded` and `data.verification.linked`. Inspect HA’s system metadata before sharing the file. Known limitation: a discovery you once opened in Home Assistant stays pending after its device goes offline, and can be included in a batch. If its entry is created but does not load, the local agent counts it as “not loaded” and the settings dialog counts it for review.
 
 ## 離線驗證與瀏覽器驗收
 

@@ -47,6 +47,9 @@ class DiscoveryPackage(unittest.TestCase):
         # A machine set up for Windows line endings must not change the files.
         windows = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.autocrlf", "GIT_CONFIG_VALUE_0": "true"}
         self.assertEqual(first, subprocess.check_output([SCRIPT], env={**os.environ, **windows}))
+        # A low large-file threshold makes Git write other ZIP headers for the same files.
+        small = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.bigFileThreshold", "GIT_CONFIG_VALUE_0": "8k"}
+        self.assertEqual(first, subprocess.check_output([SCRIPT], env={**os.environ, **small}))
 
     def test_version_is_a_release_number_and_matches_a_release_tag(self):
         version = json.loads((ROOT / SOURCE / "manifest.json").read_text())["version"]

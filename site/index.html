@@ -42,7 +42,7 @@
 <div class="system"><h3><span class="lang-zh" lang="zh-Hant">正式功能</span><span class="lang-en" lang="en">Released</span></h3><ul>
 <li><span class="lang-zh" lang="zh-Hant">Agentic Home Discovery 整合：盤點、類別授權、加入、核對與診斷。</span><span class="lang-en" lang="en">Agentic Home Discovery integration: count, approve families, add, verify and diagnose.</span></li>
 <li><span class="lang-zh" lang="zh-Hant">Agentic Home 本機對話代理：中文與英文，不需要模型金鑰。</span><span class="lang-en" lang="en">Agentic Home local agent: English and Chinese, no model key.</span></li>
-<li><span class="lang-zh" lang="zh-Hant">一行啟用指令：先備份，檢查失敗自動移除。</span><span class="lang-en" lang="en">One-line enable command: backup first, removed again if the check fails.</span></li></ul>
+<li><span class="lang-zh" lang="zh-Hant">一行啟用指令：先備份，檢查失敗時嘗試移除並回報結果。</span><span class="lang-en" lang="en">One-line enable command: backup first. A failed check tries to remove the entry and reports the outcome.</span></li></ul>
 <small><span class="lang-zh" lang="zh-Hant">加入裝置僅在 Core 2026.12.2 與 2026.12.3 啟用。</span><span class="lang-en" lang="en">Adding devices is enabled only on Core 2026.12.2 and 2026.12.3.</span></small></div>
 <div class="system"><h3>Preview</h3><ul>
 <li><span class="lang-zh" lang="zh-Hant">外部 AI 模型工具：加入功能預設關閉，須手動開啟。</span><span class="lang-en" lang="en">External AI model tools: adding is off until you turn it on.</span></li>
@@ -60,7 +60,7 @@
 <li>50.139 → 33.076 ms<small><span class="lang-zh" lang="zh-Hant">試演工具（Preview）：收集 7 個 Git 檔案，31 次。子程序從 9 個減為 3 個。</span><span class="lang-en" lang="en">Rehearsal tool (Preview): 31 runs collecting 7 Git files. Process count fell from 9 to 3.</span></small></li>
 </ul></div></div></section>
 <section id="install" class="install"><div><h2><span class="lang-zh" lang="zh-Hant">安裝 v0.12.0</span><span class="lang-en" lang="en">Install v0.12.0</span></h2>
-<p><span class="lang-zh" lang="zh-Hant">加入裝置僅在 Core 2026.12.2 與 2026.12.3 啟用。其他版本只能盤點與核對。</span><span class="lang-en" lang="en">Adding devices is enabled only on Core 2026.12.2 and 2026.12.3. Other versions can count and verify.</span></p>
+<p><span class="lang-zh" lang="zh-Hant">加入裝置僅在 Core 2026.12.2 與 2026.12.3 啟用。在其他版本不會提交裝置加入流程。</span><span class="lang-en" lang="en">Adding devices is enabled only on Core 2026.12.2 and 2026.12.3. On other versions no device setup is submitted.</span></p>
 <a href="https://github.com/TED-H-com/agentic-smart-home/releases/tag/v0.12.0"><span class="lang-zh" lang="zh-Hant">版本說明與檔案核對碼</span><span class="lang-en" lang="en">Release notes and checksums</span> →</a><br>
 <a href="https://github.com/TED-H-com/agentic-smart-home#readme"><span class="lang-zh" lang="zh-Hant">安裝與驗證說明</span><span class="lang-en" lang="en">Setup and verification</span> →</a><br><a href="https://github.com/TED-H-com/agentic-smart-home/blob/main/docs/HAOS-DISCOVERY.md"><span class="lang-zh" lang="zh-Hant">設定與復原手冊</span><span class="lang-en" lang="en">Settings and recovery guide</span> →</a></div><ol>
 <li><span class="lang-zh" lang="zh-Hant">下載 <a href="https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.0/agentic-discovery.zip">agentic-discovery.zip</a>，解壓到 HA 設定目錄，重新啟動 Core。說明裡有可直接貼上的一行指令。</span><span class="lang-en" lang="en">Download <a href="https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.0/agentic-discovery.zip">agentic-discovery.zip</a>, extract it into your HA configuration directory and restart Core. The guide has a one-line command to paste.</span></li>
