@@ -64,7 +64,8 @@ class LocalIntents(unittest.TestCase):
             "這個別加，其他全部加入", "这个别加，其他全部加入", "我没有同意连接所有设备", "我沒同意全部加入",
             "阻止连接所有设备", "防止全部加入", "prevent adding all devices", "preventing all devices from being added",
             "don't连接所有设备", "don’t連接所有設備", "還沒，等一下", "先pass", "先 pass", "I'll pass",
-            "pass on adding all devices",
+            "pass on adding all devices", "全部加入？ＮＯ啦", "put off adding all devices", "put it off",
+            "停", "停！", "先停一下", "停止加入", "停下來", "叫停",
         ))
 
     def test_opposite_actions_are_not_requests(self):
@@ -80,7 +81,7 @@ class LocalIntents(unittest.TestCase):
             # Found in review.
             "切断全部连接", "切斷所有裝置", "turn auto-add off for all devices", "switch the discovery off",
             "show all connected devices", "list connected devices", "unpair all devices", "disconnect all devices",
-            "unlink all devices",
+            "unlink all devices", "請reset all connected devices", "停用所有裝置", "list all devices including lights",
         ))
 
     def test_requests_that_contain_negation_characters(self):
@@ -96,7 +97,8 @@ class LocalIntents(unittest.TestCase):
             "是否可以全部加入", "是否能全部加入", "no problem, add all devices", "no worries, add approved devices",
             # English next to Chinese, and other verbs and word orders.
             "幫我connect all devices", "幫我add all devices", "add all devices in one pass",
-            "Can you set all devices up?", "link all devices",
+            "Can you set all devices up?", "link all devices", "請add approved devices", "add all unpaired devices",
+            "能不能加入所有停車場的裝置", "停車場的裝置全部加入", "add all devices including lights",
         ))
         self.check("scan", (
             "有沒有可以加入的裝置", "不知道有哪些裝置可以加入", "可不可以掃描設備？", "扫描设备",

@@ -654,6 +654,7 @@ async def release(directory):
                 ("clear all devices", "en", "Try scan home"), ("要不要全部加入？", "zh-Hant", "試試"),
                 ("這個別加，其他全部加入", "zh-Hant", "已取消"), ("prevent adding all devices", "en", "cancelled"),
                 ("don't连接所有设备", "zh-Hant", "已取消"), ("turn auto-add off for all devices", "en", "Try scan home"),
+                ("put off adding all devices", "en", "cancelled"), ("全部加入？ＮＯ啦", "zh-Hant", "已取消"),
             ):
                 thread, _ = await talk("add approved devices")
                 assert local.pending
