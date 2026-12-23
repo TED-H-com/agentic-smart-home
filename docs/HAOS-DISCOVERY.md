@@ -62,7 +62,7 @@ python3 scripts/enable-discovery.py
 
 下列情況會讓提議或尚未送出的裝置停止：
 
-- 回覆不是明確的「確認加入」。問句、拒絕、相反的要求都會撤回提議。拒絕、禁止、延後或其他否定說法（例如「不要」、「禁止全部加入」、「晚點再說」）會取消，不會產生新的提議。「能不能」、「可不可以」這類問法仍算加入要求。相反的要求（清除、重設、停用等）和「要不要全部加入」這類詢問只會得到操作說明。只有提到加入或連接的句子才會產生提議。沒有否定字眼卻提到加入的句子仍可能得到新的提議。沒有明確回覆「確認加入」就不會加入任何裝置。
+- 回覆不是明確的「確認加入」。問句、拒絕、相反的要求都會撤回提議。常見的拒絕、禁止與延後說法（例如「不要」、「禁止全部加入」、「晚點再說」）會取消，不會產生新的提議。「能不能」、「可不可以」這類問法仍算加入要求。相反的要求（清除、重設、停用等）和「要不要全部加入」這類詢問只會得到操作說明。只有提到加入或連接的句子才會產生提議。沒有否定字眼卻提到加入的句子仍可能得到新的提議。沒有明確回覆「確認加入」就不會加入任何裝置。
 - 其他助理在同一段對話回覆。
 - 超過 90 秒。
 - 清空類別、關閉外部工具開關、關閉設定對話框，或重新載入整合。
@@ -100,7 +100,7 @@ Paste the install line above into the Home Assistant terminal, or extract the ZI
 
 As an administrator, try “scan home” for current counts or “refresh discovery” for a two-second Zeroconf request. Refreshes share one 30-second cooldown, which also applies to “discover and add all”. Right after a refresh, say “add approved devices” instead. On a trusted network, enable IPP, WLED, Shelly or Yeelight. This grants access to matching future discoveries, including unknown devices.
 
-Check the count and families, then reply “confirm add” or “cancel” in the same thread within 90 seconds. Only the proposed targets qualify, up to 128. A question, a refusal, the opposite request or another assistant answering in the thread withdraws the proposal. A refusal, a prohibition, a deferral or another negation (for example “don’t”, “forbid adding all devices”, “later”) cancels and does not propose again. The opposite request (clear, reset, disable and so on) and Chinese questions about whether to add, such as 要不要, get help. Only a sentence that names adding or connecting can propose. One that names adding without any negation, such as “should I add all devices?”, can still get a new proposal. Nothing is added without a clear “confirm add”. To pick up to 16 individual devices, reopen the integration settings after saving permissions.
+Check the count and families, then reply “confirm add” or “cancel” in the same thread within 90 seconds. Only the proposed targets qualify, up to 128. A question, a refusal, the opposite request or another assistant answering in the thread withdraws the proposal. Common refusals, prohibitions and deferrals (for example “don’t”, “forbid adding all devices”, “later”) cancel and do not propose again. The opposite request (clear, reset, disable and so on) and Chinese questions about whether to add, such as 要不要, get help. Only a sentence that names adding or connecting can propose. One that names adding without any negation, such as “should I add all devices?”, can still get a new proposal. Nothing is added without a clear “confirm add”. To pick up to 16 individual devices, reopen the integration settings after saving permissions.
 
 Each setup gets at most 15 seconds within a 30-second batch wait. Before each device the integration rechecks the grant and the administrator. When the request arrives over a signed-in connection (browser, app or access token), that sign-in must not have been revoked. Clearing permissions, closing the settings dialog or reloading the integration stops devices that were not submitted yet and leaves existing entries in place. Submitted work can still finish. Check uncertain results in Devices & services before continuing. “Verify setup” checks registry counts. Confirm connectivity on the device page.
 
