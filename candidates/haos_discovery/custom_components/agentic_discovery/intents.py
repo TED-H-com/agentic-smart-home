@@ -77,7 +77,7 @@ _MANNER = re.compile(
     rf"不要{_AGAIN}(?:手動|親自|一[台個]一?[台個]|一一|逐[台個一]?|挨[個家]?|分批|{_APART}|一次一[次台個]?|慢慢|跳出來?|詢問|問){_MORE}|"
     rf"不太?(?:會|懂|知道|曉得)(?:怎麼|怎樣|如何){_MORE}|不太?(?:會|懂|知道|曉得)(?=設定|操作|弄|配對|手動|自己){_MORE}|"
     rf"別{_AGAIN}(?:問|一[台個]一?[台個]?|逐[台個一]?|挨[個家]?|跳出來?|詢問|手動){_MORE}|"
-    rf"沒有?(?:要|想|打算|需要|必要)(?:逐[台個一]?|一[台個]一?[台個]?|手動|自己|親自|分批|挨[個家]?){_MORE}|"
+    rf"沒有?(?:要|想|打算|需要|必要)(?:逐[台個一]?|一[台個]一?[台個]|手動|自己|親自|分批|挨[個家]?){_MORE}|"
     rf"沒辦法(?:自己|手動|一[台個]一?[台個]?|逐[台個一]?|親自){_MORE}|"
     rf"[無毋][須需](?:一[台個]一?[台個]?|逐[台個一]?|分批|{_APART}|手動|自己|親自|挨[個家]?){_MORE}|"
     r"\b(?:don['’]?t|do not|no need to) (?:have to |need to )?(?:keep )?(?=ask)|"
@@ -119,7 +119,11 @@ _NEGATIVE = re.compile(
     r"(?:[得要想]|需要|必須|應該|該)(?:我|我們|讓我)?先(?:想|決定|確定|確認|核准|批准|授權|考慮|研究|評估|商量|討論|問|看|檢查)|"
     r"(?:得|必須)(?:我|我們|讓我)?先(?!掃描|探索)|先(?:幫我|給我|替我)?(?:確定|檢查|測試|看看)|"
     r"(?:得|需要|必須)再?(?:想好|想想|想清楚|決定|確定|確認|核准|批准|授權|考慮)|給我一下|給我(?:一點|一些|點)?時間|等我一下|"
-    r"讓我(?:先)?(?:想|考慮|看看|決定|確認|確定)|給我(?:先)?(?:想|考慮|決定|確定)|請我(?:先)?(?:決定|確認|確定|核准|批准|同意|授權)|經過我|"
+    r"讓我(?:先)?(?:想|考慮|看看|決定|確認|確定)|給我(?:先)?(?:想|考慮|決定|確定)|請我(?:們)?(?:先)?(?:決定|確認|確定|核准|批准|同意|授權|想|考慮)|經過我|"
+    # Someone's approval first (得我的批准, 先要我們的授權), or thinking first (先想好).
+    r"(?:(?<![記覺值取獲懂曉贏使免省])得|要|必須|先要|先得|經過?|給)(?:我|我們|你|你們|管理員|大家)?的? ?(?:批准|核准|同意|授權|允許|許可|點頭)|"
+    r"(?<![已被經])先(?:核准|批准|授權|同意|允許|點頭)(?![的過])|"
+    r"(?:^|[,;!?。、 ]|然後|那就?)先(?:幫我|給我|替我)?(?:想|決定|考慮|研究|評估|商量|討論)|(?:決定|討論|商量|研究|評估|確定)一下|"
     r"經我(?:同意|確認|批准)|需要[^,;!?。、]{0,6}(?:批准|核准|同意|授權|允許)|等等(?=[喔啦欸呢吧啊哦唷囉嘛]*(?:$|[,;!?。、]))|"
     r"我(?:加|來|處理|弄)就(?:好|行|可以)|"
     # "Pass" refuses as a reply (pass, I'll pass, 先pass), not in "one pass".
@@ -172,12 +176,15 @@ _STORY = re.compile(
     r"(?:^|[,;!?。、 ]|然後|然后|接著|接着|再來|之後|那)我(?:們(?![^,;!?。、]*吧))?(?:現在|直接|馬上|等等|等一下|待會|這次|這回|就|會|先|再|來|"
     r"幫忙|自己|親自|手動|慢慢|也|已經?|剛|全部|通通|統統|都|全|一次)*(?:把|將|加入|加進|加|連上|連|配對|配|裝|接上|接入|接|綁定|綁|設定|設)|"
     # Passive or done: 全部被加進來, 它們都會被加入, 全部都幫我加好了.
-    r"(?<!沒)(?<!沒有)(?<!未)(?<!尚未)被(?:加入|加|連上|連接|連|配對|安裝|裝|接上|接入|接|綁定|綁|設定)(?![^,;!?。、]{0,6}的)|"
+    r"(?<!沒)(?<!沒有)(?<!未)(?<!尚未)被(?:自動|直接|一次性|一起)?(?:加入|加|連上|連接|連|配對|安裝|裝|接上|接入|接|綁定|綁|設定)(?![^,;!?。、]{0,6}的)|"
     r"(?:都|幫我|替我|已經?)[^,;!?。、]{0,8}?(?:加入|加|連上|連|配對|配|裝|接上|接入|接|綁定|綁|設定|弄)(?:好|完)了(?!吧)|"
     r"[你您](?:們)?(?:已經?|都|剛剛?|有)?(?:幫|替)我[^,;!?。、]{0,12}?(?:加入|加|連上|連|配對|配|裝|接上|接入|接|綁定|綁|設定|弄)"
     r"(?:好|完|起來|進來|進去|上)?了(?!吧)|(?:想|決定|準備|確定|商量|討論|考慮|選|設定|弄)好就|"
-    r"已(?!經|被?(?:授權|核准|允許|批准|掃描|偵測|發現|找到|探索))|"
+    r"已(?!經|被?(?:授權|核准|允許|批准|掃描|偵測|發現|找到|探索))|(?<![你您])會[^,;!?。、]{0,4}自動|"
     r"(?<![幫替讓請給叫])我(?:們)?(?:全部|都|已經?|早就)?(?:加入|加|連上|連|配對|裝|接上|接入|綁定|綁|設定)(?:好|完)|了就|"
+    r"\b(?:found|detected|discovered|saw|scanned|located)\b[^.!?;]*?\band set\b|"
+    r"(?:^|[,;:.!?] ?)(?:now )?(?:adding|connecting|pairing|linking|installing|setting up)\b"
+    r"(?![^,;:.!?]*\b(?:is|are|was|were|would|will|takes?|took|sounds?|seems?|feels?|gets?|be)\b)|"
     r"\b(?:yesterday|last (?:time|night|week|month|year|weekend)|ago|earlier|previously|before|(?<!at )once|used to|"
     r"already(?! (?:approved|authori[sz]ed|allowed|found|discovered|detected))|did|"
     r"(?:was|were)(?! (?:found|discovered|detected|approved))|had|tried|ended up|apparently|happened|"
@@ -192,13 +199,14 @@ _STORY = re.compile(
 # A finished state (都連上了, 配對完成) is not a request unless the sentence
 # also says someone wants it (我要全部加入了, 不得不把所有裝置都加進來了).
 _DONE = re.compile(
-    r"(?:加入|加|連上|連接|連線|連|配對|配|安裝|裝|接上|接入|接|綁定|綁|設定|設置|設|弄)(?:好|完|起來|進來|進去|上)?了"
-    r"(?=[吧啊嗎呢喔啦欸耶齁吼呀哦唷喲囉嘛唄]*(?:$|[,;!?。、~()]))|完成"
+    r"(?:加入|加|連上|連接|連線|連|配對|配|安裝|裝|接上|接入|接|綁定|綁|設定|設置|設|弄)(?:好|完|起來|進來|進去|上)?"
+    r"(?:(?:到|進)? ?(?:ha|hass|home ?assistant) ?)?了"
+    r"(?=[吧啊嗎呢喔啦欸耶齁吼呀哦唷喲囉嘛唄]*(?:$|[,;!?。、~()]|謝|感恩|感謝|不錯|讚|太棒|太好|好棒))|完成"
 )
 _INTENT = re.compile(r"要|必須|得|想|該|準備|打算|可以|能|幫|請|麻煩|讓|拜託|\b(?:please|want|need|have to|must|gonna|going to|let's)\b", re.ASCII)
 # Asking whether to add (要不要, 需要不需要, 加入不加入, 是否要) gets advice,
 # not a proposal. Asking whether it can be done (能不能, 是否可以) is a request.
-_WHETHER = re.compile(r"([要會需該應加連裝穩妥安配綁接設][\u4e00-\u9fff]?)不\1|是否(?![可能])|是不是(?!可以|能|可)")
+_WHETHER = re.compile(r"([要會需該應加連裝穩妥安配綁接設納添匯導併][\u4e00-\u9fff]?)不\1|是否(?![可能])|是不是(?!可以|能|可)")
 # So do worry, doubt and asking for advice: 太危險, 擔心, 不確定, 我該…嗎,
 # 會…嗎, "should I", "is it safe". A request that also voices worry gets
 # advice too. Asking someone to do it (你會…嗎, 可以…嗎, 不知道能不能) asks.
@@ -213,7 +221,7 @@ _DOUBT = re.compile(
     # "Don't know how to set it up" is not a question; the request follows.
     r"(?<!懂)(?<!知道)(?<!曉得)(?<!會)(?:怎麼|如何)|有必要[^，,。；;]{0,12}嗎|必要嗎|"
     r"(?:^|[，,；;?!。]|我|我們|咱們|請問|也|還|都)(?:到底|究竟|真的|是|現在|目前|這次|這回|今天|先|也|還|一次)*"
-    r"(?:應該|應|該|需要|要|必須|得)[^，,。；;]{0,30}嗎|"
+    r"(?:應該|應|該|需要|要|必須|得)[^，,。；;]{0,30}[嗎呢]|"
     r"(?<![你您])會[^，,。；;]{0,30}嗎|"
     r"\b(?:risk\w*|danger\w*|unsafe|safe(?:ly|ty)?|careful\w*|worr\w*|afraid|scar(?:y|ed)|fear\w*|nervous|"
     r"concern\w*|hesita\w*|unsure|doubt\w*|wise|(?:good|bad) idea|why|break\w*|downside\w*|side effects?|"
@@ -228,7 +236,7 @@ _DOUBT = re.compile(
     r"\bmakes? sense\b|\bworth it\b|\b(?:how|expos\w*|leak\w*(?! (?:detectors?|sensors?))|privacy|hack\w*|"
     r"secur\w*(?! (?:cameras?|cams?|lights?|systems?|sensors?|devices?|alarms?|locks?)))\b|"
     r"\b(?:should|shall|must) (?:i|we)\b|"
-    r"\bdo (?:i|we) (?:really |actually |even )?(?:need|have|want) to\b|\b(?:optional|necessary|required)\b|, right$|"
+    r"\b(?:do|does|did|will|would) (?:i|we|you) (?:really |actually |even |still |also )?(?:need|have|want) to\b|\b(?:optional|necessary|required)\b|, right$|"
     r"\b(?:is|would) (?:it|that|this) (?:be )?(?:ok|okay|fine|necessary|better)\b|"
     r"\bwhat (?:if|happens|would happen|will happen)\b|\bam i supposed to\b",
     re.ASCII,
@@ -246,7 +254,7 @@ _FILLER = re.compile(
 # put back together.
 _CLAUSE = re.compile(r"([,;:!?.。、—–()~]| - )")
 # The one request is to add all eligible devices.
-_ALL = re.compile(r"全部|所有|全都|通通|統統|全數|悉數|一律|每[台個一]|一切|全[加連配接裝選]|整批|都|一口氣|(?<![加連配接裝對入定上好次線])一次(?![一1次])|\b(?:all|every\w*|the (?:whole )?(?:lot|batch))\b", re.ASCII)
+_ALL = re.compile(r"全部|所有|全都|通通|統統|全數|悉數|一律|每[台個一]|一切|全[加連配接裝選]|整批|都|一口氣|(?<![加連配接裝對入定上好次線])一次(?![一1次])(?!性 ?(?:被|已)?(?:授權|核准|允許|批准|開放)|性的)(?![啊呀啦喔哦呢齁吧]*(?:$|[,;!?。、]|謝))|\b(?:all|every\w*|the (?:whole )?(?:lot|batch))\b", re.ASCII)
 # Only a sentence that names adding or connecting can ask to add. Past
 # participles describe devices ("show connected devices"), and so do
 # Chinese relative clauses (已經連上的燈, 剛剛加入的那批).
@@ -300,7 +308,7 @@ _INCLUDING = re.compile(
     rf"(?:包括|包含|連同|甚至|就連|\bincluding|\bplus|\bas well as|\balong with|\btogether with|\beven)"
     rf"(?: ?(?:[、,跟和與及]|\band\b)? ?(?:(?:the|my|our|all|any|smart|new|wi-?fi|zigbee|z-?wave|matter|thread|bluetooth|"
     rf"esphome|{_PLACE}|{_KIND}) )*"
-    rf"(?:{_PLACE}|{_KIND}|所有|全部|的|連|這些|智慧|智能|新|藍牙)*{_DEVICE})+",
+    rf"(?:{_PLACE}|{_KIND}|所有|全部|的|連|這些|智慧|智能|新|藍牙)*{_DEVICE})+(?:也都)?",
     re.ASCII,
 )
 _DEVICE_WORDS = re.compile(_DEVICE, re.ASCII)
@@ -398,8 +406,22 @@ _LEAD = re.compile(
 )
 _GERUND = re.compile(r"(?:how about|what about|would you mind|do you mind)$", re.ASCII)
 # "Add them all up" sums.
-_SUM = re.compile(r"\badd(?:s|ed|ing)?(?: (?:them|em|it|these|those|all|everything|of|my|our|the|devices?)){0,4} up\b", re.ASCII)
-_ASKED = re.compile(r"嗎[啊呀啦喔哦呢齁]*\s*$")
+_SUM = re.compile(r"\badd(?:s|ed|ing)?(?: (?:them|em|it|these|those|all|everything|every|last|one|ones|new|remaining|rest|smart|of|my|our|the|devices?)){0,5} up\b", re.ASCII)
+_ASKED = re.compile(r"[嗎呢][啊呀啦喔哦呢齁]*\s*$")
+# A closing tag (對不對, 是吧, 齁, 蛤, 而已嘛), even after a comma, asks like 嗎.
+_TAG = re.compile(r"(?<![,、 ])[,、 ]*(?:(?<!配)對(?:不對|吧|嗎)|是不是|是吧|沒錯吧|(?<![可但就還])是嗎|[齁吼蛤]|(?<=而已)嘛)(?=[啊呀啦喔哦呢]*\s*$)")
+# The user doing it (你先全選，我把它們加進去; 配對我處理; 那些我弄) or a
+# condition (我決定好你再加) is not a request, but 幫我加, 我要全部加入 and
+# 我們全部加入吧 are.
+_SELF = re.compile(
+    r"(?<![幫給讓替叫請跟向要把將])(?<![^請]問)我(?!們[^,;!?。、]*吧)(?:們)?(?:可以|能夠?|會|來|就|直接|自己|親自|再|先|一次|都|全部|也|馬上|現在|"
+    r"等下|等等|待會|一起|全|通通|統統|這次|這回|之後|然後|手動|慢慢)*(?:處理|搞定|搞|負責|弄|加|連|配|裝|接|設|選|勾|挑|按|點|把|將|"
+    r"確認|動手|來(?=弄|處理|加|連|配|裝|接|設|選|勾|搞|做))(?![^,;!?。、]{0,3}的)|"
+    r"(?<![幫給讓替叫請跟向要])(?<![^請]問)我(?:們)?(?:自己)?(?:可以|能|會)(?:的|啦|喔|吧|了|啊|呀|嘛)*(?=$|[,;!?。、 ])|"
+    r"(?:想|決定|準備|確定|商量|討論|考慮)好(?![了啦喔囉吧嗎呢])|"
+    # Telling the assistant not to do it itself (這些你不用自己配對).
+    r"[你您](?:們)?(?:就|也|都|根本|其實|完全|真的|實在)*(?:不用|不必|別|不要|無須|無需|毋須|毋需|甭|不需要|不需)(?:再)?(?:自己|親自)"
+)
 
 
 def _ordered(text: str) -> bool:
@@ -435,7 +457,7 @@ _PLURAL = re.compile(
 )
 # A question that asks someone to add (可以…嗎, 幫我…？, "can you …?").
 _ASKS = re.compile(
-    r"可以|可否|能否|^ ?能|[你您](?:能|會)|幫|請|麻煩|拜託|乾脆|何不|不如|"
+    r"可以|可否|能否|(?:^|請問) ?能|[你您](?:能|會)|幫|請(?!問)|麻煩|拜託|乾脆|何不|不如|"
     r"\b(?:(?:can|could|would|will) (?:you|u|ya|we)|is it possible|please|pls|plz|kindly|let['’]?s|let us|how about)\b",
     re.ASCII,
 )
@@ -477,8 +499,8 @@ def classify(text: str) -> str:
     phrase = normal.rstrip("!。?.")
     asked = "?" in normal[len(phrase):]
     # Literal replies below are matched on the text as typed.
-    traditional = phrase.translate(_TRADITIONAL)
-    plain = _HARMLESS.sub(r"\1", traditional)
+    traditional = phrase.translate(_TRADITIONAL).replace("咱們", "我們").replace("咱", "我們")
+    plain = _HARMLESS.sub(r"\1", _TAG.sub("嗎", traditional))
     for pattern, replacement in _REPHRASE:
         plain = pattern.sub(replacement, plain)
     # A clause that only negates the way, or says "not only", is set aside;
@@ -551,9 +573,11 @@ def classify(text: str) -> str:
         if (
             # "All" must be said outside "including …" (先加這些，連同所有的燈).
             (named and not _ALL.search(_INCLUDING.sub(" ", request))) or questioned or _STORY.search(plain)
-            or (_DONE.search(plain) and (asked or "謝" in plain or not _INTENT.search(plain)))
+            or (_DONE.search(plain) and (asked or re.search("謝|感恩|感激|自動", plain) or not _INTENT.search(_UNADDED.sub(" ", plain))))
             or _DESCRIBED.search(_UNADDED.sub(" ", plain)) or _SUM.search(plain) or not _ordered(plain)
-            or (rather > 0 and _ADD.search(plain[:rather])) or (re.search("這[些批]", told) and re.search("那[些批]", told))
+            or (rather > 0 and (_ADD.search(plain[:rather]) or (_ALL.search(plain[:rather]) and not _ALL.search(plain[rather:])))) or (re.search("這[些批]", told) and re.search("那[些批]", told))
+            # The user does it, or a condition.
+            or _SELF.search(" ".join((told, *whole)))
             or not _covered(plain, _INCLUDING, _ENUMERATION, _PLAIN)
             or not all(_covered(way, _WAY) for way in ways)
             or any(_ASKING.search(way) and _ADD.search(way) and not _EACH.search(way) for way in whole)

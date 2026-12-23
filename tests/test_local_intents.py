@@ -374,3 +374,49 @@ class LocalIntents(unittest.TestCase):
             "Hey Home Assistant add all devices", "Could you go ahead and add all devices", "I need you to add all devices",
             "Can you please just add all devices", "可以全部加入嗎？", "你會幫我全部加入嗎",
         ))
+
+    def test_red_team_round_five_for_0_12_2(self):
+        # Doing it oneself or telling the assistant not to, approving first,
+        # "not even one", closing tags (對不對, 齁, 蛤, 而已嘛), 請問 about the
+        # state, automatic behaviour, a finished state with thanks, English
+        # questions about having to, reports, "add … up", once, one-time,
+        # "rather" and devices named with 也都.
+        self.never_proposes((
+            # Doing it oneself, or "you don't need to do it yourself".
+            "你先幫我把新設備全選，配對我處理", "你先全選，配對我可以", "配對我處理，你先全選", "全部加入，那些你不必自己加",
+            "先把新設備全部配對，這些你不用自己配對", "全部配對啦，那些別手動配對我配對好了", "你要幫我全部加入喔？你根本不用自己加進來啦！",
+            "請自動加入所有裝置？你完全不需要自己配對這些機器喔！", "你先幫咱們全選，然後咱們會把所有裝置加進來。",
+            "Pair every last device. 那些不用再手動配對我配對好了", "請問我能把全部裝置加進來嗎",
+            # Approving first, and "not even one".
+            "要連接所有設備，得咱們先批准喔。", "把所有裝置加到 HA，必須咱們先核准。", "連接所有設備蛤，我們要這次先核准一下。",
+            "全部接入啊，我们想这次先批准一下。", "要全部加入，得我的批准", "幫我全部加入？我根本沒有要一個設備加進來！",
+            "可以幫我全部連上嗎？其實我沒打算一台機器連上啦！",
+            # Closing tags, and asking whether.
+            "我應該先全部加入對不對", "我需要一次把所有裝置加進去對不對", "已經被授權的會全部加進來，對嗎", "還沒被加入的裝置都會自動加進去齁",
+            "我現在真的應該把家裡所有裝置都加進來齁", "我們目前真的需要一次連接所有設備蛤", "蛤幫我全部加入？啊不是只要玄關那個開關而已齁",
+            "蛤幫我把設備全連上？不是只要接這台電視而已嘛", "家裡所有設備這次納入不納入啊",
+            # 請問 about the state, and automatic behaviour.
+            "請問已授權的裝置目前都自動加入嗎？", "請問剛才找到的裝置全部都自動配對嗎？", "請問所有設備都能配對嗎？那就先幫我把新裝置連上就好",
+            "所有設備都會自動連上喔", "剛才掃到的新設備會全部被自動加入", "都已經被授權了那就會自動加入吧", "蛤 Home Assistant 會自動 add all devices 喔",
+            # Finished, with thanks or praise, or 加到 HA 了.
+            "謝謝你幫我把所有裝置都加到 HA 了", "你把所有設備都加進來了謝啦", "幫我把所有裝置都加進來了，感恩！", "剛才找到的都加進去了不錯喔",
+            "刚才找到的设备全都接入 HA 了", "已經被授權的設備全部自動加到 Home Assistant 了",
+            # English: having to, reports and "add … up".
+            "Will we have to add all the devices you found?", "Would you need to add all of my devices?",
+            "Home Assistant detected all the new devices, and set them up.", "All devices found, pairing now.", "Adding all the remaining devices now...",
+            "Ｃｏｎｎｅｃｔｉｎｇ　ａｌｌ　ｒｅｍａｉｎｉｎｇ　ｄｅｖｉｃｅｓ…", "Can you add all the new devices up for me?", "Add every last one up, please.",
+            # Once, one-time approved, "rather", and devices named with 也都.
+            "先配對新機器一次", "這批設備先幫我加進來一次，謝謝。", "幫我加入 HA 一次", "先把一次性開放的設備加進來就好。", "把這些一次性的設備連上就好。",
+            "全部喔，不如先把這批加進來就好。", "所有裝置蛤，不如先把剛才找到的這批連上就好。",
+            "不只客廳那顆燈泡，連同主臥的冷氣跟廚房的插座也都加進來就好！", "連同客廳的電視跟書房的印表機也都幫我加進來就好。",
+        ))
+        self.check("connect", (
+            "我想好了，然後你幫我全部加入", "那就我們把家電全連上吧", "先把我現在全選的都配對就好", "不懂怎麼手動setup這些智慧家電，直接幫我全部連上啦",
+            "我不会手动设置这些，直接帮我全部加入吧", "你會幫我自動加入所有裝置嗎？", "請問可以幫我全部加入嗎", "幫我全部加入齁", "全部加入，包括印表機",
+            "Can you add all devices? Please don't keep asking me anymore!", "Please add all devices and set them up", "add them all and set them up",
+            "那就把剛才找到的所有裝置一次性加到 HA 吧！", "對，沒關係，把還沒被加入的設備全部幫我加一加。",
+            "不用再一台一台跳出來問了，把所有已經被授權的裝置都連到 HA 吧！",
+            "Please go ahead and add every last device that you found to Home Assistant.",
+            "I can't set these up by hand, so connect all remaining devices in one go.", "全部一次加入", "一次全部加入", "幫我一次加完",
+            "把所有裝置都加到 HA 吧", "幫我全部加入，謝謝",
+        ))
