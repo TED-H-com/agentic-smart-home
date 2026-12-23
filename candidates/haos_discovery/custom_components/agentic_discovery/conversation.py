@@ -37,6 +37,18 @@ def _permission_hint(inventory: Inventory, zh: bool) -> str:
     return f"Detected but unapproved: {families}. Review discovery permissions in Settings → Devices & services."
 
 
+def _opened_hint(inventory: Inventory, zh: bool) -> str:
+    if not (count := inventory.opened):
+        return ""
+    if zh:
+        return f"已開啟過的探索（{count} 筆）不會自動加入，請在「設定 → 裝置與服務」完成。"
+    return f"Already opened, so not added automatically: {count}. Finish in Settings → Devices & services."
+
+
+def _hints(inventory: Inventory, zh: bool) -> str:
+    return ("" if zh else " ").join(filter(None, (_opened_hint(inventory, zh), _permission_hint(inventory, zh))))
+
+
 class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversationAgent):
     _attr_name = "Agentic Home"
 
@@ -123,8 +135,8 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
             ready = inventory.ready
             targets = tuple(islice(ready, REVIEW_LIMIT))
             if not targets:
-                if inventory.unapproved:
-                    return _permission_hint(inventory, zh)
+                if hints := _hints(inventory, zh):
+                    return hints
                 return ("沒有已授權的待加入裝置。請查看裝置與服務。" if zh else
                         "No approved discoveries. Review Devices & services.")
             if len(self.pending) >= 32:
@@ -132,11 +144,14 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
             self.pending[key] = Proposal(monotonic() + 90, self.entry.options, targets)
             families = ", ".join(sorted({c.domain for c in targets}))
             extra = len(ready) - len(targets)
+            opened = _opened_hint(inventory, zh)
             if zh:
                 more = f"其餘 {extra} 筆請另外提出要求。" if extra else ""
-                return f"準備加入 {len(targets)} 筆（{families}）。{more}請在 90 秒內回覆「確認加入」或「取消」。"
+                return (f"準備加入 {len(targets)} 筆（{families}）。{more}{opened}"
+                        "請在 90 秒內回覆「確認加入」或「取消」。")
             more = f" Ask again for the other {extra}." if extra else ""
-            return f"Add {len(targets)} ({families})?{more} Reply “confirm add” within 90 seconds or “cancel”."
+            opened = f" {opened}" if opened else ""
+            return f"Add {len(targets)} ({families})?{more}{opened} Reply “confirm add” within 90 seconds or “cancel”."
         if action == "confirm":
             if previous is None or previous.expires <= now or previous.policy is not self.entry.options:
                 return "沒有有效的要求，請重新提出。" if zh else "No active request. Ask again."
@@ -185,7 +200,7 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
         if action == "scan":
             inventory = api.snapshot()
             report = api.counts(inventory)
-            hint = _permission_hint(inventory, zh)
+            hint = _hints(inventory, zh)
             if zh:
                 return (f"已登錄 {report['registered']} 台，待設定 {report['discovered']} 筆，"
                         f"可加入 {report['ready']} 筆，手動處理 {report['manual']} 筆。{hint}")

@@ -878,6 +878,51 @@ async def release(directory):
         registry.async_update_child_device(channels[0].id, disabled_by=device_registry.DeviceEntryDisabler.USER)
         assert devices() == (linked + 2, registered + 3)
         print(f"PASS: Core {__version__} reload, late success, letter case and child devices")
+
+        # A discovery that an administrator opened stays with Core after the
+        # device vanishes, and IPP would add it without asking the printer.
+        def progress():
+            return {item["flow_id"] for item in flow.async_progress_by_handler("ipp")}
+
+        local = conversation.async_get_agent(hass, entry.entry_id)
+        assert isinstance(local, HomeAgent)
+        before, entered = (await tool("scan_home")).data, printers()
+        opened, vanished = await printer(190), await printer(191)
+        # The frontend shows a discovery by configuring it without input.
+        assert (await flow.async_configure(opened))["step_id"] == "zeroconf_confirm"
+        gone = {f"Private-{number}._ipp._tcp.local." for number in (190, 191)}
+        flow.async_dismiss_discovery_flows(ZeroconfServiceInfo, lambda info: info.name in gone)
+        assert opened in progress() and vanished not in progress()
+        report = (await tool("scan_home")).data
+        assert report["ready"] == before["ready"] and report["manual"] == before["manual"] + 1, report
+        with patch(setup, return_value=None) as loaded:
+            for language, words, expected in (
+                ("en", "add approved devices", "Already opened, so not added automatically: 1. Finish in Settings"),
+                ("zh-Hant", "全部加入", "已開啟過的探索（1 筆）不會自動加入"),
+            ):
+                _, reply = await talk(words, language=language)
+                assert expected in reply and not local.pending, reply
+            _, reply = await talk("scan home")
+            assert "Already opened" in reply, reply
+            outcome = (await tool("connect_home")).data
+            assert outcome["loaded"] == 0 and outcome["manual"] == report["manual"], outcome
+            # Opened after the proposal and before the confirmation.
+            late = await printer(192)
+            thread, proposal = await talk("add approved devices")
+            assert "Add 1 (ipp)?" in proposal and "not added automatically: 1." in proposal, proposal
+            await flow.async_configure(late)
+            _, summary = await talk("confirm add", thread)
+            assert "0 loaded" in summary and "1 for manual review" in summary, summary
+            assert not loaded.await_count and printers() == entered
+            # An untouched discovery is added as before.
+            untouched = await printer(193)
+            thread, proposal = await talk("add approved devices")
+            assert "Add 1 (ipp)?" in proposal and "not added automatically: 2." in proposal, proposal
+            _, summary = await talk("confirm add", thread)
+            assert "1 loaded" in summary and loaded.await_count == 1, summary
+        assert untouched not in progress() and entries.async_entry_for_domain_unique_id("ipp", "private-id-193")
+        assert {opened, late} <= progress() and printers() == entered + 1
+        print("PASS: a discovery opened in settings is never added automatically; untouched ones are")
     finally:
         await hass.async_stop(force=True)
 

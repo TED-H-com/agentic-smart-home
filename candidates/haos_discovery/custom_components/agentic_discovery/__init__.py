@@ -65,6 +65,8 @@ class Inventory:
     discovered: int
     ready: dict[Candidate, ConfigFlowResult]
     unapproved: Counter[str]
+    # Approved discoveries that someone already opened. They stay manual.
+    opened: int
 
     @property
     def unapproved_label(self) -> str:
@@ -143,6 +145,10 @@ class DiscoveryAPI(llm.API):
             or flow.get("step_id") != RULES[domain][0] or source not in RULES[domain][1]
             or not isinstance(uid, str) or not uid or uid == DEFAULT_DISCOVERY_UNIQUE_ID
             or flow["flow_id"] in self.attempted or (domain, uid.casefold()) in self.submitted_devices
+            # Core marks a discovery as soon as anyone opens it, in settings or
+            # through us, and keeps it after the device stops announcing
+            # itself. IPP would then create the entry without contacting it.
+            or flow["context"].get("dismiss_protected")
         ):
             return None
         # Core compares identities literally. One device may announce the
@@ -184,7 +190,13 @@ class DiscoveryAPI(llm.API):
         }
         disabled = RULES.keys() - self.entry.options.get("domains", ())
         unapproved = Counter(f["handler"] for f in pending if f["handler"] in disabled)
-        return Inventory(len(pending), ready, unapproved)
+        approved = RULES.keys() - disabled
+        # Our own submissions are reported in the batch result instead.
+        opened = sum(
+            1 for f in pending if f["handler"] in approved
+            and f["context"].get("dismiss_protected") and f["flow_id"] not in self.attempted
+        )
+        return Inventory(len(pending), ready, unapproved, opened)
 
     async def enroll(
         self, context: llm.LLMContext, reviewed: tuple[Candidate, ...] | None = None,
