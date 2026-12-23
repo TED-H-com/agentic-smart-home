@@ -33,7 +33,7 @@ python3 scripts/enable-discovery.py
 
 長效存取權杖在 Home Assistant 的「個人資料 → 安全性」建立。指令依序執行：
 
-1. 確認權杖有效、Core 正在執行、整合檔案已安裝。檔案還沒安裝時，會印出上一節的安裝指令後停止。
+1. 確認權杖有效、Core 正在執行、整合檔案已安裝。檔案還沒安裝時，會印出安裝指令（下載最新的 Release）後停止。
 2. 建立備份並等候完成。HAOS 由 Supervisor 建立完整備份，其他安裝方式使用 Home Assistant 的備份服務。
 3. 以未授權任何類別的狀態加入整合。這時無法加入任何裝置。
 4. 唯讀檢查：整合已載入、沒有任何授權、本機助理能回答「scan home」。檢查失敗會移除剛加入的整合。
@@ -54,7 +54,7 @@ python3 scripts/enable-discovery.py
 | --- | --- | --- | --- |
 | 原生整合設定 | 正式 | 儲存類別後重新開啟。核對裝置識別碼末六碼，再勾選裝置。重新探索須單獨送出。 | 16 筆 |
 | 內建 Assist | 正式 | 「全部加入」使用現有清單。「掃描並全部加入」會先重新探索，受 30 秒間隔限制。核對數量和類別後，在同一對話 90 秒內回覆「確認加入」或「取消」。 | 128 筆 |
-| 外部 AI 模型 | Preview | 在代理的工具設定啟用「Agentic Home Discovery (Preview)」。`scan_home` 回傳統計。`connect_home` 須另外在整合設定開啟「Preview：允許外部 AI 模型加入裝置」，開啟後可直接提交當下的合格流程，沒有第二次確認，也不接受參數。 | 16 筆 |
+| 外部 AI 模型 | Preview | 在代理的工具設定啟用「Agentic Home Discovery (Preview)」。`scan_home` 回傳統計。`connect_home` 須另外在整合設定開啟「Preview：允許外部 AI 模型加入裝置」，並且已授權至少一個類別、Core 為 2026.12.2 或 2026.12.3 才會提供。提供後可直接提交當下的合格流程，沒有第二次確認，也不接受參數。 | 16 筆 |
 
 內建代理只處理提議當下列出的裝置。提議之後才出現的裝置需要另一個要求。系統在每次提交前重新核對類別授權、提出要求的管理員、工作階段、裝置身分和設定步驟。
 
@@ -76,15 +76,15 @@ python3 scripts/enable-discovery.py
 
 ## 查核與復原
 
-- 在整合選單下載診斷檔。管理員可在 `data` 查看 `approved_families`、`external_tools`、`mdns_available`、`setup_in_progress`、`discovery.unapproved` 和 `verification`。此整合只提供類別與統計，HA 的外層檔案另含系統資訊。分享前請先檢查內容。
-- 要求「驗證設定」可查看支援類別中已載入與未載入的設定筆數，以及關聯的啟用裝置數（含子裝置）。登錄資料不能證明實機在線。請到裝置頁核對。
-- 每筆最多等候 15 秒，整批共用 30 秒。先檢查 `uncertain` 和 `created_not_loaded`，確認實際狀態後再要求處理 `remaining`。結果未知的流程在同次整合載入期間不會自動重送。逾時後才成功的設定會自動解除這項保護。
+- 在整合選單下載診斷檔。管理員可在 `data` 查看 `approved_families`、`external_tools`（外部模型目前是否真的可以加入裝置）、`mdns_available`、`setup_in_progress`、`discovery.unapproved` 和 `verification`。此整合只提供類別與統計，HA 的外層檔案另含系統資訊。分享前請先檢查內容。
+- 要求「驗證設定」可查看四個支援類別與 Zigbee（ZHA）、Matter、藍牙整合中已載入與未載入的設定筆數，以及關聯的啟用裝置數（含子裝置）。登錄資料不能證明實機在線。請到裝置頁核對。
+- 每筆最多等候 15 秒，整批共用 30 秒。先檢查回覆中「結果不確定」與「尚未載入」的筆數，確認實際狀態後再處理「尚未送出」的部分。設定頁只顯示已載入的筆數與其餘需核對的筆數。Preview 外部工具回傳的對應欄位是 `uncertain`、`created_not_loaded` 和 `remaining`。結果未知的流程在同次整合載入期間不會自動重送。逾時後才成功的設定會自動解除這項保護。
 - 若要停用，先清空授權並關閉外部工具開關，從代理移除工具，再從「裝置與服務」移除此整合，或執行 `scripts/enable-discovery.py --rollback`。要完全移除檔案，刪除 `/config/custom_components/agentic_discovery` 後重新啟動 Core。已加入的其他整合需分別管理。
 
 ### 已知限制
 
 - 尚未在實體設備、住家網路或付費模型帳戶驗證。
-- 若曾在 HA 原生畫面開啟某筆探索，之後裝置離線，該筆流程仍留在待設定清單，可能隨批次加入。結果會回報為 `created_not_loaded`。加入前請先在「裝置與服務」略過不要的探索，或加入後移除。
+- 若曾在 HA 原生畫面開啟某筆探索，之後裝置離線，該筆流程仍留在待設定清單，可能隨批次加入。結果會列在「尚未載入」。加入前請先在「裝置與服務」略過不要的探索，或加入後移除。
 
 ### Preview：配對引導
 
@@ -102,13 +102,13 @@ Check the count and families, then reply “confirm add” or “cancel” in th
 
 Each setup gets at most 15 seconds within a 30-second batch wait. Before each device the integration rechecks the grant, the administrator and the session. Clearing permissions, closing the settings dialog or reloading the integration stops devices that were not submitted yet and leaves existing entries in place. Submitted work can still finish. Check uncertain results in Devices & services before continuing. “Verify setup” checks registry counts. Confirm connectivity on the device page.
 
-Preview: the tool API “Agentic Home Discovery (Preview)” gives external agents `scan_home` counts. `connect_home` appears only after you turn on “Preview: let external AI models add devices”, then submits up to 16 eligible entries per request without a second prompt and takes no arguments. Use “pair Matter”, “pair Zigbee” or “pair Bluetooth” for native setup guidance. Keep pairing codes out of chat.
+Preview: the tool API “Agentic Home Discovery (Preview)” gives external agents `scan_home` counts. `connect_home` appears only when “Preview: let external AI models add devices” is on, at least one family is approved and Core is 2026.12.2 or 2026.12.3. It then submits up to 16 eligible entries per request without a second prompt and takes no arguments. Use “pair Matter”, “pair Zigbee” or “pair Bluetooth” for native setup guidance. Keep pairing codes out of chat.
 
-If a scan shows “IPP × 1” under unapproved families, review the source before granting IPP. Check the count again after saving. Conflicting identifiers block automatic setup. If a discovery disappears, Assist counts it for manual review. An administrator can download diagnostics from the integration menu. Compare `data.discovery.unapproved` with `data.verification.loaded` and `data.verification.linked`. Inspect HA’s system metadata before sharing the file. Known limitation: a discovery you once opened in Home Assistant stays pending after its device goes offline, can be included in a batch and is then reported as `created_not_loaded`.
+If a scan shows “IPP × 1” under unapproved families, review the source before granting IPP. Check the count again after saving. Conflicting identifiers block automatic setup. If a discovery disappears, Assist counts it for manual review. An administrator can download diagnostics from the integration menu. Compare `data.discovery.unapproved` with `data.verification.loaded` and `data.verification.linked`. Inspect HA’s system metadata before sharing the file. Known limitation: a discovery you once opened in Home Assistant stays pending after its device goes offline, can be included in a batch and is then counted as “not loaded”.
 
 ## 離線驗證與瀏覽器驗收
 
-在 Linux 測試機準備 Docker、Git、unzip 和測試用 Python 環境。先下載官方 Core 映像、Playwright 與 Chromium。瀏覽器驗收會建立一次性的內部 Docker 網路和合成帳號，不對外發布連接埠。封裝與驗收使用已提交的內容。整合目錄有未提交的修改時，封裝指令會拒絕執行。
+在 Linux 測試機準備 Docker、Git、unzip 和測試用 Python 環境。先下載官方 Core 映像、Playwright 與 Chromium。瀏覽器驗收會建立一次性的內部 Docker 網路和合成帳號，不對外發布連接埠。封裝與瀏覽器驗收使用已提交的整合內容，整合目錄有未提交的修改時，封裝指令會拒絕執行。下面的離線指令直接掛載工作目錄，會包含尚未提交的修改。
 
 ```sh
 python3 -m venv /tmp/discovery-browser

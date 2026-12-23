@@ -20,7 +20,7 @@ First formal release. Install from the release asset `agentic-discovery.zip`. It
 
 ### Preview（已通過模擬測試，尚未經實機驗證）
 
-- **外部 AI 模型工具**：`scan_home` 只回傳統計。`connect_home` 預設關閉，須在整合設定開啟「Preview：允許外部 AI 模型加入裝置」。開啟後每次最多 16 筆，沒有第二次確認。
+- **外部 AI 模型工具**：`scan_home` 只回傳統計。`connect_home` 預設關閉。須在整合設定開啟「Preview：允許外部 AI 模型加入裝置」，並且已授權至少一個類別，才會提供。提供後每次最多 16 筆，沒有第二次確認。
 - **Matter、Zigbee、藍牙配對引導**：只提供前往原生配對畫面的指引，回覆會標示 Preview。
 - **側邊欄 App 0.1.1**：唯讀狀態頁，沒有裝置權限，不保存資料。
 
@@ -49,11 +49,11 @@ First formal release. Install from the release asset `agentic-discovery.zip`. It
 | 量測 | 原始中位數 | 目前中位數 |
 | --- | ---: | ---: |
 | 512 筆模擬探索流程產生設定表單，31 次 | 13.946 ms | 7.035 ms |
-| 另一條連線停滯 250 ms 時的健康檢查，7 次 | 253.488 ms | 1.583 ms |
-| 從同一份七檔投影收集 Git 內容，31 次 | 50.139 ms | 33.076 ms |
+| 側邊欄 App（Preview）：另一條連線停滯 250 ms 時的健康檢查，7 次 | 253.488 ms | 1.583 ms |
+| 試演工具（Preview）：從同一份七檔投影收集 Git 內容，31 次 | 50.139 ms | 33.076 ms |
 
 ### 已知限制 / Known limitations
 
 - 尚未在實體設備、住家網路或付費模型帳戶驗證。
-- 若曾在 Home Assistant 原生畫面開啟某筆探索，之後裝置離線，該筆流程仍留在待設定清單，可能隨批次加入。結果會回報為「已建立但未載入」（`created_not_loaded`）。加入前請先略過不要的探索，或加入後到「裝置與服務」移除。
+- 若曾在 Home Assistant 原生畫面開啟某筆探索，之後裝置離線，該筆流程仍留在待設定清單，可能隨批次加入。結果會列在「尚未載入」（Preview 外部工具的欄位是 `created_not_loaded`）。加入前請先略過不要的探索，或加入後到「裝置與服務」移除。
 - 尚未選定開源授權，保留所有權利。
