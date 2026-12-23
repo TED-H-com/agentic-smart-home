@@ -1,14 +1,8 @@
-name: Offline Marketplace install candidate
+name: Python checks and offline Marketplace candidate
+# Runs inside the release gate on every pull request, on main and on release
+# tags. It can also be started by hand.
 on:
-  push:
-    branches: [main, refactor/deep-optimization]
-    paths: &paths
-      - '.github/workflows/core-marketplace-candidate.yml'
-      - 'candidates/haos_integration/**'
-      - '**/*.py'
-      - 'scripts/check-python.sh'
-  pull_request:
-    paths: *paths
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read
@@ -44,7 +38,7 @@ jobs:
           uv pip install -e . -e packages/pytest-homeassistant -r requirements_test.txt \
             'aiohasupervisor==0.11.0' 'aiogithubapi==26.0.0' 'home-assistant-frontend==${{ matrix.frontend }}'
           .venv/bin/python -m script.translations develop --all
-      - name: Check all tracked Python modules against Core
+      - name: Lint and type-check all tracked Python modules against Core (pyproject.toml)
         run: scripts/check-python.sh upstream-core
       - name: Exercise the native Marketplace install command with mocked HTTP
         working-directory: upstream-core

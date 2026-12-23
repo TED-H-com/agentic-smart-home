@@ -4,6 +4,28 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 required=(
   README.md
+  CHANGELOG.md
+  pyproject.toml
+  # Released integration and the files that build and document it
+  candidates/haos_discovery/custom_components/agentic_discovery/manifest.json
+  candidates/haos_discovery/custom_components/agentic_discovery/__init__.py
+  candidates/haos_discovery/custom_components/agentic_discovery/translations/en.json
+  candidates/haos_discovery/custom_components/agentic_discovery/translations/zh-Hant.json
+  candidates/haos_discovery/verify.py
+  scripts/package-discovery.sh
+  scripts/check-python.sh
+  docs/HAOS-DISCOVERY.md
+  # Supervisor reads these from the default branch to list and build the App
+  repository.yaml
+  agentic_smart_home/config.yaml
+  agentic_smart_home/build.yaml
+  agentic_smart_home/Dockerfile
+  agentic_smart_home/server.py
+  agentic_smart_home/index.html
+  agentic_smart_home/DOCS.md
+  # Project page
+  site/index.html
+  site/404.html
   docs/ARCHIVE.md
   docs/DEPLOY.md
   docs/TEST-HA.md

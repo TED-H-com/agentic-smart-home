@@ -80,16 +80,13 @@ def read_until(sock, pattern, limit=18):
 
 
 def main():
-    branch = os.getenv("GITHUB_REF")
-    update_branches = ("refs/heads/candidate/haos-stock-version-restart", "refs/heads/candidate/haos-stock-keyboard")
-    if (os.getenv("GITHUB_ACTIONS"), os.getenv("GITHUB_REPOSITORY")) != (
-        "true", "TED-H-com/agentic-smart-home"
-    ) or branch not in (
-        "refs/heads/candidate/haos-native-temperature",
-        "refs/heads/candidate/haos-native-delete-confirmation",
-        *update_branches,
-    ):
-        raise SystemExit("Refusing to run outside this disposable GitHub Actions branch")
+    # Only the manually started workflow names a scenario. Nothing else may
+    # drive a guest console.
+    scenario = os.getenv("HAOS_SCENARIO")
+    if (os.getenv("GITHUB_ACTIONS"), os.getenv("GITHUB_REPOSITORY"), os.getenv("GITHUB_EVENT_NAME")) != (
+        "true", "TED-H-com/agentic-smart-home", "workflow_dispatch"
+    ) or scenario not in ("read", "delete", "restart"):
+        raise SystemExit("Refusing to run outside the disposable GitHub Actions guest")
     target = Path(os.environ["RUNNER_TEMP"])
     pid = int((target / "haos-qemu.pid").read_text())
     os.kill(pid, 0)
@@ -142,8 +139,8 @@ def main():
         candidate_dir = f"/config/custom_components/{DOMAIN}"
         args = sys.argv[1:]
         if args == ["--stage-version-b"]:
-            if branch not in update_branches:
-                raise RuntimeError("synthetic version requires the dedicated branch")
+            if scenario != "restart":
+                raise RuntimeError("synthetic version requires the restart scenario")
             verify_bytes()
             transfer(include_lab=False, update=True)
             verify_bytes(update=True)

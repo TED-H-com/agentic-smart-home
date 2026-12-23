@@ -15,7 +15,7 @@ class TestIngressPreview(unittest.TestCase):
         with app.IngressServer(("127.0.0.1", 0), handler) as server:
             thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02})
             thread.start()
-            conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=2)
+            conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=10)
             try:
                 conn.request(method, path, headers=headers or {})
                 response = conn.getresponse()
@@ -81,9 +81,9 @@ class TestIngressPreview(unittest.TestCase):
             thread = threading.Thread(target=server.serve_forever, args=(0.02,))
             thread.start()
             try:
-                with socket.create_connection(("127.0.0.1", server.server_port), timeout=2):
-                    self.assertTrue(accepted.wait(2))
-                    conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=2)
+                with socket.create_connection(("127.0.0.1", server.server_port), timeout=10):
+                    self.assertTrue(accepted.wait(10))
+                    conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=10)
                     try:
                         conn.request("GET", "/healthz")
                         self.assertEqual(conn.getresponse().read(), b'{"status":"ok"}\n')

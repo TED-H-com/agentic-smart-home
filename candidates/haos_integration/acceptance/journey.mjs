@@ -83,10 +83,9 @@ async function until(get, match, attempts = 20) {
 try {
   assert(process.env.GITHUB_ACTIONS === "true" &&
     process.env.GITHUB_REPOSITORY === "TED-H-com/agentic-smart-home" &&
-    (process.env.HAOS_TEST_VERSION_RESTART === "1"
-      ? ["refs/heads/candidate/haos-stock-version-restart", "refs/heads/candidate/haos-stock-keyboard"].includes(process.env.GITHUB_REF)
-      : ["refs/heads/candidate/haos-native-temperature",
-          "refs/heads/candidate/haos-native-delete-confirmation"].includes(process.env.GITHUB_REF)),
+    process.env.GITHUB_EVENT_NAME === "workflow_dispatch" &&
+    ["read", "delete", "restart"].includes(process.env.HAOS_SCENARIO) &&
+    (process.env.HAOS_TEST_VERSION_RESTART === "1") === (process.env.HAOS_SCENARIO === "restart"),
     "not the isolated candidate runner");
   const version = process.env.HAOS_EXPECTED_CORE;
   assert(/^\d{4}\.\d+\.\d+$/.test(version ?? ""), "missing or invalid Core fixture pin");
@@ -668,7 +667,7 @@ try {
       "browser document changed during restart recovery");
     console.log("PASS: fresh admin tab confirmed the seeded native Repairs restart once; the same tab recovered and rendered synthetic B only after explicit confirmation.");
     console.log("Not tested here: Marketplace transport, generation of the repair by a Marketplace update, or sensor accessor call counts.");
-  } else if (process.env.GITHUB_REF === "refs/heads/candidate/haos-native-delete-confirmation") {
+  } else if (process.env.HAOS_SCENARIO === "delete") {
     const removalStarted = performance.now();
     phase = "open another native Read once prompt on the saved sensor";
     await recoverBox.getByRole("button",{name:"關閉",exact:true}).first().click();

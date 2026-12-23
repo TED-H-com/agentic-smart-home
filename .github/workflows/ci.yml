@@ -1,22 +1,53 @@
-name: Butler mainline
-on: [push, pull_request, workflow_dispatch]
+name: Release gate
+# One required status, `check`, covers everything that must hold before a
+# change reaches main and before a release tag is published.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  check:
+  base:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
       - name: Shell syntax
-        run: find deploy scripts -name '*.sh' -print0 | xargs -0 -n1 bash -n
+        run: find deploy scripts candidates -name '*.sh' -print0 | xargs -0 -n1 bash -n
       - name: No secrets in tree
         run: bash scripts/check-no-secrets.sh
       - name: Required layout
         run: bash scripts/check-layout.sh
-      - name: HAOS preview HTTP and synthetic consent tests
+      - name: Unit tests without Core (App server, consent model, intents, package, site)
         run: python3 -m unittest discover -s tests -v
       - name: Build the HAOS preview container (amd64)
         run: docker build --tag agentic-smart-home:ci agentic_smart_home
       - name: Verify the preview container does not run as root
         run: test "$(docker run --rm --entrypoint id agentic-smart-home:ci -u)" = 65532
+  discovery:
+    uses: ./.github/workflows/core-discovery.yml
+  python:
+    uses: ./.github/workflows/core-marketplace-candidate.yml
+  check:
+    # Branch protection requires this job by name. A gate that failed, was
+    # cancelled or never ran is a failure here, never a silent pass.
+    if: always()
+    needs: [base, discovery, python]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require every gate
+        env:
+          BASE: ${{ needs.base.result }}
+          DISCOVERY: ${{ needs.discovery.result }}
+          PYTHON: ${{ needs.python.result }}
+        run: |
+          printf 'base=%s discovery=%s python=%s\n' "$BASE" "$DISCOVERY" "$PYTHON"
+          test "$BASE" = success
+          test "$DISCOVERY" = success
+          test "$PYTHON" = success

@@ -1,9 +1,16 @@
 name: Project page
 on:
   push:
-    paths: ['site/**', 'README.md', 'scripts/demo-vite.patch', '.github/workflows/pages.yml']
+    # Only main publishes. A release tag must not queue behind or replace it.
+    branches: [main]
+    paths: &sources
+      - 'site/**'
+      - 'README.md'
+      - 'scripts/demo-vite.patch'
+      - 'tests/test_site.py'
+      - '.github/workflows/pages.yml'
   pull_request:
-    paths: ['site/**', 'README.md', 'scripts/demo-vite.patch', '.github/workflows/pages.yml']
+    paths: *sources
   workflow_dispatch:
 permissions:
   contents: read
@@ -39,45 +46,29 @@ jobs:
         run: |
           npx tsc -p demo/tsconfig.json
           npx vite build --config demo/vite.config.ts --outDir "$GITHUB_WORKSPACE/site/demo"
+      - name: Check local links, images and both languages in the built site
+        env:
+          SITE_REQUIRE_DEMO: '1'
+        run: python3 -m unittest discover -s tests -p test_site.py -v
+      # Publish exactly what was validated. Nothing is installed or built in
+      # the job that holds the Pages permissions.
+      - name: Keep the validated site for publishing
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: ./site
   deploy:
     needs: validate
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      contents: read
       pages: write
       id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-      - name: Restore the archived demo outside the product tree
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          ref: d05351600b2bec2cec1744dc8d629f4332c5abb1
-          path: archive
-          sparse-checkout: web
-          persist-credentials: false
-      - name: Patch the pinned demo lock before installing (GHSA-p4f5-76q4-ffq7)
-        run: git apply --directory=archive scripts/demo-vite.patch
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: archive/web/package-lock.json
-      - run: npm ci --prefix archive/web
-      - name: Build the isolated demo
-        working-directory: archive/web
-        run: |
-          npx tsc -p demo/tsconfig.json
-          npx vite build --config demo/vite.config.ts --outDir "$GITHUB_WORKSPACE/site/demo"
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
-        with:
-          path: ./site
       - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         id: deployment

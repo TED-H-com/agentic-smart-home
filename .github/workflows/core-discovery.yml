@@ -1,22 +1,17 @@
 name: Native discovery agent
+# Runs inside the release gate on every pull request, on main and on release
+# tags. It can also be started by hand.
 on:
-  push:
-    branches: [main, refactor/deep-optimization]
-    paths: &sources
-      - 'candidates/haos_discovery/**'
-      - 'scripts/package-discovery.sh'
-      - 'tests/test_discovery_package.py'
-      - '.github/workflows/core-discovery.yml'
-  pull_request:
-    paths: *sources
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   discovery:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 15
     strategy:
+      fail-fast: false
       matrix:
         core: ['2026.12.2', '2026.12.3']
     steps:
@@ -53,12 +48,17 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: Stage only the verified config-root tree
+      - name: Build the archive from the verified commit
         run: |
-          scripts/package-discovery.sh > "$RUNNER_TEMP/discovery.zip"
-          unzip -q "$RUNNER_TEMP/discovery.zip" -d "$RUNNER_TEMP/config"
+          mkdir "$RUNNER_TEMP/release"
+          scripts/package-discovery.sh > "$RUNNER_TEMP/release/agentic-discovery.zip"
+          cd "$RUNNER_TEMP/release"
+          sha256sum agentic-discovery.zip | tee SHA256SUMS
+          unzip -l agentic-discovery.zip
+      # The same commit always gives these bytes, so a release asset can be
+      # compared with this artifact before it is published.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: agentic-discovery
-          path: ${{ runner.temp }}/config/
+          path: ${{ runner.temp }}/release/
           if-no-files-found: error
