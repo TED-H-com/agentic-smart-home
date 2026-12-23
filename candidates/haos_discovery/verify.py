@@ -652,7 +652,10 @@ async def release(directory):
                 ("skip adding all devices", "en", "cancelled"), ("disconnect everything", "en", "Try scan home"),
                 ("禁止全部加入", "zh-Hant", "已取消"), ("不允許全部加入", "zh-Hant", "已取消"),
                 ("forbid adding all devices", "en", "cancelled"), ("清除所有裝置", "zh-Hant", "試試"),
-                ("clear all devices", "en", "Try scan home"), ("要不要全部加入？", "zh-Hant", "試試"),
+                ("clear all devices", "en", "Try scan home"), ("要不要全部加入？", "zh-Hant", "才會開始"),
+                # Worry or asking for advice gets the safeguards instead.
+                ("全部加入太危險了", "zh-Hant", "才會開始"), ("should I add all devices?", "en", "start only if you reply"),
+                ("is it safe to add all devices?", "en", "start only if you reply"),
                 ("這個別加，其他全部加入", "zh-Hant", "已取消"), ("prevent adding all devices", "en", "cancelled"),
                 ("don't连接所有设备", "zh-Hant", "已取消"), ("turn auto-add off for all devices", "en", "Try scan home"),
                 ("put off adding all devices", "en", "cancelled"), ("全部加入？ＮＯ啦", "zh-Hant", "已取消"),
@@ -668,6 +671,15 @@ async def release(directory):
             assert "準備加入 2 筆" in reply and local.pending, reply
             await talk("取消", thread, "zh-Hant")
             assert not local.pending
+            # So is a request whose negation is about a manual, one-by-one way.
+            for words, language, expected in (
+                ("我不會手動設定，幫我全部加入", "zh-Hant", "準備加入 2 筆"), ("why not add them all", "en", "Add 2 (ipp)?"),
+            ):
+                thread, proposal = await talk(words, language=language)
+                assert expected in proposal and local.pending, (words, proposal)
+                # Any later turn withdraws the proposal; the reply shows that "cancel" was read as cancel.
+                _, reply = await talk("取消" if language == "zh-Hant" else "cancel", thread, language)
+                assert ("已取消" if language == "zh-Hant" else "cancelled") in reply and not local.pending, reply
             # Another assistant answering in the same conversation withdraws it too.
             thread, _ = await talk("add approved devices")
             await talk("cancel", thread, agent_id=conversation.HOME_ASSISTANT_AGENT)
@@ -899,6 +911,7 @@ async def release(directory):
         assert opened in progress() and vanished not in progress()
         report = (await tool("scan_home")).data
         assert report["ready"] == before["ready"] and report["manual"] == before["manual"] + 1, report
+        assert report["opened"] == before["opened"] + 1, report
         with patch(setup, return_value=None) as loaded:
             for language, words, expected in (
                 ("en", "add approved devices", "Already opened, so not added automatically: 1. Finish in Settings"),
@@ -989,10 +1002,12 @@ async def release(directory):
             ):
                 _, reply = await talk(words, language=language)
                 assert reply == expected and not local.pending, (words, reply)
-            # The counts keep their hints. The version note comes last.
+            # The counts keep their hints, and advice keeps the safeguards. The version note comes last.
             for words, language, expected, hint in (
                 ("scan home", "en", off, "Already opened, so not added automatically"),
                 ("掃描家裡的設備", "zh-Hant", zh_off, "已開啟過的探索"),
+                ("is it safe to add all devices?", "en", off, "start only if you reply"),
+                ("全部加入安全嗎", "zh-Hant", zh_off, "才會開始"),
             ):
                 _, reply = await talk(words, language=language)
                 assert reply.endswith(expected) and hint in reply, (words, reply)
