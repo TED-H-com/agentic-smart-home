@@ -16,7 +16,7 @@
 
 **Preview** 表示已通過模擬測試，但尚未在實體設備或付費模型帳戶驗證。介面、對話回覆與文件都會標示 Preview。
 
-**加入裝置僅在 Home Assistant Core 2026.12.2 與 2026.12.3 啟用。** 其他版本可以安裝、盤點與核對，但不會送出任何設定。
+**加入裝置僅在 Home Assistant Core 2026.12.2 與 2026.12.3 啟用。** 其他版本若能載入此整合，仍可盤點與核對，但不會提交裝置加入流程。
 
 ## 安裝
 
@@ -31,7 +31,7 @@ cd /tmp && curl -fsSL -O https://github.com/TED-H-com/agentic-smart-home/release
 接著二選一：
 
 - **在 Home Assistant 介面：**「設定 → 裝置與服務 → 新增整合」搜尋 **Agentic Home Discovery**，類別先留空。
-- **用一行指令：** 在任何能連到 Home Assistant 的電腦取得這個專案，然後執行下列指令。它會先建立備份，以未授權任何類別的狀態加入整合，再做唯讀檢查。檢查失敗會自動移除。
+- **用一行指令：** 在任何能連到 Home Assistant 的電腦取得這個專案，然後執行下列指令。它會先建立備份，以未授權任何類別的狀態加入整合，再做唯讀檢查。檢查失敗時會嘗試移除這次加入的整合，並回報是否成功。
 
   ```sh
   cp .env.example .env    # 填入 HA_URL 與管理員的長效存取權杖 HA_TOKEN
@@ -53,15 +53,15 @@ cd /tmp && curl -fsSL -O https://github.com/TED-H-com/agentic-smart-home/release
 ```text
 HA 原生探索與 mDNS → 待設定流程 → 管理員與類別授權
                                      ↓
-本機 Assist 提議與確認 ／ 設定頁逐台勾選 ／ 外部 AI 模型工具（Preview，預設關閉）
+本機 Assist 提議與確認 ／ 設定頁逐台勾選 ／ 外部 AI 模型工具（Preview，加入功能預設關閉）
                                      ↓
 逐筆核對授權、身分與步驟 → Core 建立設定項目 → 登錄核對
 ```
 
 ### 確認與停止的規則
 
-- 只有明確的「確認加入」算同意。問句（「確認加入？」）、拒絕（「請勿全部加入」）或相反的要求（「移除所有裝置」）都會撤回提議。其他助理在同一段對話插話，提議也會失效。
-- 送出每一台之前，會重新確認類別授權、提出要求的管理員仍然有效、工作階段未被登出。清空類別、關閉設定對話框或重新載入整合，都會停止尚未送出的裝置。已送交 Core 的設定仍可完成。
+- 只有明確的「確認加入」算同意。問句（「確認加入？」）、拒絕（「請勿全部加入」）或相反的要求（「移除所有裝置」）都會撤回提議。其他助理在同一段對話插話，提議也會失效。代理只辨識常見的拒絕語句。沒有辨識出來的句子可能被當成新的加入要求，代理會重新提議。沒有明確回覆「確認加入」就不會加入任何裝置。
+- 送出每一台之前，會重新確認類別授權與提出要求的管理員仍然有效。要求經由登入的連線送達時（瀏覽器、App 或存取權杖），也會確認該登入未被登出或撤銷。清空類別、關閉設定對話框或重新載入整合，都會停止尚未送出的裝置。已送交 Core 的設定仍可完成。
 - 每筆最多等候 15 秒，整批共用 30 秒。回覆若列出「結果不確定」或「尚未載入」的筆數，先到「裝置與服務」查核，再處理「尚未送出」的部分。Preview 外部工具回傳的對應欄位是 `uncertain`、`created_not_loaded` 和 `remaining`。
 
 ### Preview 功能
@@ -76,7 +76,7 @@ HA 原生探索與 mDNS → 待設定流程 → 管理員與類別授權
 
 管理員可在整合選單下載診斷檔。查看 `data.discovery.unapproved` 的未授權類別、`data.verification.loaded` 的已載入筆數、`data.verification.linked` 的關聯裝置數，以及 `data.external_tools`（外部模型目前是否真的可以加入裝置）。診斷檔不含裝置名稱或識別碼。兩個流程若共用識別碼（大小寫不同也算），系統會暫停自動加入。確認前消失的裝置會列入「需核對」。
 
-已知限制：若曾在 HA 原生畫面開啟某筆探索，之後裝置離線，該筆流程仍留在待設定清單，可能隨批次加入，結果會列在「尚未載入」（外部工具的欄位是 `created_not_loaded`）。加入前請先略過不要的探索。
+已知限制：若曾在 HA 原生畫面開啟某筆探索，之後裝置離線，該筆流程仍留在待設定清單，可能隨批次加入。設定項目若已建立但未載入，本機對話會列在「尚未載入」，設定頁列入需核對的筆數，Preview 外部工具回報在 `created_not_loaded`。加入前請先略過不要的探索。
 
 ## 驗證與量測
 
@@ -137,7 +137,7 @@ Agentic Smart Home lets the built-in AI assistant of stock Home Assistant OS rev
 
 **Preview** means it passed simulated tests but has not been verified on physical devices or paid model accounts. The interface, replies and documents label it.
 
-**Adding devices is enabled only on Home Assistant Core 2026.12.2 and 2026.12.3.** Other versions can install, count and verify, and never submit a setup.
+**Adding devices is enabled only on Home Assistant Core 2026.12.2 and 2026.12.3.** On other Core versions that can load the integration, counting and verifying remain available, but no device setup is submitted.
 
 ### Install
 
@@ -147,7 +147,7 @@ As an administrator, paste this line into the Home Assistant terminal (Terminal 
 cd /tmp && curl -fsSL -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.0/agentic-discovery.zip -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.0/SHA256SUMS && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config && ha core restart
 ```
 
-Then add **Agentic Home Discovery** in Settings → Devices & services with no families selected. Or, from any computer that can reach Home Assistant, let one command do it. It makes a backup first, adds the integration with nothing approved, runs a read-only check and removes the entry again if the check fails:
+Then add **Agentic Home Discovery** in Settings → Devices & services with no families selected. Or, from any computer that can reach Home Assistant, let one command do it. It makes a backup first, adds the integration with nothing approved, runs a read-only check and, if the check fails, tries to remove the entry it added and reports whether that worked:
 
 ```sh
 cp .env.example .env    # set HA_URL and an administrator's long-lived token HA_TOKEN
@@ -160,11 +160,11 @@ Use `--status` for a read-only check and `--rollback` to remove the integration.
 
 Say “scan home” to count pending discoveries, or “refresh discovery” for a two-second Zeroconf request. Allow 30 seconds between refreshes. On trusted networks only, approve IPP, WLED, Shelly or Yeelight in the integration settings. A grant also covers future unknown devices of that family. Say “add approved devices”, check the count and families, then reply “confirm add” or “cancel” in the same thread within 90 seconds. One confirmation covers up to 128 targets and only those proposed. “Discover and add all” refreshes first, so use “add approved devices” right after a refresh. To pick up to 16 devices yourself, reopen the integration settings after saving permissions.
 
-Only a clear “confirm add” counts. A question, a refusal, the opposite request or another assistant answering in the same thread withdraws the proposal. Before each device the integration rechecks the grant, the administrator and the session. Clearing grants, closing the settings dialog or reloading the integration stops devices that were not submitted yet. Submitted work can still finish. Each setup gets at most 15 seconds within a 30-second batch wait. When a reply counts entries as “uncertain” or “not loaded”, check them in Devices & services. The Preview tool returns them as `uncertain` and `created_not_loaded`. “Verify setup” and the diagnostics download report loaded entries and linked devices without device names. [Installation and recovery guide](docs/HAOS-DISCOVERY.md)
+Only a clear “confirm add” counts. A question, a refusal, the opposite request or another assistant answering in the same thread withdraws the proposal. The agent recognises common refusals only. A sentence it does not recognise can be read as a new request to add, and the agent proposes again. Nothing is added without a clear “confirm add”. Before each device the integration rechecks the grant and the administrator. When the request arrives over a signed-in connection (browser, app or access token), that sign-in must not have been revoked. Clearing grants, closing the settings dialog or reloading the integration stops devices that were not submitted yet. Submitted work can still finish. Each setup gets at most 15 seconds within a 30-second batch wait. When a reply counts entries as “uncertain” or “not loaded”, check them in Devices & services. The Preview tool returns them as `uncertain` and `created_not_loaded`. “Verify setup” and the diagnostics download report loaded entries and linked devices without device names. [Installation and recovery guide](docs/HAOS-DISCOVERY.md)
 
 Preview: compatible agents can enable the tool API named “Agentic Home Discovery (Preview)”. `scan_home` returns counts. `connect_home` is offered only when “Preview: let external AI models add devices” is on, at least one family is approved and Core is 2026.12.2 or 2026.12.3. It then submits up to 16 eligible entries per request without a second prompt and takes no arguments. “Pair Matter”, “pair Zigbee” and “pair Bluetooth” give guidance to the native pairing screens. Keep pairing codes out of chat.
 
-Known limitation: a discovery you once opened in Home Assistant stays pending after its device goes offline and can be included in a batch. It is then counted as “not loaded” (`created_not_loaded` in the Preview tool).
+Known limitation: a discovery you once opened in Home Assistant stays pending after its device goes offline and can be included in a batch. If its entry is created but does not load, the local agent counts it as “not loaded”, the settings dialog counts it for review, and the Preview tool reports it as `created_not_loaded`.
 
 ### Verification
 
