@@ -1,28 +1,76 @@
 """Check the actual config-root archive without installing Core."""
 import json
+import os
+import re
 import subprocess
+import tempfile
 import unittest
 from io import BytesIO
 from pathlib import Path
-from zipfile import ZipFile
+from zipfile import ZIP_STORED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts/package-discovery.sh"
+SOURCE = "candidates/haos_discovery/custom_components/agentic_discovery"
 PREFIX = "custom_components/agentic_discovery/"
+FILES = (
+    "__init__.py", "config_flow.py", "conversation.py", "intents.py", "diagnostics.py",
+    "manifest.json", "translations/en.json", "translations/zh-Hant.json",
+)
+
+
+def git(*arguments, cwd=ROOT):
+    return subprocess.check_output(["git", *arguments], cwd=cwd, text=True).strip()
 
 
 class DiscoveryPackage(unittest.TestCase):
     def test_installable_archive(self):
-        payload = subprocess.check_output([ROOT / "scripts/package-discovery.sh"])
+        payload = subprocess.check_output([SCRIPT])
         with ZipFile(BytesIO(payload)) as archive:
             names = [item.filename for item in archive.infolist() if not item.is_dir()]
-            self.assertCountEqual(names, [
-                PREFIX + name for name in (
-                    "__init__.py", "config_flow.py", "conversation.py", "intents.py", "diagnostics.py",
-                    "manifest.json", "translations/en.json", "translations/zh-Hant.json",
-                )
-            ])
+            self.assertCountEqual(names, [PREFIX + name for name in FILES])
             for name in names:
                 self.assertEqual(archive.read(name), (ROOT / "candidates/haos_discovery" / name).read_bytes())
             manifest = json.loads(archive.read(PREFIX + "manifest.json"))
             self.assertEqual(manifest["domain"], "agentic_discovery")
             self.assertTrue(manifest["config_flow"])
+            # The archive names the commit it was cut from.
+            self.assertEqual(archive.comment.decode(), git("rev-parse", "HEAD"))
+            self.assertTrue(all(item.compress_type == ZIP_STORED for item in archive.infolist()))
+
+    def test_same_commit_gives_the_same_bytes(self):
+        first = subprocess.check_output([SCRIPT], env={**os.environ, "TZ": "Asia/Taipei"})
+        second = subprocess.check_output([SCRIPT, "HEAD"], env={**os.environ, "TZ": "America/New_York"})
+        self.assertEqual(first, second)
+
+    def test_version_is_a_release_number_and_matches_a_release_tag(self):
+        version = json.loads((ROOT / SOURCE / "manifest.json").read_text())["version"]
+        self.assertRegex(version, r"^\d+\.\d+\.\d+$")
+        # CI runs this on the tag before anything is published.
+        tag = os.environ.get("GITHUB_REF_NAME", "") if os.environ.get("GITHUB_REF_TYPE") == "tag" else ""
+        if re.fullmatch(r"v\d+\.\d+\.\d+", tag):
+            self.assertEqual("v" + version, tag)
+        self.assertIn(f"## {version} ", (ROOT / "CHANGELOG.md").read_text())
+
+    def test_uncommitted_edits_are_refused(self):
+        # Work on a throwaway clone so the real tree is never touched.
+        with tempfile.TemporaryDirectory() as directory:
+            clone = Path(directory) / "clone"
+            subprocess.run(["git", "clone", "--quiet", "--no-hardlinks", str(ROOT), str(clone)], check=True)
+            subprocess.run(["git", "checkout", "--quiet", "--detach", git("rev-parse", "HEAD")], cwd=clone, check=True)
+            script = clone / "scripts/package-discovery.sh"
+            script.write_bytes(SCRIPT.read_bytes())
+            clean = subprocess.run([script], cwd=clone, capture_output=True, check=False)
+            self.assertEqual(clean.returncode, 0, clean.stderr)
+            target = clone / SOURCE / "manifest.json"
+            target.write_text(target.read_text() + "\n")
+            for staged in (False, True):
+                if staged:
+                    subprocess.run(["git", "add", "--", SOURCE], cwd=clone, check=True)
+                dirty = subprocess.run([script], cwd=clone, capture_output=True, check=False)
+                self.assertEqual(dirty.returncode, 2)
+                self.assertEqual(dirty.stdout, b"")
+            # A named commit is packaged as committed, whatever the tree holds.
+            named = subprocess.run([script, "HEAD"], cwd=clone, capture_output=True, check=False)
+            self.assertEqual(named.returncode, 0, named.stderr)
+            self.assertEqual(named.stdout, clean.stdout)
