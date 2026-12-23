@@ -649,11 +649,21 @@ async def release(directory):
             for words, language, expected in (
                 ("請勿全部加入", "zh-Hant", "已取消"), ("別加入所有裝置", "zh-Hant", "已取消"),
                 ("skip adding all devices", "en", "cancelled"), ("disconnect everything", "en", "Try scan home"),
+                ("禁止全部加入", "zh-Hant", "已取消"), ("不允許全部加入", "zh-Hant", "已取消"),
+                ("forbid adding all devices", "en", "cancelled"), ("清除所有裝置", "zh-Hant", "試試"),
+                ("clear all devices", "en", "Try scan home"), ("要不要全部加入？", "zh-Hant", "試試"),
             ):
                 thread, _ = await talk("add approved devices")
                 assert local.pending
                 _, reply = await talk(words, thread, language)
                 assert expected in reply and not local.pending, (words, reply)
+            # An A-not-A question is still a request.
+            thread, proposal = await talk("能不能幫我全部加入", language="zh-Hant")
+            assert "準備加入 2 筆" in proposal and local.pending, proposal
+            _, reply = await talk("可不可以加入所有裝置", thread, "zh-Hant")
+            assert "準備加入 2 筆" in reply and local.pending, reply
+            await talk("取消", thread, "zh-Hant")
+            assert not local.pending
             # Another assistant answering in the same conversation withdraws it too.
             thread, _ = await talk("add approved devices")
             await talk("cancel", thread, agent_id=conversation.HOME_ASSISTANT_AGENT)

@@ -20,10 +20,12 @@ class LocalIntents(unittest.TestCase):
                 "不要加入裝置", "取消", "Don't connect all devices", "no",
                 "請勿全部加入", "別加入所有裝置", "先不用全部加入", "skip adding all devices",
                 "do not add all devices", "I won't add approved devices", "add nothing",
+                # A deferral is not consent either.
+                "confirm add later",
             ),
             "confirm": ("確認加入", "Confirm add!", "確認加入。"),
             "help": (
-                "開燈", "tell me a joke", "confirm add later", "x" * 5000,
+                "開燈", "tell me a joke", "x" * 5000,
                 "confirm add?", "確認加入？", "確認加入嗎", "disconnect everything",
                 "remove all devices", "移除所有裝置", "刪除全部裝置",
             ),
@@ -31,3 +33,76 @@ class LocalIntents(unittest.TestCase):
             for sample in samples:
                 with self.subTest(sample=sample):
                     self.assertEqual(classify(sample), label)
+
+    def check(self, label, samples):
+        for sample in samples:
+            with self.subTest(sample=sample):
+                self.assertEqual(classify(sample), label)
+
+    def test_refusals_never_propose(self):
+        self.check("cancel", (
+            # Reported against 0.12.0, where each one proposed again.
+            "不允許全部加入", "禁止全部加入", "forbid adding all devices",
+            "不能全部加入", "不許連接所有設備", "不得加入所有裝置", "嚴禁自動加入已授權裝置", "不同意全部加入",
+            "不打算全部加入", "不讓它全部加入", "我不會全部加入", "不是要全部加入", "沒有要加入", "還沒要加入",
+            "所以不可以全部加入", "能不能先不要全部加入", "可不可以別全部加入", "可能不能全部加入",
+            "千萬別直接連接所有設備", "別急著全部加入", "你別全部加入", "甭全部加入", "母湯喔，全部加入會亂掉",
+            "免了", "免啦，所有裝置我自己設", "避免全部加入", "拒絕全部加入", "反對全部加入", "忽略所有裝置",
+            "除了藍牙以外全部加入", "不", "否", "沒事",
+            # Deferring is refusing for now.
+            "改天再全部加入", "晚點再連接所有設備", "之後再全部加入", "等一下再全部加入", "先等等",
+            "先緩緩，全部加入太快了", "暫時擱置全部加入", "所有裝置都先放著", "所有裝置維持現狀",
+            # Simplified forms.
+            "不允许全部加入", "别全部加入", "千万别全部加入", "暂停全部加入", "暂缓全部加入", "没有要加入", "能不能别全部加入",
+            "prohibit connecting all devices", "disallow adding all devices", "deny adding all devices",
+            "adding all devices is forbidden", "permission to connect everything denied",
+            "refrain from adding all devices", "avoid connecting all devices", "hold off on adding all devices",
+            "postpone adding all devices", "add all devices later", "leave all devices alone", "nevermind",
+            "you mustn't add all devices", "dont add all devices", "add all devices except the lock",
+            "why not wait to add all devices", "no problem, don't add all devices", "pass",
+        ))
+
+    def test_opposite_actions_are_not_requests(self):
+        self.check("help", (
+            "清除所有裝置", "clear all devices", "清空已授權裝置", "清掉所有裝置", "移走所有裝置", "重設所有設備",
+            "重置所有裝置", "卸載所有裝置", "反安裝所有設備", "暫時停用所有設備", "禁用所有裝置", "關閉自動加入",
+            "還原所有裝置", "恢復原廠設定所有裝置", "移除所有已加入的裝置", "解除安裝所有裝置",
+            "删除所有设备", "断开所有设备", "关闭自动加入",
+            "wipe all devices", "purge approved devices", "erase everything", "factory reset all devices",
+            "uninstall everything", "disable approved devices", "deactivate all devices", "turn off auto add",
+            # Other actions on all devices are not adding either.
+            "turn off all devices", "show all devices", "打開所有裝置", "直接顯示所有裝置",
+        ))
+
+    def test_requests_that_contain_negation_characters(self):
+        self.check("connect", (
+            # A-not-A questions ask for the positive.
+            "能不能幫我全部加入", "可不可以加入所有裝置", "可不可以幫我全部加入？", "可以不可以全部加入",
+            "請問可不可以全部加入", "幫我全部加入，行不行？", "幫我全部加入好不好", "能不能帮我全部加入",
+            "不知道能不能幫我全部加入",
+            # These words do not negate.
+            "不好意思，幫我全部加入", "不錯，全部加入", "沒問題，全部加入", "沒關係，連接所有設備",
+            "不同房間的裝置全部加入", "不管是什麼品牌，全部加入", "不止印表機，全部加入", "特別把已授權裝置全部加入",
+            "別的已授權裝置也全部加入", "个别加入所有设备", "加入開關、門禁等等所有裝置", "免設定的裝置全部加入",
+            "是否可以全部加入", "no problem, add all devices", "no worries, add approved devices",
+        ))
+        self.check("scan", (
+            "有沒有可以加入的裝置", "不知道有哪些裝置可以加入", "可不可以掃描設備？", "扫描设备",
+            "會不會漏掉哪些裝置可以加入", "需不需要先掃描設備",
+        ))
+
+    def test_asking_whether_to_add_is_not_a_request(self):
+        # A question about adding gets help, not a proposal.
+        self.check("help", (
+            "要不要全部加入？", "要不要加入所有裝置", "會不會自動加入已授權裝置？", "全部加入會不會有問題？",
+            "需不需要全部加入", "加不加入所有裝置有什麼差別？", "会不会自动加入？",
+            # Only the literal reply confirms, never a question or another script.
+            "確不確認加入", "确认加入",
+        ))
+
+    def test_other_negations_refuse_rather_than_guess(self):
+        # Pinned conservative misses: the request is refused and the user asks again.
+        self.check("cancel", (
+            "我不會手動設定，幫我自動加入已授權裝置", "不是只加一台，要加入所有裝置", "不得不全部加入",
+            "不確定有哪些裝置可以加入", "why not add them all", "not sure what is available, scan",
+        ))
