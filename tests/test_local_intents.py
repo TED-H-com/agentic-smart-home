@@ -66,6 +66,11 @@ class LocalIntents(unittest.TestCase):
             "don't连接所有设备", "don’t連接所有設備", "還沒，等一下", "先pass", "先 pass", "I'll pass",
             "pass on adding all devices", "全部加入？ＮＯ啦", "put off adding all devices", "put it off",
             "停", "停！", "先停一下", "停止加入", "停下來", "叫停",
+            # Deferring to another day, giving up and taking back.
+            "明天再全部加入", "add all devices tomorrow", "下週再全部加入", "下周再全部加入", "明日再加入所有裝置",
+            "add all devices next time", "放棄加入所有裝置", "放弃加入所有设备", "give up adding all devices",
+            "I gave up adding all devices", "撤回加入所有裝置", "revoke adding all devices", "收回全部加入", "作罷",
+            "withdraw the request to add all devices", "retract adding all devices",
         ))
 
     def test_opposite_actions_are_not_requests(self):
@@ -92,7 +97,7 @@ class LocalIntents(unittest.TestCase):
             "不知道能不能幫我全部加入",
             # These words do not negate.
             "不好意思，幫我全部加入", "不錯，全部加入", "沒問題，全部加入", "沒關係，連接所有設備",
-            "不同房間的裝置全部加入", "不管是什麼品牌，全部加入", "不止印表機，全部加入", "特別把已授權裝置全部加入",
+            "不如全部加入", "不同房間的裝置全部加入", "不管是什麼品牌，全部加入", "不止印表機，全部加入", "特別把已授權裝置全部加入",
             "別的已授權裝置也全部加入", "加入開關、門禁等等所有裝置", "免設定的裝置全部加入",
             "是否可以全部加入", "是否能全部加入", "no problem, add all devices", "no worries, add approved devices",
             # English next to Chinese, and other verbs and word orders.

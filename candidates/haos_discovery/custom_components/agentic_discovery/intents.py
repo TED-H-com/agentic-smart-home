@@ -14,8 +14,8 @@ _EXAMPLES = {
 }
 # Common Simplified forms, so that the patterns and examples below match them too.
 _TRADITIONAL = str.maketrans(
-    "别没删断设载关闭无须还复销绑严对连过错仅论缓开丢会该应扫备类个识区级搁维现状厂装点后说这样着迟头决暂",
-    "別沒刪斷設載關閉無須還復銷綁嚴對連過錯僅論緩開丟會該應掃備類個識區級擱維現狀廠裝點後說這樣著遲頭決暫",
+    "别没删断设载关闭无须还复销绑严对连过错仅论缓开丢会该应扫备类个识区级搁维现状厂装点后说这样着迟头决暂弃罢",
+    "別沒刪斷設載關閉無須還復銷綁嚴對連過錯僅論緩開丟會該應掃備類個識區級擱維現狀廠裝點後說這樣著遲頭決暫棄罷",
 )
 # English words are bounded by ASCII letters and digits only (re.ASCII), so
 # that "don't连接" and "幫我connect" split where the script changes.
@@ -29,12 +29,13 @@ _NEGATIVE = re.compile(
     r"沒有?(?:要|想|打算|需要|必要|同意)|還沒(?![加連設配裝接綁])|^(?:否|沒有|沒事)$|勿|甭|母湯|休想|免[了啦囉吧]|"
     r"避免|禁止|嚴禁|阻止|防止|拒|反對|否決|"
     r"無須|無需|毋須|毋需|取消|^停$|[暫先叫請]停|停(?:止|下|一下|掉)|緩|擱置|放著|[維保]持現狀|延後|延遲|等一下|先等|慢著|慢點|"
-    r"改天|晚點|晚一點|下次|稍後|[之以]後再|回頭再|再說|先這樣|跳過|略過|忽略|除了|除外|算了|"
+    r"改天|明天|明日|下[週周]|晚點|晚一點|下次|稍後|放棄|撤回|收回|作罷|[之以]後再|回頭再|再說|先這樣|跳過|略過|忽略|除了|除外|算了|"
     # "Pass" refuses as a reply (pass, I'll pass, 先pass), not in "one pass".
     r"(?:^|先 ?|\bi(?:['’]ll| will)? |\blet['’]?s )pass\b|\bpass on\b|"
     r"\b(?:no|not|never|nevermind|none|nothing|neither|nor|nope|nah|without|except|cannot|ban|banned|"
-    r"later|wait|leave|hold (?:off|on)|put(?:s|ting)?(?: [\w'-]+){0,3} off|(?:stop|cancel|abort|skip|ignor|exclud|reject|refus|declin|forbid|forbad|"
-    r"prohibit|prevent|disallow|block|deny|deni|halt|pause|veto|refrain|avoid|postpon|defer|delay)\w*|"
+    r"later|tomorrow|next time|wait|leave|hold (?:off|on)|(?:give|gives|gave|given|giving) up|"
+    r"put(?:s|ting)?(?: [\w'-]+){0,3} off|(?:stop|cancel|abort|skip|ignor|exclud|reject|refus|declin|forbid|forbad|"
+    r"prohibit|prevent|disallow|block|deny|deni|halt|pause|veto|refrain|avoid|postpon|defer|delay|revok|withdr[ae]w|retract)\w*|"
     r"\w+n['’]t|(?:do|does|did|wo|ca|could|should|would|must|is|are|was|were|has|have|had)nt)\b",
     re.ASCII,
 )
