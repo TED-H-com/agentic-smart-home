@@ -6,28 +6,30 @@ Version numbers follow the discovery integration's `manifest.json` and the GitHu
 
 ## 0.12.1 — 2026-12-23
 
-修正 0.12.0 記載的兩項已知限制：拒絕或相反的要求不再被當成新的加入要求，曾開啟過的探索不再自動加入。在支援範圍外的 Core 上，對話回覆與整合設定頁會說明為什麼不加入裝置。
+修正 0.12.0 記載的兩項已知限制：常見的拒絕與相反的要求不再被當成新的加入要求，曾開啟過的探索不再自動加入。在支援範圍外的 Core 上，對話回覆與整合設定頁會說明為什麼不加入裝置。安裝指令改為在重新啟動前，移除 `custom_components` 資料夾本身與本整合資料夾的群組與其他使用者寫入權限。
 
-Fixes the two known limitations of 0.12.0. A refusal or the opposite request is no longer read as a new request to add, and a discovery that was already opened is no longer added automatically. On a Core outside the supported set, the replies and the integration settings say why nothing is added. The install line now removes group and other write permission from the `custom_components` folder and from this integration’s folder.
+Fixes the two known limitations of 0.12.0. Common refusals and the opposite request are no longer read as a new request to add, and a discovery that was already opened is no longer added automatically. On a Core outside the supported set, the replies and the integration settings say why nothing is added. The install line now removes group and other write permission from the `custom_components` folder itself and from this integration’s folder.
 
 ### 這一版修正的行為 / Fixed in this release
 
-- 本機對話代理把常見的拒絕、禁止與延後說法（例如「禁止全部加入」、「不允許全部加入」、「晚點再說」、“forbid adding all devices”）當成取消，不會產生新的提議。「能不能幫我全部加入」、「可不可以加入所有裝置」這類問法仍是加入要求。相反的要求（清除、清空、重設、重置、卸載、停用、clear、wipe、reset、uninstall、disable 等）和「要不要全部加入」這類詢問只會得到操作說明。只有提到加入或連接的句子才會產生提議。分類器仍在本機執行，沒有新增相依套件。
-- 曾在 Home Assistant 開啟過的探索不會自動加入。Core 會把開啟過的探索留在待設定清單，裝置離線後也一樣，而 IPP 不聯繫印表機就會建立設定項目。本機對話、設定頁與 Preview 外部工具都不會送出這類流程，而是計入手動處理的筆數。本機對話的提議、掃描與加入回覆會列出已授權類別中這類探索的筆數，請管理員到「設定 → 裝置與服務」完成。提議之後才被開啟的探索，確認時不會送出，計入「需核對」。
-- 在 Core 2026.12.2 與 2026.12.3 以外的版本，「全部加入」與「掃描並全部加入」會回覆這個版本不開放加入裝置，並列出開放的版本。掃描回覆與整合設定頁也有同樣的說明。支援的版本只定義在一處。在支援的版本上，回覆與設定頁不變。
-- 安裝指令在重新啟動 Core 前執行 `chmod go-w /config/custom_components` 與 `chmod -R go-w /config/custom_components/agentic_discovery`，移除 HAOS 終端機的 BusyBox `unzip` 留下的群組與其他使用者寫入權限。其他整合的資料夾不變。啟用指令印出的安裝指令也一樣。README 與手冊補充無法從 GitHub 下載時，如何在另一台電腦下載後再安裝。
+- 本機對話代理把常見的拒絕、禁止與延後說法（例如「禁止全部加入」、「不允許全部加入」、「晚點再說」、「明天再全部加入」、“forbid adding all devices”）當成取消，不會產生新的提議。「能不能幫我全部加入」、「可不可以加入所有裝置」這類問法仍是加入要求。相反的要求（例如「清除」、「重設」、「停用」、“clear”、“reset”、“uninstall”）和「要不要全部加入」、「是否要全部加入」這類詢問只會得到操作說明。只有提到加入、連接、安裝或配對等字眼的句子才會產生提議。夾在中文句子裡的英文字詞（例如「請add approved devices」）也能辨識。分類器仍在本機執行，沒有新增相依套件。
+- 曾在 Home Assistant 開啟過的探索不會自動加入。Core 會把開啟過的探索留在待設定清單，裝置離線後也一樣，而 IPP 不聯繫印表機就會建立設定項目。本機對話、設定頁與 Preview 外部工具都不會送出這類流程，而是計入手動處理的筆數。本機對話在掃描與要求「全部加入」時的回覆會列出已授權類別中這類探索的筆數，請管理員到「設定 → 裝置與服務」完成。提議之後才被開啟的探索，確認時不會送出，計入「需核對」。批次結束時，尚未送出的裝置若已被開啟、被取代或已消失，同樣計入「需核對」，不算「尚未送出」。因授權改變或重新載入而停止的批次，回報方式不變。
+- 在 Core 2026.12.2 與 2026.12.3 以外的版本，「全部加入」與「掃描並全部加入」會回覆這個版本不開放加入裝置，並列出開放的版本。掃描回覆保留原本的統計與提示，最後加上同樣的說明。整合設定頁以紅色提示說明，文字跟隨使用者的介面語言。整合內支援的版本只定義在一處，每次判斷時讀取目前的 Core 版本。在支援的版本上，回覆與設定頁不變。
+- 安裝指令在重新啟動 Core 前執行 `chmod go-w /config/custom_components` 與 `chmod -R go-w /config/custom_components/agentic_discovery`，移除 HAOS 終端機的 BusyBox `unzip` 留下的群組與其他使用者寫入權限。其他整合的資料夾不變。啟用指令印出的安裝指令也一樣。README 與手冊補上無法從 GitHub 下載時的離線安裝指令，以及手動解壓時同樣要執行的 `chmod`。
 
 ### 驗證 / Verification
 
-- 兩版 Core（2026.12.2、2026.12.3）的離線整合情境新增三組並通過：有提議時，拒絕（「禁止全部加入」）與相反要求不留下提議，也不寫入任何裝置；開啟後裝置消失的 IPP 探索不寫入、計入手動處理並告知管理員，未開啟的探索仍可加入；把版本設為不支援時，中英文回覆與設定頁都說明不開放加入。
-- 單元測試新增中英文的拒絕、延後、相反要求、「能不能」問法與「要不要」詢問的分類案例。
-- 在本機逐一還原兩項修正與版本說明，新增的測試都會失敗。
+- 兩版 Core（2026.12.2、2026.12.3）的離線整合情境新增三組並通過：有提議時，拒絕（「禁止全部加入」）與相反要求不留下提議，也不寫入任何裝置；開啟後裝置消失的 IPP 探索不寫入、計入手動處理並告知管理員，未開啟的探索仍可加入；把 Core 版本改成不支援的 2026.11.1 時，中英文回覆與兩種語言的設定頁提示都說明不開放加入。
+- 單元測試新增中英文的拒絕、延後、相反要求、「能不能」問法與「要不要」詢問的分類案例，也涵蓋發布前審查提出的例句。
+- 在本機逐一還原各項修正與版本說明，對應的單元測試或整合情境都會失敗。
+- 發布前在一台接上住家網路的 Home Assistant OS 18.4 測試機（Core 2026.11.1）從 0.12.0 升級到這一版：先建立完整備份，再用離線安裝指令安裝。唯讀驗收包含中英文 27 句對話回覆、Assist 管線 5 句、英文與繁體中文介面的整合設定頁（版本提示跟隨介面語言）、Assist 對話框、診斷資料（只有統計）與 MCP 工具清單（只提供唯讀的 `scan_home`）。這個 Core 版本不在支援範圍內，所以沒有加入任何裝置。網路上的 IPP 印表機只計為未授權的探索。
+- 同一台測試機安裝 0.12.0 時發現的四個問題都在這一版處理：網路擋住 GitHub 檔案下載伺服器時改用離線安裝、BusyBox `unzip` 留下的資料夾權限、不支援的 Core 沒有說明原因，以及「禁止全部加入」被當成加入要求。
 
 ### 已知限制 / Known limitations
 
-- 尚未在實體設備、住家網路或付費模型帳戶驗證。
-- 沒有否定字眼卻提到加入的句子（例如「全部加入太危險了」、“should I add all devices?”）仍可能得到新的提議。沒有明確回覆「確認加入」就不會加入任何裝置。
-- 含有其他否定字眼的加入要求（例如「我不會手動設定，幫我全部加入」）會被當成取消，請換個說法再要求一次。
+- 尚未在實體設備上加入裝置，也尚未在付費模型帳戶驗證。住家網路上的測試機只做了唯讀驗收。
+- 沒有否定字眼卻提到加入的句子（例如「全部加入太危險了」、「我該全部加入嗎？」、“should I add all devices?”）仍可能得到新的提議。沒有明確回覆「確認加入」就不會加入任何裝置。
+- 含有其他否定字眼的加入要求（例如「我不會手動設定，幫我全部加入」、“why not add them all”）會被當成取消，請換個說法再要求一次。
 - Preview 外部工具 `scan_home` 把開啟過的探索計入 `manual`，沒有另外的欄位。
 - 尚未選定開源授權，保留所有權利。
 

@@ -6,16 +6,22 @@
 
 ## 安裝與盤點
 
-1. 在 Home Assistant 的終端機（Terminal & SSH App）執行下方指令，或手動下載 [agentic-discovery.zip](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.1/agentic-discovery.zip) 解壓到 HA 設定目錄。確認有 `/config/custom_components/agentic_discovery/manifest.json`，再重新啟動 Core。升級時重跑同一行即可。
+1. 在 Home Assistant 的終端機（Terminal & SSH App）執行下方指令，或手動下載 [agentic-discovery.zip](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.1/agentic-discovery.zip) 解壓到 HA 設定目錄。確認有 `/config/custom_components/agentic_discovery/manifest.json`，再重新啟動 Core。若在 HA 終端機用 `unzip` 解壓，重新啟動前請同樣執行下方指令中的兩個 `chmod`。升級時重跑同一行即可。
 2. 在「設定 → 裝置與服務 → 新增整合」搜尋 **Agentic Home Discovery**。類別先留空。也可以改用下一節的一行啟用指令。
 3. 在語音助理設定中選擇 **Agentic Home** 作為對話代理。用 Assist 輸入「掃描家裡的設備」。內建中英文意圖分類在本機執行，文字操作無需外部模型或付費金鑰。
-4. 啟用 HA 的 Zeroconf 後，可要求「重新探索」。它用共用 mDNS 服務查詢 2 秒，每 30 秒可要求一次。回覆只反映當下已收到的結果。不同網段、睡眠中或尚未進入配對模式的設備可能無法被發現。
+4. 啟用 HA 的 Zeroconf 後，可要求「重新探索」。它用共用 mDNS 服務查詢 2 秒，每 30 秒可要求一次。回覆只反映當下已收到的結果。不同網段、睡眠中或尚未進入配對模式的裝置可能無法被發現。
 
 ```sh
 cd /tmp && curl -fsSL -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.1/agentic-discovery.zip -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.1/SHA256SUMS && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config && chmod go-w /config/custom_components && chmod -R go-w /config/custom_components/agentic_discovery && ha core restart
 ```
 
-這一行會移除 `custom_components` 資料夾本身與 `agentic_discovery` 資料夾的群組與其他使用者寫入權限：HAOS 終端機的 BusyBox `unzip` 會把解出的資料夾設成所有人可寫。其他整合的資料夾不變。若 Home Assistant 無法從 GitHub 下載，請在另一台電腦下載 `agentic-discovery.zip` 與 `SHA256SUMS`，放到 Home Assistant 的同一個資料夾（例如用 Samba share App 放到 `/share`），在終端機 `cd` 到該資料夾，再從 `sha256sum -c SHA256SUMS` 開始執行這一行的其餘部分。
+這一行會移除 `custom_components` 資料夾本身與 `agentic_discovery` 資料夾的群組與其他使用者寫入權限：HAOS 終端機的 BusyBox `unzip` 會把解出的資料夾設成所有人可寫。其他整合的資料夾不變。
+
+若 Home Assistant 無法從 GitHub 下載（例如網路只擋住 GitHub 的檔案下載伺服器），請在另一台電腦下載 [agentic-discovery.zip](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.1/agentic-discovery.zip) 與 [SHA256SUMS](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.1/SHA256SUMS)，用 Samba share App 放到 `/share`，再在終端機貼上這一行：
+
+```sh
+cd /share && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config && chmod go-w /config/custom_components && chmod -R go-w /config/custom_components/agentic_discovery && ha core restart
+```
 
 `SHA256SUMS` 與安裝檔來自同一個 Release，用來確認下載完整。安裝檔由標籤所在的 commit 產生，ZIP 註解就是那個 commit。封裝指令固定時區、換行轉換與大檔門檻，這些設定不同的電腦仍會從同一個 commit 重建出相同的位元組，可以自己重建比對：
 
@@ -62,7 +68,7 @@ python3 scripts/enable-discovery.py
 
 下列情況會讓提議或尚未送出的裝置停止：
 
-- 回覆不是明確的「確認加入」。問句、拒絕、相反的要求都會撤回提議。常見的拒絕、禁止與延後說法（例如「不要」、「禁止全部加入」、「晚點再說」）會取消，不會產生新的提議。「能不能」、「可不可以」這類問法仍算加入要求。相反的要求（清除、重設、停用等）和「要不要全部加入」這類詢問只會得到操作說明。只有提到加入或連接的句子才會產生提議。沒有否定字眼卻提到加入的句子仍可能得到新的提議。沒有明確回覆「確認加入」就不會加入任何裝置。
+- 回覆不是明確的「確認加入」。問句、拒絕、相反的要求都會撤回提議。常見的拒絕、禁止與延後說法（例如「不要」、「禁止全部加入」、「晚點再說」）會取消，不會產生新的提議。「能不能」、「可不可以」這類問法仍算加入要求。相反的要求（清除、重設、停用等）和「要不要全部加入」、「是否要全部加入」這類詢問只會得到操作說明。只有提到加入、連接、安裝或配對等字眼的句子才會產生提議。沒有否定字眼卻提到加入的句子仍可能得到新的提議。沒有明確回覆「確認加入」就不會加入任何裝置。
 - 其他助理在同一段對話回覆。
 - 超過 90 秒。
 - 清空類別、關閉外部工具開關、關閉設定對話框，或重新載入整合。
@@ -85,7 +91,7 @@ python3 scripts/enable-discovery.py
 
 ### 已知限制
 
-- 尚未在實體設備、住家網路或付費模型帳戶驗證。
+- 尚未在實體設備上加入裝置，也尚未在付費模型帳戶驗證。0.12.1 發布前在一台接上住家網路的 Home Assistant OS 測試機（Core 2026.11.1，不在支援範圍）做過唯讀驗收，沒有加入裝置。
 - 沒有否定字眼卻提到加入的句子（例如「全部加入太危險了」）仍可能得到新的提議。含有其他否定字眼的加入要求（例如「我不會手動設定，幫我全部加入」）會被當成取消，請換個說法再要求一次。
 
 ### Preview：配對引導
@@ -96,11 +102,11 @@ python3 scripts/enable-discovery.py
 
 v0.12.1. The integration and its local **Agentic Home** agent are released. External AI model tools, pairing guidance and the sidebar App are **Preview**: they passed simulated tests and are not yet verified on physical devices. Adding devices is enabled only on Core 2026.12.2 and 2026.12.3. On other versions the replies and the integration settings say so.
 
-Paste the install line above into the Home Assistant terminal, or extract the ZIP into the HA configuration directory and restart Core. If Home Assistant cannot download from GitHub, download `agentic-discovery.zip` and `SHA256SUMS` on another computer, copy both into one folder on Home Assistant (for example `/share` with the Samba share App), `cd` into it and run the rest of the line, starting at `sha256sum -c SHA256SUMS`. Add **Agentic Home Discovery** in Settings → Devices & services with no families selected, or run `python3 scripts/enable-discovery.py` after filling in `.env`. It makes a backup, adds the integration with nothing approved, runs a read-only check and, if the check fails, tries to remove the entry it added and reports whether that worked. Choose **Agentic Home** as the conversation agent in your assistant. The local English and Chinese classifier needs no model key.
+Paste the install line above into the Home Assistant terminal. Its two `chmod` commands remove the group and other write permission that BusyBox `unzip` on HAOS leaves on the extracted folders. Other integrations’ folders stay as they are. To install by hand, extract the ZIP into the HA configuration directory, run the same two `chmod` commands if you used `unzip` in the HA terminal, and restart Core. If Home Assistant cannot download from GitHub, download [agentic-discovery.zip](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.1/agentic-discovery.zip) and [SHA256SUMS](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.1/SHA256SUMS) on another computer, copy both to `/share` with the Samba share App and run the `cd /share` line above. Add **Agentic Home Discovery** in Settings → Devices & services with no families selected, or run `python3 scripts/enable-discovery.py` after filling in `.env`. It makes a backup, adds the integration with nothing approved, runs a read-only check and, if the check fails, tries to remove the entry it added and reports whether that worked. Choose **Agentic Home** as the conversation agent in your assistant. The local English and Chinese classifier needs no model key.
 
 As an administrator, try “scan home” for current counts or “refresh discovery” for a two-second Zeroconf request. Refreshes share one 30-second cooldown, which also applies to “discover and add all”. Right after a refresh, say “add approved devices” instead. On a trusted network, enable IPP, WLED, Shelly or Yeelight. This grants access to matching future discoveries, including unknown devices.
 
-Check the count and families, then reply “confirm add” or “cancel” in the same thread within 90 seconds. Only the proposed targets qualify, up to 128. A question, a refusal, the opposite request or another assistant answering in the thread withdraws the proposal. Common refusals, prohibitions and deferrals (for example “don’t”, “forbid adding all devices”, “later”) cancel and do not propose again. The opposite request (clear, reset, disable and so on) and Chinese questions about whether to add, such as 要不要, get help. Only a sentence that names adding or connecting can propose. One that names adding without any negation, such as “should I add all devices?”, can still get a new proposal. Nothing is added without a clear “confirm add”. To pick up to 16 individual devices, reopen the integration settings after saving permissions.
+Check the count and families, then reply “confirm add” or “cancel” in the same thread within 90 seconds. Only the proposed targets qualify, up to 128. A question, a refusal, the opposite request or another assistant answering in the thread withdraws the proposal. Common refusals, prohibitions and deferrals (for example “don’t”, “forbid adding all devices”, “later”) cancel and do not propose again. A request that contains another negation, such as “why not add them all”, is cancelled too, so rephrase it and ask again. Chinese questions such as 能不能 (“can you”) still count as requests. The opposite request (clear, reset, disable and so on) and Chinese questions about whether to add, such as 要不要 or 是否要, get help. Only a sentence that names adding, connecting, setting up or pairing can propose. One that names adding without any negation, such as “should I add all devices?”, can still get a new proposal. Nothing is added without a clear “confirm add”. To pick up to 16 individual devices, reopen the integration settings after saving permissions.
 
 Each setup gets at most 15 seconds within a 30-second batch wait. Before each device the integration rechecks the grant and the administrator. When the request arrives over a signed-in connection (browser, app or access token), that sign-in must not have been revoked. Clearing permissions, closing the settings dialog or reloading the integration stops devices that were not submitted yet and leaves existing entries in place. Submitted work can still finish. Check uncertain results in Devices & services before continuing. “Verify setup” checks registry counts. Confirm connectivity on the device page.
 
@@ -128,7 +134,9 @@ done
 
 `verify.py` 依序執行兩組情境，各自使用全新的 Core：`core`（四類裝置、權限、隱私、批次、重送與撤權）與 `release`（外部工具開關、確認規則、16／128 邊界、中止與登出、重新載入、子裝置）。加上情境名稱可以只跑一組。
 
-瀏覽器測試使用真正的 Core、前端、WebSocket 和設定 API。內容包含一行啟用指令與備份、虛擬印表機的網路公告、原生 IPP 驅動讀取、未授權檢查、兩輪對話、重送拒絕、重啟後的同一感測器讀回，以及狀態檢查與復原。測試在內部網路使用獨立容器，會停用該測試帳號首次設定時建立的網路電台目錄。其他設備、藍牙廣播與模型串流使用模擬資料。驗收範圍不含住宅設備、外部模型帳戶或廠商配對憑證。
+瀏覽器測試使用真正的 Core、前端、WebSocket 和設定 API。內容包含一行啟用指令與備份、虛擬印表機的網路公告、原生 IPP 驅動讀取、未授權檢查、兩輪對話、重送拒絕、重啟後的同一感測器讀回，以及狀態檢查與復原。測試在內部網路使用獨立容器，會停用該測試帳號首次設定時建立的網路電台目錄。其他裝置、藍牙廣播與模型串流使用模擬資料。驗收範圍不含住宅設備、外部模型帳戶或廠商配對憑證。
+
+0.12.1 發布前另在一台接上住家網路的 Home Assistant OS 18.4 測試機（Core 2026.11.1）安裝，唯讀驗收中英文對話回覆、Assist、中英文介面的整合設定頁、診斷與 MCP 工具清單。這個 Core 版本不在支援範圍內，所以沒有加入任何裝置。細節見[版本紀錄](../CHANGELOG.md)。
 
 Lint 與型別檢查的規則在 [pyproject.toml](../pyproject.toml)，工具版本取自 Core 2026.12 的開發環境：
 

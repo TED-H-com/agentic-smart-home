@@ -267,6 +267,12 @@ class EnableDiscovery(unittest.TestCase):
         self.assertEqual(len(lines), 3)
         for line in lines:
             self.assertTrue(line.endswith(INSTALL_TAIL), line)
+        # The offline lines run the same tail from the Samba share folder.
+        offline = [
+            line for document in ("README.md", "docs/HAOS-DISCOVERY.md")
+            for line in (root / document).read_text(encoding="utf-8").splitlines() if line.startswith("cd /share")
+        ]
+        self.assertEqual(offline, [f"cd /share && {INSTALL_TAIL}"] * 3)
 
 
 if __name__ == "__main__":
