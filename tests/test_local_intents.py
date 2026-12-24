@@ -42,7 +42,7 @@ class LocalIntents(unittest.TestCase):
     def never_proposes(self, samples):
         for sample in samples:
             with self.subTest(sample=sample):
-                self.assertNotEqual(classify(sample), "connect")
+                self.assertNotIn(classify(sample), {"connect", "discover_add"})
 
     def test_refusals_never_propose(self):
         self.check("cancel", (
@@ -419,4 +419,21 @@ class LocalIntents(unittest.TestCase):
             "Please go ahead and add every last device that you found to Home Assistant.",
             "I can't set these up by hand, so connect all remaining devices in one go.", "全部一次加入", "一次全部加入", "幫我一次加完",
             "把所有裝置都加到 HA 吧", "幫我全部加入，謝謝",
+        ))
+
+    def test_agreement_and_status_are_not_requests(self):
+        self.check("advice", (
+            "全部加入，OK 嗎？", "直接全部加入就好了吧", "Add all devices, okay?", "全部加入就行了吧",
+        ))
+        self.never_proposes((
+            "剛才找到的都能加入，那就幫我先把新的加進來", "剛剛掃到的裝置都自動連到 HA 囉",
+            "刚才找到的设备全都接入 HA 了", "剛才掃到的所有設備現在都能加入吧",
+            "家裡所有設備已經被掃描到並且全部連進來啦。", "先配對一次性被授權的裝置",
+            "All devices found. Just add the new ones.", "對啊 all my devices connect automatically now",
+            "Add all remaining devices, don't pair those devices separately.",
+            "掃描並全部加入？", "Discover and add all?", "Add all devices, right?",
+        ))
+        self.check("connect", (
+            "OK，全部加入吧", "那就把剛才找到的所有裝置一次性加到 HA 吧！",
+            "Can you just add all devices?", "Please connect all remaining devices.",
         ))

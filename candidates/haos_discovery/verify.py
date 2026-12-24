@@ -653,6 +653,9 @@ async def release(directory):
                 ("禁止全部加入", "zh-Hant", "已取消"), ("不允許全部加入", "zh-Hant", "已取消"),
                 ("forbid adding all devices", "en", "cancelled"), ("清除所有裝置", "zh-Hant", "試試"),
                 ("clear all devices", "en", "Try scan home"), ("要不要全部加入？", "zh-Hant", "才會開始"),
+                ("全部加入，OK 嗎？", "zh-Hant", "才會開始"), ("直接全部加入就好了吧", "zh-Hant", "才會開始"),
+                ("剛剛掃到的裝置都自動連到 HA 囉", "zh-Hant", "試試"),
+                ("Discover and add all?", "en", "Try scan home"),
                 # Worry or asking for advice gets the safeguards instead.
                 ("全部加入太危險了", "zh-Hant", "才會開始"), ("should I add all devices?", "en", "start only if you reply"),
                 ("is it safe to add all devices?", "en", "start only if you reply"),
