@@ -1,23 +1,23 @@
 # Agentic Home Discovery 安裝、授權與復原手冊
 
-適用 v0.12.3。這個 Core 自訂整合與內建的 **Agentic Home** 對話代理是正式功能。外部 AI 模型工具、配對引導與側邊欄 App 是 **Preview**：已通過模擬測試，尚未在實體設備驗證。下列步驟使用管理員帳號。
+適用 v0.12.4。這個 Core 自訂整合與內建的 **Agentic Home** 對話代理是正式功能。外部 AI 模型工具、配對引導與側邊欄 App 是 **Preview**：已通過模擬測試，尚未在實體設備驗證。下列步驟使用管理員帳號。
 
 加入裝置僅在 Home Assistant Core 2026.12.2 與 2026.12.3 啟用。其他版本若能載入此整合，仍可盤點與核對，但不會提交裝置加入流程，對話回覆與整合設定頁會說明這一點。
 
 ## 安裝與盤點
 
-1. 在 Home Assistant 的終端機（Terminal & SSH App）執行下方指令，或手動下載 [agentic-discovery.zip](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.3/agentic-discovery.zip) 解壓到 HA 設定目錄。確認有 `/config/custom_components/agentic_discovery/manifest.json`，再重新啟動 Core。若在 HA 終端機用 `unzip` 解壓，重新啟動前請同樣執行下方指令中的兩個 `chmod`。升級時重跑同一行即可。
+1. 在 Home Assistant 的終端機（Terminal & SSH App）執行下方指令，或手動下載 [agentic-discovery.zip](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.4/agentic-discovery.zip) 解壓到 HA 設定目錄。確認有 `/config/custom_components/agentic_discovery/manifest.json`，再重新啟動 Core。若在 HA 終端機用 `unzip` 解壓，重新啟動前請同樣執行下方指令中的兩個 `chmod`。升級時重跑同一行即可。
 2. 在「設定 → 裝置與服務 → 新增整合」搜尋 **Agentic Home Discovery**。類別先留空。也可以改用下一節的一行啟用指令。
 3. 在語音助理設定中選擇 **Agentic Home** 作為對話代理。用 Assist 輸入「掃描家裡的設備」。內建中英文意圖分類在本機執行，文字操作無需外部模型或付費金鑰。
 4. 啟用 HA 的 Zeroconf 後，可要求「重新探索」。它用共用 mDNS 服務查詢 2 秒，每 30 秒可要求一次。回覆只反映當下已收到的結果。不同網段、睡眠中或尚未進入配對模式的裝置可能無法被發現。
 
 ```sh
-cd /tmp && curl -fsSL -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.3/agentic-discovery.zip -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.3/SHA256SUMS && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config && chmod go-w /config/custom_components && chmod -R go-w /config/custom_components/agentic_discovery && ha core restart
+cd /tmp && curl -fsSL -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.4/agentic-discovery.zip -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.4/SHA256SUMS && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config && chmod go-w /config/custom_components && chmod -R go-w /config/custom_components/agentic_discovery && ha core restart
 ```
 
 這一行會移除 `custom_components` 資料夾本身與 `agentic_discovery` 資料夾的群組與其他使用者寫入權限：HAOS 終端機的 BusyBox `unzip` 會把解出的資料夾設成所有人可寫。其他整合的資料夾不變。
 
-若 Home Assistant 無法從 GitHub 下載（例如網路只擋住 GitHub 的檔案下載伺服器），請在另一台電腦下載 [agentic-discovery.zip](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.3/agentic-discovery.zip) 與 [SHA256SUMS](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.3/SHA256SUMS)，用 Samba share App 放到 `/share`，再在終端機貼上這一行：
+若 Home Assistant 無法從 GitHub 下載（例如網路只擋住 GitHub 的檔案下載伺服器），請在另一台電腦下載 [agentic-discovery.zip](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.4/agentic-discovery.zip) 與 [SHA256SUMS](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.4/SHA256SUMS)，用 Samba share App 放到 `/share`，再在終端機貼上這一行：
 
 ```sh
 cd /share && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config && chmod go-w /config/custom_components && chmod -R go-w /config/custom_components/agentic_discovery && ha core restart
@@ -26,8 +26,8 @@ cd /share && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /confi
 `SHA256SUMS` 與安裝檔來自同一個 Release，用來確認下載完整。安裝檔由標籤所在的 commit 產生，ZIP 註解就是那個 commit。封裝指令固定時區、換行轉換與大檔門檻，這些設定不同的電腦仍會從同一個 commit 重建出相同的位元組，可以自己重建比對：
 
 ```sh
-git checkout v0.12.3
-scripts/package-discovery.sh v0.12.3 | sha256sum
+git checkout v0.12.4
+scripts/package-discovery.sh v0.12.4 | sha256sum
 ```
 
 ## 用一行指令啟用
@@ -91,7 +91,7 @@ python3 scripts/enable-discovery.py
 
 ### 已知限制
 
-- 在 Home Assistant OS 18.4 測試機（Core 2026.12.3）上，本機 Assist 加入了一台實體 IPP 印表機。核對一台關聯裝置與 10 個實體後，已移除測試項目並撤銷授權，沒有列印。WLED、Shelly、Yeelight 只用模擬設備驗證。外部模型透過隔離的 MCP 測試介面呼叫 Core 工具，使用的是模擬探索資料。
+- 0.12.4 加入 Assist 文字對話的訂閱順序測試。0.12.3 在 Home Assistant OS 18.4 測試機（Core 2026.12.3）上，透過本機 Assist 加入了一台實體 IPP 印表機。核對一台關聯裝置與 10 個實體後，已移除測試項目並撤銷授權，沒有列印。WLED、Shelly、Yeelight 只用模擬設備驗證。外部模型透過隔離的 MCP 測試介面呼叫 Core 工具，使用的是模擬探索資料。
 - 本機對話代理只在單純的加入要求時提議。帶有房間、裝置類型、數量或其他內容的要求、只打「全部加入？」、「全部加入嗎？」或「全部加入對不對」的反問，以及代理不認得的說法，只會得到操作說明，請改說「全部加入」。「全部加入，OK 嗎？」與「直接全部加入就好了吧」會得到規則說明。混合多個要求或描述狀態的句子仍可能誤判，請核對提議範圍。否定做法的要求若沒有標點（例如語音輸入），整句會取消。
 
 ### Preview：配對引導
@@ -100,12 +100,12 @@ python3 scripts/enable-discovery.py
 
 ## English quick start
 
-On a Home Assistant OS 18.4 test system running Core 2026.12.3, the local agent added a physical IPP printer. We verified one linked device and 10 entities, removed the test entry and revoked the grant. Nothing was printed. WLED, Shelly and Yeelight were simulated. An external model called Core tools through an isolated MCP test adapter with synthetic discoveries.
+Version 0.12.4 adds a browser check for Assist text subscription order. On a Home Assistant OS 18.4 test system running Core 2026.12.3, the 0.12.3 local agent added a physical IPP printer. We verified one linked device and 10 entities, removed the test entry and revoked the grant. Nothing was printed. WLED, Shelly and Yeelight were simulated. An external model called Core tools through an isolated MCP test adapter with synthetic discoveries.
 
 
-v0.12.3. The integration and its local **Agentic Home** agent are released. External AI model tools, pairing guidance and the sidebar App are **Preview**: they passed simulated tests and are not yet verified on physical devices. Adding devices is enabled only on Core 2026.12.2 and 2026.12.3. On other versions the replies and the integration settings say so.
+v0.12.4. The integration and its local **Agentic Home** agent are released. External AI model tools, pairing guidance and the sidebar App are **Preview**: they passed simulated tests and are not yet verified on physical devices. Adding devices is enabled only on Core 2026.12.2 and 2026.12.3. On other versions the replies and the integration settings say so.
 
-Paste the install line above into the Home Assistant terminal. Its two `chmod` commands remove the group and other write permission that BusyBox `unzip` on HAOS leaves on the extracted folders. Other integrations’ folders stay as they are. To install by hand, extract the ZIP into the HA configuration directory, run the same two `chmod` commands if you used `unzip` in the HA terminal, and restart Core. If Home Assistant cannot download from GitHub, download [agentic-discovery.zip](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.3/agentic-discovery.zip) and [SHA256SUMS](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.3/SHA256SUMS) on another computer, copy both to `/share` with the Samba share App and run the `cd /share` line above. Add **Agentic Home Discovery** in Settings → Devices & services with no families selected, or run `python3 scripts/enable-discovery.py` after filling in `.env`. It makes a backup, adds the integration with nothing approved, runs a read-only check and, if the check fails, tries to remove the entry it added and reports whether that worked. Choose **Agentic Home** as the conversation agent in your assistant. The local English and Chinese classifier needs no model key.
+Paste the install line above into the Home Assistant terminal. Its two `chmod` commands remove the group and other write permission that BusyBox `unzip` on HAOS leaves on the extracted folders. Other integrations’ folders stay as they are. To install by hand, extract the ZIP into the HA configuration directory, run the same two `chmod` commands if you used `unzip` in the HA terminal, and restart Core. If Home Assistant cannot download from GitHub, download [agentic-discovery.zip](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.4/agentic-discovery.zip) and [SHA256SUMS](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.4/SHA256SUMS) on another computer, copy both to `/share` with the Samba share App and run the `cd /share` line above. Add **Agentic Home Discovery** in Settings → Devices & services with no families selected, or run `python3 scripts/enable-discovery.py` after filling in `.env`. It makes a backup, adds the integration with nothing approved, runs a read-only check and, if the check fails, tries to remove the entry it added and reports whether that worked. Choose **Agentic Home** as the conversation agent in your assistant. The local English and Chinese classifier needs no model key.
 
 As an administrator, try “scan home” for current counts or “refresh discovery” for a two-second Zeroconf request. Refreshes share one 30-second cooldown, which also applies to “discover and add all”. Right after a refresh, say “add approved devices” instead. On a trusted network, enable IPP, WLED, Shelly or Yeelight. This grants access to matching future discoveries, including unknown devices.
 
