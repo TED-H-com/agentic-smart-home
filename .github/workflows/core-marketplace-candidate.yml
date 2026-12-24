@@ -21,10 +21,10 @@ jobs:
             revision: 88cf139e2cae5a6b00e7c4ee747b0cf28178b572
             frontend: '20261125.7'
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: home-assistant/core
           ref: ${{ matrix.revision }}
@@ -37,6 +37,9 @@ jobs:
           uv venv --python "$(cat .python-version)" .venv
           uv pip install -e . -e packages/pytest-homeassistant -r requirements_test.txt \
             'aiohasupervisor==0.11.0' 'aiogithubapi==26.0.0' 'home-assistant-frontend==${{ matrix.frontend }}'
+          test "$(git rev-parse HEAD)" = '${{ matrix.revision }}'
+          .venv/bin/python -c 'from homeassistant.const import __version__; print(__version__)' | grep -Fx '${{ matrix.core }}'
+          grep -F 'home-assistant-frontend==${{ matrix.frontend }}"' homeassistant/components/frontend/manifest.json
           .venv/bin/python -m script.translations develop --all
       - name: Lint and type-check all tracked Python modules against Core (pyproject.toml)
         run: scripts/check-python.sh upstream-core

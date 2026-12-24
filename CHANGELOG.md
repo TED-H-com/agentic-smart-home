@@ -4,6 +4,23 @@
 
 Version numbers follow the discovery integration's `manifest.json` and the GitHub Release. The sidebar App is a separate Preview with its own version.
 
+## 0.12.3 — 2026-12-24
+
+### 本機對話與實機驗收 / Local Assist and hardware
+
+- 「全部加入，OK 嗎？」、「直接全部加入就好了吧」改為說明規則。「掃描並全部加入？」、常見的完成狀態與範圍不明的要求不再產生提議。仍需在同一對話中於 90 秒內明確確認。
+- Core 2026.12.3 實機測試先確認追問會撤銷原提議，再透過新提議加入一台 IPP 印表機，讀回一台關聯裝置及 10 個實體。已移除並撤權，沒有列印。另三類裝置僅通過模擬驗證。
+- **Preview** 外部工具在隔離的 MCP 測試介面以付費模型驗證。掃描、加入兩筆模擬探索、再掃描，可加入數由 2 降到 0。配對引導與側邊欄 App 也維持 Preview。
+
+Agreement questions now explain the safeguards. A question such as “Discover and add all?”, common completion reports and ambiguous scope changes no longer propose enrollment. Confirm explicitly within 90 seconds in the same conversation. On Core 2026.12.3 a follow-up question withdrew the proposal. A fresh, confirmed request added one physical IPP printer with 10 entities. The test removed the entry and grant without printing. The other three families were simulated. A paid model used an isolated MCP adapter to scan, add two simulated entries and rescan with zero ready. External tools, pairing guidance and the sidebar remain **Preview**.
+
+### 驗證與相容性 / Verification and compatibility
+
+- 本機比較 0.12.2 與 0.12.3，2,282 句去重測試語料每輪分類中位數為 483.8 → 471.3 毫秒（交替執行，暖機後各 9 輪）。與「不應提議」標註衝突的提議由 89 降到 28，漏提議維持 38。部分標註與產品規則不同，複合句仍可能誤判。請核對類別與筆數再確認。
+- CI 使用固定 commit 的 Node 24 Actions，核對寫入清單、測試矩陣、Core 版本及前端套件。只在 Core 2026.12.2 與 2026.12.3 開放加入。其他版本可盤點及核對。
+
+On 2,282 distinct local test phrases, median classification time per pass was 483.8 ms in 0.12.2 and 471.3 ms in 0.12.3 (nine alternating runs each after warm-up). Proposals conflicting with non-request labels dropped from 89 to 28. Missed proposals held at 38. Some labels differ from product rules. Mixed sentences can still be misread, so check counts and families. CI now pins Node 24 actions and checks the allowlists, test matrices, Core versions and frontend dependencies. Only Core 2026.12.2 and 2026.12.3 allow adding devices. Other versions retain scanning and verification.
+
 ## 0.12.2 — 2026-12-23
 
 修正 0.12.1 記載的三項已知限制。擔心或詢問要不要、怎麼加入的句子不再產生提議，改為說明加入規則。否定的是做法而不是加入本身的要求（例如「不要一台一台加，全部加入」、「我不會手動設定，幫我全部加入」）不再被取消。Preview 外部工具 `scan_home` 以獨立欄位回報開啟過的探索。本機對話代理改為只在單純的加入要求時提議。

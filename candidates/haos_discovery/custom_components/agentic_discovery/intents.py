@@ -151,7 +151,7 @@ _OPPOSITE = re.compile(
     r"退(?:掉|網|出|回|訂)|[註注]銷|拆|拉黑|拔|封鎖|剔|下線|抹|洗掉|到 ?off\b|"
     r"\b(?:(?:remov|delet|disconnect(?!ed\b)|unpair(?!ed\b)|forget|undo|(?<!all )clear|clean|wip|reset|eras|purg|uninstall|"
     r"disabl|deactivat|unregist|deregist|unlink|unenrol|detach|deauthori[sz]|offboard|unbind|revert|sever|discard|evict|"
-    r"delink|deselect|unselect|uncheck|unplug|unmount|unshare|"
+    r"strip\b(?! light)|no problem devices\b|delink|deselect|unselect|uncheck|unplug|unmount|unshare|"
     r"blacklist|blocklist|isolat|retir|decommission|dismantl)\w*|unbound|factory|to off|get(?:s|ting)? rid|"
     r"roll(?:s|ed|ing)? ?back|tear(?:s|ing)? down|tore down|torn down|"
     r"(?:turn(?:s|ed|ing)?|switch(?:es|ed|ing)?|cut(?:s|ting)?|shut(?:s|ting)?|power(?:s|ed|ing)?|kick\w*)(?: [\w'-]+){0,6} (?:off|out|down)|"
@@ -162,6 +162,16 @@ _OPPOSITE = re.compile(
 # or setting, an opinion in the same clause (全部加入超讚), being able to
 # connect (連得上) or joining a network names adding without asking for it.
 _STORY = re.compile(
+    # Reported ability or completion, including voice input without punctuation.
+    r"還沒被加入的(?:設備|裝置)[^;。]{0,12}先(?:把|配對)|[?] *先把|你要幫我[^,;。]{0,10}喔$|"
+    r"(?:加入|接入|連到|加到) *(?:ha|hass|home assistant) *了|都(?:可以|能)(?:加入|連上|配對|接入)(?:吧|嗎|了|喔|啦|囉|[,;!。]|$)|"
+    r"(?:自動|(?:掃描到|發現|偵測到)(?:並且|而且|也)?(?:全部|都))(?:加|連|接)(?:到|進|入|上|進來|起來) *(?:ha|home assistant)? *[了囉啦耶]|"
+    r"\ball (?:my |our |the )?devices (?:connect|pair|link) (?:automatically|now)\b|"
+    # A discovery or approval count is not a scope for a later, narrower instruction.
+    r"(?:找[到出]|掃到|授權|掃描到|發現|偵測到|\b(?:found|approved)\b)[^;!。]{0,35}"
+    r"(?:先把|先幫我把|先配對|先加|這次就加|\bjust (?:add|connect|pair)\b)|"
+    r"一次性 *(?:已經?)?被?(?:授權|核准|批准)的|"
+    r"\bjust (?:add|pair|connect|link) (?:the |my |our |these |those )?(?:new|smart|unpaired|remaining new)\b|"
     r"上次|上回|上個?月|上[週周]|上禮拜|上星期|昨[天晚日]|前[天陣晚]|去年|之前|以前|剛[才剛](?!找到|發現|掃描到|掃到|偵測到)|那時|當時|曾經|早就|"
     r"已經(?!被?(?:授權|核准|允許|批准|掃描|偵測|發現|找到|探索))|試過|[點按]了|[點按]到|手滑|手快|手賤|(?<!掃描)(?<!探索)結果|後來|完畢|"
     r"鄰居|隔壁|朋友|同事|室友|網友|老王|阿伯|師傅|我[爸媽哥姐弟妹]|爸爸|媽媽|老公|老婆|太太|別人|大家|有人|"
@@ -211,6 +221,8 @@ _WHETHER = re.compile(r"([要會需該應加連裝穩妥安配綁接設納添匯
 # 會…嗎, "should I", "is it safe". A request that also voices worry gets
 # advice too. Asking someone to do it (你會…嗎, 可以…嗎, 不知道能不能) asks.
 _DOUBT = re.compile(
+    # A trailing request for agreement asks for advice, even in a separate clause.
+    r"(?:\b(?:ok|okay|right)\s*(?:嗎|吧|呢)|就好(?:了)?吧|就行了吧|好嗎[ ,]?(?:對嗎|對吧))$|"
     r"危險|風險|冒險|安全(?![感攝監系門鎖警設裝插燈帽])|擔心|害怕|怕(?!麻煩)|小心|不太?放心|不確定(?![能可你]|是否)|不清楚|"
     r"不(?:知道|曉得)(?![能可怎]|是否|如何)|確定嗎|真的要|拿不[準准定]|建議|推薦|妥當|妥嗎|合適|適合|好處|壞處|優點|缺點|比較好|"
     r"哪個好|哪一個|搞壞|弄壞|壞掉|會壞|壞了|出事|出問題|出狀況|亂掉|搞亂|弄亂|副作用|後果|會發生|會怎樣|怎麼辦|[扛撐]得住|受得了|"
@@ -550,7 +562,7 @@ def classify(text: str) -> str:
     if phrase in {"驗證設定", "verify setup"}:
         return "verify"
     if phrase in {"掃描並全部加入", "探索並全部加入", "discover and add all"}:
-        return "discover_add"
+        return "help" if asked else "discover_add"
     if phrase in {"重新探索", "refresh discovery"}:
         return "refresh"
     if phrase in {"確認加入", "confirm add"}:
@@ -564,7 +576,10 @@ def classify(text: str) -> str:
     score, intent = _similar(plain)
     adds = _ADD.search(request)
     if adds and (_ALL.search(request) or (intent == "connect" and score >= 0.4)):
-        if _WHETHER.search(traditional) or _DOUBT.search(plain):
+        if (
+            ("行不行" in traditional and not _ASKS.search(plain)) or _WHETHER.search(traditional) or _DOUBT.search(plain)
+            or (asked and re.search(r"\b(?:ok|okay|right)$", phrase, re.ASCII))
+        ):
             # Worry or a question about adding never proposes.
             return "advice"
         # Without "all", the request must name approved devices and nothing else.
@@ -578,6 +593,7 @@ def classify(text: str) -> str:
             or (rather > 0 and (_ADD.search(plain[:rather]) or (_ALL.search(plain[:rather]) and not _ALL.search(plain[rather:])))) or (re.search("這[些批]", told) and re.search("那[些批]", told))
             # The user does it, or a condition.
             or _SELF.search(" ".join((told, *whole)))
+            or any(re.search(r"\b(?:those|this one)\b|分開(?:弄|設定|配置|操作)|(?:弄|搞|設)開來", way, re.ASCII) for way in whole)
             or not _covered(plain, _INCLUDING, _ENUMERATION, _PLAIN)
             or not all(_covered(way, _WAY) for way in ways)
             or any(_ASKING.search(way) and _ADD.search(way) and not _EACH.search(way) for way in whole)
