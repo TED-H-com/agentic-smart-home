@@ -2,7 +2,7 @@
 
 在原版 Home Assistant OS 裡，讓內建的 AI 助理盤點家中還沒設定的裝置，經你核對後交給 Home Assistant 完成加入。不需要第二台 VM，文字操作不需要模型金鑰。
 
-**目前版本 v0.12.2** · [下載安裝檔](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.2/agentic-discovery.zip) · [雙語操作示範](https://ted-h-com.github.io/agentic-smart-home/) · [版本紀錄](CHANGELOG.md) · [English](#english)
+**目前版本 v0.12.3** · [下載安裝檔](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.3/agentic-discovery.zip) · [雙語操作示範](https://ted-h-com.github.io/agentic-smart-home/) · [版本紀錄](CHANGELOG.md) · [English](#english)
 
 ## 這個版本包含什麼
 
@@ -14,19 +14,19 @@
 | Matter、Zigbee、藍牙配對引導 | Preview | 只指引你到原生配對畫面。 |
 | 側邊欄 App（唯讀狀態頁） | Preview | 沒有裝置權限，不保存資料。[安裝步驟](agentic_smart_home/DOCS.md) |
 
-**Preview** 表示已通過模擬測試，但尚未在實體設備或付費模型帳戶驗證。介面、對話回覆與文件都會標示 Preview。
+**Preview** 表示功能仍在驗證中。外部模型僅以隔離的模擬裝置測試，配對指引仍需實機驗證。介面、對話回覆與文件都會標示 Preview。
 
 **加入裝置僅在 Home Assistant Core 2026.12.2 與 2026.12.3 啟用。** 其他版本若能載入此整合，仍可盤點與核對，但不會提交裝置加入流程，對話回覆與整合設定頁會說明這一點。
 
 ## 安裝
 
-需要管理員帳號。在 Home Assistant 的終端機（Terminal & SSH App）貼上這一行。它會下載 v0.12.2、核對檔案完整、解壓到設定目錄、移除 `custom_components` 資料夾本身與本整合資料夾的群組與其他使用者寫入權限（其他整合的資料夾不變），並重新啟動 Core：
+需要管理員帳號。在 Home Assistant 的終端機（Terminal & SSH App）貼上這一行。它會下載 v0.12.3、核對檔案完整、解壓到設定目錄、移除 `custom_components` 資料夾本身與本整合資料夾的群組與其他使用者寫入權限（其他整合的資料夾不變），並重新啟動 Core：
 
 ```sh
-cd /tmp && curl -fsSL -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.2/agentic-discovery.zip -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.2/SHA256SUMS && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config && chmod go-w /config/custom_components && chmod -R go-w /config/custom_components/agentic_discovery && ha core restart
+cd /tmp && curl -fsSL -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.3/agentic-discovery.zip -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.3/SHA256SUMS && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config && chmod go-w /config/custom_components && chmod -R go-w /config/custom_components/agentic_discovery && ha core restart
 ```
 
-若 Home Assistant 無法從 GitHub 下載（例如網路只擋住 GitHub 的檔案下載伺服器），請在另一台電腦下載 [agentic-discovery.zip](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.2/agentic-discovery.zip) 與 [SHA256SUMS](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.2/SHA256SUMS)，用 Samba share App 放到 `/share`，再在終端機貼上這一行：
+若 Home Assistant 無法從 GitHub 下載（例如網路只擋住 GitHub 的檔案下載伺服器），請在另一台電腦下載 [agentic-discovery.zip](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.3/agentic-discovery.zip) 與 [SHA256SUMS](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.3/SHA256SUMS)，用 Samba share App 放到 `/share`，再在終端機貼上這一行：
 
 ```sh
 cd /share && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config && chmod go-w /config/custom_components && chmod -R go-w /config/custom_components/agentic_discovery && ha core restart
@@ -69,7 +69,7 @@ HA 原生探索與 mDNS → 待設定流程 → 管理員與類別授權
 - 只有明確的「確認加入」算同意。問句（「確認加入？」）、拒絕（「請勿全部加入」）或相反的要求（「移除所有裝置」）都會撤回提議。其他助理在同一段對話插話，提議也會失效。
 - 只有單純的加入要求會產生提議：要加入全部或已授權的裝置，其他字只有客氣話、語助詞，或「直接」、「一次」、「不要一台一台加」這類說法，例如「全部加入」、「麻煩幫我把已授權的裝置全部加入」、「我不會手動設定，幫我全部加入」。否定做法的部分要用逗號或句號和加入要求隔開，沒有標點時（例如語音輸入）整句會取消。「能不能幫我全部加入」、「可不可以加入所有裝置」這類問法也算。
 - 拒絕、禁止與延後說法（例如「不要」、「禁止全部加入」、「晚點再說」、「先不管了」、「讓我考慮一下」），以及要自己動手的說法（「我會自己加」），會取消。相反的要求（清除、重設、停用等）只會得到操作說明。擔心，或詢問要不要、怎麼加入（例如「全部加入太危險了」、「我該全部加入嗎？」、「要不要全部加入」），會得到加入規則的說明，不會產生提議。
-- 句子還提到房間、裝置類型、數量、時間、條件、其他人或其他事情時（例如「把客廳的裝置全部加入」、「把燈泡全部加入」、「提醒我全部加入」），只會得到操作說明，因為對話一次只能加入全部已授權的裝置。要挑選個別裝置，請用整合設定頁。代理不認得的說法也一樣，請改說「全部加入」。說已經加入了（「我已經全部加入了」）、只打「全部加入？」、「全部加入嗎？」或「全部加入對不對」反問，或沒有說全部（「加入裝置」），也只會得到操作說明。「全部加入，OK 嗎？」、「直接全部加入就好了吧」這類建議式問句，以及少數先說狀態再提出要求或只描述狀態的句子，仍可能得到提議。沒有明確回覆「確認加入」就不會加入任何裝置。
+- 句子還提到房間、裝置類型、數量、時間、條件、其他人或其他事情時（例如「把客廳的裝置全部加入」、「把燈泡全部加入」、「提醒我全部加入」），只會得到操作說明，因為對話一次只能加入全部已授權的裝置。要挑選個別裝置，請用整合設定頁。代理不認得的說法也一樣，請改說「全部加入」。說已經加入了（「我已經全部加入了」）、只打「全部加入？」、「全部加入嗎？」或「全部加入對不對」反問，或沒有說全部（「加入裝置」），也只會得到操作說明。「全部加入，OK 嗎？」與「直接全部加入就好了吧」會得到規則說明。混合多個要求或描述狀態的句子仍可能誤判，請核對提議範圍。沒有明確回覆「確認加入」就不會加入任何裝置。
 - 送出每一台之前，會重新確認類別授權與提出要求的管理員仍然有效。要求經由登入的連線送達時（瀏覽器、App 或存取權杖），也會確認該登入未被登出或撤銷。清空類別、關閉設定對話框或重新載入整合，都會停止尚未送出的裝置。已送交 Core 的設定仍可完成。
 - 每筆最多等候 15 秒，整批共用 30 秒。回覆若列出「結果不確定」或「尚未載入」的筆數，先到「裝置與服務」查核，再處理「尚未送出」的部分。Preview 外部工具回傳的對應欄位是 `uncertain`、`created_not_loaded` 和 `remaining`。
 
@@ -95,7 +95,7 @@ HA 原生探索與 mDNS → 待設定流程 → 管理員與類別授權
 - Chromium 驗收：全新帳號登入、一行啟用指令（含備份）、整合頁、雙語 Assist、設定與診斷。隔離網路上的虛擬印表機經 mDNS 被發現，由原生 IPP 驅動加入，重啟後同一感測器仍回報 `idle`。最後執行狀態檢查與復原。
 - 所有 Python 檔的 Lint 與型別檢查，規則寫在 [pyproject.toml](pyproject.toml)。
 
-發布前，這一版也裝在一台接上住家網路的 Home Assistant OS 18.4 測試機（Core 2026.11.1），並以唯讀方式驗收中英文對話回覆、Assist、中英文介面的整合設定頁、診斷與 MCP 工具清單。這個 Core 版本不在支援範圍內，所以沒有加入任何裝置，回覆與設定頁都說明了原因。在實體設備上加入裝置與外部模型帳戶尚未驗證。
+在 Home Assistant OS 18.4 測試機（Core 2026.12.3）上，本機 Assist 加入了一台實體 IPP 印表機。核對一台關聯裝置與 10 個實體後，已移除測試項目並撤銷授權，沒有列印。WLED、Shelly、Yeelight 只用模擬設備驗證。外部模型透過隔離的 MCP 測試介面呼叫 Core 工具，使用的是模擬探索資料。
 
 | 本機量測 | 原始中位數 | 目前中位數 |
 | --- | ---: | ---: |
@@ -134,7 +134,7 @@ scripts/package-discovery.sh > agentic-discovery.zip    # 產生與 Release 相�
 
 Agentic Smart Home lets the built-in AI assistant of stock Home Assistant OS review devices that Home Assistant has found but not set up, and add them after you confirm. No companion VM and no model key for text.
 
-**Current release: v0.12.2** · [Download](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.2/agentic-discovery.zip) · [Live demo](https://ted-h-com.github.io/agentic-smart-home/?lang=en) · [Changelog](CHANGELOG.md)
+**Current release: v0.12.3** · [Download](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.3/agentic-discovery.zip) · [Live demo](https://ted-h-com.github.io/agentic-smart-home/?lang=en) · [Changelog](CHANGELOG.md)
 
 | Part | Status | Notes |
 | --- | --- | --- |
@@ -144,19 +144,19 @@ Agentic Smart Home lets the built-in AI assistant of stock Home Assistant OS rev
 | Matter, Zigbee and Bluetooth pairing guidance | Preview | Points you to the native pairing screens. |
 | Sidebar App (read-only status page) | Preview | No device permissions, no stored data. [Steps](agentic_smart_home/DOCS.md) |
 
-**Preview** means it passed simulated tests but has not been verified on physical devices or paid model accounts. The interface, replies and documents label it.
+**Preview** features are still under evaluation. External model tests used simulated devices. Pairing guidance still needs hardware validation. The interface, replies and documents label it.
 
 **Adding devices is enabled only on Home Assistant Core 2026.12.2 and 2026.12.3.** On other Core versions that can load the integration, counting and verifying remain available, but no device setup is submitted, and the replies and the integration settings say so.
 
 ### Install
 
-As an administrator, paste this line into the Home Assistant terminal (Terminal & SSH App). It downloads v0.12.2, checks the file, extracts it into the configuration directory, removes group and other write permission from the `custom_components` folder itself and from this integration’s folder (other integrations’ folders stay as they are) and restarts Core:
+As an administrator, paste this line into the Home Assistant terminal (Terminal & SSH App). It downloads v0.12.3, checks the file, extracts it into the configuration directory, removes group and other write permission from the `custom_components` folder itself and from this integration’s folder (other integrations’ folders stay as they are) and restarts Core:
 
 ```sh
-cd /tmp && curl -fsSL -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.2/agentic-discovery.zip -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.2/SHA256SUMS && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config && chmod go-w /config/custom_components && chmod -R go-w /config/custom_components/agentic_discovery && ha core restart
+cd /tmp && curl -fsSL -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.3/agentic-discovery.zip -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.3/SHA256SUMS && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config && chmod go-w /config/custom_components && chmod -R go-w /config/custom_components/agentic_discovery && ha core restart
 ```
 
-If Home Assistant cannot download from GitHub (for example when only GitHub’s file download servers are blocked), download [agentic-discovery.zip](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.2/agentic-discovery.zip) and [SHA256SUMS](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.2/SHA256SUMS) on another computer, copy both to `/share` with the Samba share App and paste this line into the terminal:
+If Home Assistant cannot download from GitHub (for example when only GitHub’s file download servers are blocked), download [agentic-discovery.zip](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.3/agentic-discovery.zip) and [SHA256SUMS](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.3/SHA256SUMS) on another computer, copy both to `/share` with the Samba share App and paste this line into the terminal:
 
 ```sh
 cd /share && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config && chmod go-w /config/custom_components && chmod -R go-w /config/custom_components/agentic_discovery && ha core restart
@@ -177,7 +177,7 @@ Use `--status` for a read-only check and `--rollback` to remove the integration.
 
 Say “scan home” to count pending discoveries, or “refresh discovery” for a two-second Zeroconf request. Allow 30 seconds between refreshes. On trusted networks only, approve IPP, WLED, Shelly or Yeelight in the integration settings. A grant also covers future unknown devices of that family. Say “add approved devices”, check the count and families, then reply “confirm add” or “cancel” in the same thread within 90 seconds. One confirmation covers up to 128 targets and only those proposed. “Discover and add all” refreshes first, so use “add approved devices” right after a refresh. To pick up to 16 devices yourself, reopen the integration settings after saving permissions.
 
-Only a clear “confirm add” counts. A question, a refusal, the opposite request or another assistant answering in the same thread withdraws the proposal. Only a plain request proposes: adding all or the approved devices, with nothing else but polite words or phrases such as “now”, “at once” or “not one by one”, for example “add all devices”, “please add approved devices” or “I can’t set them up by hand, so add them all”. Keep a comma or full stop between the negated way and the request: without one, as voice input often gives, the whole sentence cancels. Chinese questions such as 能不能 (“can you”) count as requests too. Refusals, prohibitions and deferrals (for example “don’t”, “forbid adding all devices”, “later”) cancel, and so does saying you will do it yourself. The opposite request (clear, reset, disable and so on) gets help. Worry or a question about whether or how to add, such as “adding all devices is risky” or “should I add all devices?”, gets the rules and never a proposal. A sentence that also names a room, a device type, a number, a time, a condition, another person or something else, such as “add all devices in the garage”, “add just the lights” or “remind me to add all devices”, gets help, because chat can only add every approved device at once. Use the integration settings to pick devices. Wording the agent does not know gets help too, so say “add all devices”. So does a statement that the devices are already added, a bare question asked back such as “add all devices?” or 「全部加入嗎？」, or a request that does not say all, such as “add my device”. Some suggestion questions, such as “add them all, OK?” or 「全部加入，OK 嗎？」, still propose, and so may a few sentences that describe a state, alone or before a request. Nothing is added without a clear “confirm add”. Before each device the integration rechecks the grant and the administrator. When the request arrives over a signed-in connection (browser, app or access token), that sign-in must not have been revoked. Clearing grants, closing the settings dialog or reloading the integration stops devices that were not submitted yet. Submitted work can still finish. Each setup gets at most 15 seconds within a 30-second batch wait. When a reply counts entries as “uncertain” or “not loaded”, check them in Devices & services. The Preview tool returns them as `uncertain` and `created_not_loaded`. “Verify setup” and the diagnostics download report loaded entries and linked devices without device names. [Installation and recovery guide](docs/HAOS-DISCOVERY.md)
+Only a clear “confirm add” counts. A question, a refusal, the opposite request or another assistant answering in the same thread withdraws the proposal. Only a plain request proposes: adding all or the approved devices, with nothing else but polite words or phrases such as “now”, “at once” or “not one by one”, for example “add all devices”, “please add approved devices” or “I can’t set them up by hand, so add them all”. Keep a comma or full stop between the negated way and the request: without one, as voice input often gives, the whole sentence cancels. Chinese questions such as 能不能 (“can you”) count as requests too. Refusals, prohibitions and deferrals (for example “don’t”, “forbid adding all devices”, “later”) cancel, and so does saying you will do it yourself. The opposite request (clear, reset, disable and so on) gets help. Worry or a question about whether or how to add, such as “adding all devices is risky” or “should I add all devices?”, gets the rules and never a proposal. A sentence that also names a room, a device type, a number, a time, a condition, another person or something else, such as “add all devices in the garage”, “add just the lights” or “remind me to add all devices”, gets help, because chat can only add every approved device at once. Use the integration settings to pick devices. Wording the agent does not know gets help too, so say “add all devices”. So does a statement that the devices are already added, a bare question asked back such as “add all devices?” or 「全部加入嗎？」, or a request that does not say all, such as “add my device”. “Add them all, OK?” and 「全部加入，OK 嗎？」 explain the rules. Mixed requests and status reports can still be misread. Check the proposed scope. Nothing is added without a clear “confirm add”. Before each device the integration rechecks the grant and the administrator. When the request arrives over a signed-in connection (browser, app or access token), that sign-in must not have been revoked. Clearing grants, closing the settings dialog or reloading the integration stops devices that were not submitted yet. Submitted work can still finish. Each setup gets at most 15 seconds within a 30-second batch wait. When a reply counts entries as “uncertain” or “not loaded”, check them in Devices & services. The Preview tool returns them as `uncertain` and `created_not_loaded`. “Verify setup” and the diagnostics download report loaded entries and linked devices without device names. [Installation and recovery guide](docs/HAOS-DISCOVERY.md)
 
 Preview: compatible agents can enable the tool API named “Agentic Home Discovery (Preview)”. `scan_home` returns counts. Its `opened` field counts discoveries in approved families that someone already opened in Home Assistant, which must be finished by hand. `connect_home` is offered only when “Preview: let external AI models add devices” is on, at least one family is approved and Core is 2026.12.2 or 2026.12.3. It then submits up to 16 eligible entries per request without a second prompt and takes no arguments. “Pair Matter”, “pair Zigbee” and “pair Bluetooth” give guidance to the native pairing screens. Keep pairing codes out of chat.
 
@@ -187,7 +187,7 @@ A discovery that someone opened in Home Assistant is never added automatically. 
 
 Every change merged to `main` and every release tag passes the same [release gate](https://github.com/TED-H-com/agentic-smart-home/actions/workflows/ci.yml) on Core 2026.12.2 and 2026.12.3: offline scenarios with four simulated device families, boundary tests for the limits of 16 and 128, a fresh-owner Chromium run with the one-line enable command, a virtual printer found over mDNS and added through the native IPP driver, restart persistence, status check and rollback, plus lint and type checks from [pyproject.toml](pyproject.toml).
 
-Before release, this version was also installed on a Home Assistant OS 18.4 test machine on a home network (Core 2026.11.1) and checked read-only: replies in English and Chinese, Assist, the settings dialog in an English and a Chinese interface, diagnostics and the MCP tool list. That Core is outside the supported set, so nothing was added, and the replies and the settings dialog said why. Adding physical devices and paid providers remain unverified.
+On a Home Assistant OS 18.4 test system running Core 2026.12.3, the local agent added a physical IPP printer. We verified one linked device and 10 entities, removed the test entry and revoked the grant. Nothing was printed. WLED, Shelly and Yeelight were simulated. An external model called Core tools through an isolated MCP test adapter with synthetic discoveries.
 
 Local medians: preparing the form for 512 simulated flows fell from 13.946 to 7.035 ms over 31 runs. In the Preview sidebar App, the loopback health check behind a 250 ms stalled connection improved from 253.488 to 1.583 ms over 7 runs. In the Preview rehearsal tool, collecting 7 Git blobs fell from 50.139 to 33.076 ms over 31 runs.
 
