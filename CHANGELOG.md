@@ -4,6 +4,15 @@
 
 Version numbers follow the discovery integration's `manifest.json` and the GitHub Release. The sidebar App is a separate Preview with its own version.
 
+## 0.12.4 — 2026-12-24
+
+### Assist 文字對話 / Assist text chat
+
+- 修正快速回覆可能在瀏覽器收到訂閱確認前結束的問題。原生聊天視窗雖會顯示答案，取消訂閱時卻可能出錯。對會合併訊息的 WebSocket 連線，本機代理在登記本次對話後讓出 10 毫秒，再核對管理員與最新要求。其他連線沒有這項等待。
+- 瀏覽器驗收在全新 Core 建立測試管線，連續三次核對「先確認訂閱，再收到回答」。保留原來的 90 秒確認、逐筆授權核對及 Preview 邊界。
+
+A fast reply could reach the native Assist chat before its subscription was ready, causing a JavaScript error when the browser tried to unsubscribe. For WebSockets that batch messages, the local agent now yields for 10 ms after claiming the turn and before checking access and supersession. The Chromium test creates a pipeline on a fresh Core and checks the subscription order on three consecutive answers. The 90-second confirmation, per-device checks and Preview scope are unchanged.
+
 ## 0.12.3 — 2026-12-24
 
 ### 本機對話與實機驗收 / Local Assist and hardware

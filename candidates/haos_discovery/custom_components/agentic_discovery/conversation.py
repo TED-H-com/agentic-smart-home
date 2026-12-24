@@ -1,9 +1,11 @@
 """Local Home Assistant Assist agent for trusted household setup."""
+import asyncio
 from dataclasses import dataclass, replace
 from itertools import islice
 from time import monotonic
 
 from homeassistant.components import conversation
+from homeassistant.components.websocket_api import current_connection
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import Unauthorized
@@ -107,6 +109,12 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
         self._turns[key] = turn = object()
         superseded = "已由較新的訊息取代。" if zh else "Superseded by a newer message."
         try:
+            # The text Assist UI needs the subscribe promise to resolve before
+            # intent-end. A synchronous reply can share the subscription's
+            # WebSocket frame. Give Core's coalescing writer a short flush
+            # window after claiming the turn, before rechecking authorization.
+            if (connection := current_connection.get()) is not None and connection.can_coalesce:
+                await asyncio.sleep(0.01)
             await api.check_access(context)
             if self._turns.get(key) is not turn:
                 return superseded

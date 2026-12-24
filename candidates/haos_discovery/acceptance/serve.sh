@@ -32,6 +32,7 @@ config:
 api:
 onboarding:
 conversation:
+assist_pipeline:
 zeroconf:
 backup:
 YAML

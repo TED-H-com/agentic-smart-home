@@ -112,6 +112,36 @@ def run():
 
         agents = call({"type": "conversation/agent/list", "language": "en"})["agents"]
         [agent] = [item for item in agents if item["name"] == "Agentic Home"]
+        # Like HA's text chat, subscribe and use the unsubscribe callback on
+        # intent-end. A coalesced reply can arrive before subscribe resolves.
+        pipeline = call({
+            "type": "assist_pipeline/pipeline/create", "name": "Discovery test",
+            "conversation_engine": agent["id"], "conversation_language": "en", "language": "en",
+            "stt_engine": None, "stt_language": None, "tts_engine": None, "tts_language": None,
+            "tts_voice": None, "wake_word_entity": None, "wake_word_id": None,
+        })
+        for _ in range(3):
+            outcome = page.evaluate("""async (id) => {
+                const conn = document.querySelector("home-assistant").hass.connection;
+                let unsubscribe;
+                let finish;
+                const result = new Promise(resolve => {finish = resolve;});
+                const timer = setTimeout(() => finish("timeout"), 10000);
+                unsubscribe = await conn.subscribeMessage(event => {
+                    if (event.type === "error") finish("pipeline error");
+                    if (event.type === "intent-end") {
+                        const speech = event.data.intent_output.response.speech.plain.speech;
+                        finish(unsubscribe ? speech : "reply before subscription");
+                    }
+                }, {type:"assist_pipeline/run", pipeline:id, start_stage:"intent",
+                    end_stage:"intent", input:{text:"scan home"}});
+                const text = await result;
+                clearTimeout(timer);
+                await unsubscribe();
+                return text;
+            }""", pipeline["id"])
+            assert "registered devices" in outcome, outcome
+        print("PASS: Assist subscription resolves before each fast local answer")
         for language, text, expected in (
             ("en", "scan home", "registered devices"), ("zh-Hant", "驗證設定", "實機"),
         ):

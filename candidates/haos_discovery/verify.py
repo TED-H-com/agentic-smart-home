@@ -801,7 +801,7 @@ async def release(directory):
         entries.options.async_abort(page)
         current_request.set(settings)
         token = await hass.auth.async_create_refresh_token(operator, client_id="https://lab.invalid/")
-        session = current_connection.set(cast("Any", SimpleNamespace(refresh_token_id=token.id)))
+        session = current_connection.set(cast("Any", SimpleNamespace(refresh_token_id=token.id, can_coalesce=True)))
         try:
             assert (await tool("scan_home")).data["ready"] == 1
             hass.auth.async_remove_refresh_token(token)
