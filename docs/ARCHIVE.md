@@ -1,6 +1,6 @@
 # 舊線封存
 
-這個專案目前開發 [HAOS 原生版](../README.md)。前一版採用官方 HAOS 加獨立 Hermes VM，[部署指南](DEPLOY.md) 仍保留，並非原生版的安裝步驟。
+這個專案目前開發 [HAOS 原生版](../README.md)。前一版採用官方 HAOS 加獨立 Hermes VM，那一版的部署檔已移出公開 repo。
 
 舊產品（USB 安裝自製主機 OS、Controller／Bridge／Runner、內嵌 HAOS VM、0.11.1 候選）完整保留在：
 
