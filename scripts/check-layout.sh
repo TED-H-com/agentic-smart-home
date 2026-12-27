@@ -27,14 +27,8 @@ required=(
   site/index.html
   site/404.html
   docs/ARCHIVE.md
-  docs/DEPLOY.md
   docs/TEST-HA.md
   docs/CONNECT-REAL-HA.md
-  deploy/butler-vm/create-butler-vm.sh
-  deploy/butler-vm/butler-user-data.yaml
-  deploy/butler-vm/setup-replication-ha.sh
-  deploy/butler-vm/hosts.pin
-  deploy/butler-vm/ssh-config.snippet
   deploy/haos-test/create-haos-test-vm.sh
   hermes/SOUL.md
   hermes/config.template.yaml

@@ -123,7 +123,7 @@ scripts/package-discovery.sh > agentic-discovery.zip    # 產生與 Release 相�
 ## 其他產品線
 
 - **側邊欄 App（Preview）：** [安裝步驟](agentic_smart_home/DOCS.md)。已在隔離的原版 HAOS 18.4 以 0.1.0 驗證 [amd64 安裝與瀏覽器流程](https://github.com/TED-H-com/agentic-smart-home/actions/runs/49011745412/job/150752434751) 及 [arm64 安裝、入口、重啟與移除](https://github.com/TED-H-com/agentic-smart-home/actions/runs/49007619516/job/150738825753)。0.1.1 改為可同時處理多條連線，尚未在 HAOS 重跑這兩項驗收。
-- **Hermes VM：** [舊版部署指南](docs/DEPLOY.md) 和 [MCP 權限說明](ha-mcp/README.md) 仍保留，不是新版的安裝前提。
+- **Hermes VM：** 舊版的部署檔已移出公開 repo，[MCP 權限說明](ha-mcp/README.md) 仍保留，不是新版的安裝前提。
 - **更早的自製 Host OS：** 見[封存說明](docs/ARCHIVE.md)。
 
 ## 授權

@@ -13,7 +13,7 @@
 
 1. 從 [Home Assistant OS 發布頁](https://github.com/home-assistant/operating-system/releases) 下載官方 qcow2／ova，在 pve1 匯入
 2. 給 2 核、2–4 GB 記憶體、32 GB 碟即可，網卡接 `vmbr0`
-3. 區網 IP 不要用 `192.168.103.103`（那是正式 HA）。選一個確認空閒的位址，或先 DHCP 再釘選
+3. 區網 IP 不要用正式 HA 的位址。選一個確認空閒的位址，或先 DHCP 再釘選
 4. 開機後完成 HA 新手設定，再依 [`ha-mcp/README.md`](../../ha-mcp/README.md) 安裝官方 MCP
 5. 只有測試機驗證通過，才考慮把管家指到正式 HA
 
