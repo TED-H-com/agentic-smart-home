@@ -1,5 +1,6 @@
 """Fail the release gate if any writable Core lacks matching acceptance jobs."""
 import ast
+import json
 import re
 import unittest
 from pathlib import Path
@@ -31,7 +32,15 @@ class CoreMatrix(unittest.TestCase):
         self.assertIn(f"core: {list(cores)!r}", discovery)
         python = (CI / "core-marketplace-candidate.yml").read_text()
         pins = re.findall(
-            r"- core: '([0-9.]+)'\n +revision: [0-9a-f]{40}\n +frontend: '[0-9]{8}\.[0-9]+'", python,
+            r"- core: '([0-9.]+)'\n +revision: [0-9a-f]{40}\n +frontend: '([0-9]{8}\.[0-9]+)'", python,
         )
-        self.assertEqual(list(cores), pins)
+        self.assertEqual(list(cores), [core for core, _ in pins])
         self.assertIn(f"if: matrix.core == '{cores[-1]}'", python)
+
+        # The disposable guest installs the current release. Its manual
+        # workflow must offer that version with the same frontend pin.
+        stock = (CI / "stock-haos-candidate.yml").read_text()
+        self.assertIn(f"options: {list(reversed(cores))!r}", stock)
+        self.assertIn(f"default: '{cores[-1]}'", stock)
+        mapping = json.dumps(dict(pins), separators=(",", ":"))
+        self.assertIn(f"fromJSON('{mapping}')[inputs.core]", stock)

@@ -157,7 +157,7 @@ scripts/check-python.sh <已備妥虛擬環境的 Core 原始碼目錄>
 
 ## 驗證新版 Core / Qualifying a Core release
 
-1. 先核對上游正式標籤的 commit 與 `homeassistant/components/frontend/manifest.json` 的前端版本。只在候選分支更新 `SUPPORTED_CORES`、`WRITE_CORES`、`core-discovery.yml`、`core-marketplace-candidate.yml`、`acceptance/serve.sh` 和 `verify.py` 的版本提示與文件。不要開放整個月份或預覽版。
+1. 先核對上游正式標籤的 commit 與 `homeassistant/components/frontend/manifest.json` 的前端版本。只在候選分支更新 `SUPPORTED_CORES`、`WRITE_CORES`、`core-discovery.yml`、`core-marketplace-candidate.yml`、`stock-haos-candidate.yml` 的選項與前端版本、`acceptance/serve.sh` 和 `verify.py` 的版本提示與文件。不要開放整個月份或預覽版。
 2. 執行 `python3 -m unittest discover -s tests -p test_core_matrix.py`，再對每個版本跑上方的容器及 Chromium 驗收。在隔離測試機備份後核對加入與撤權。所有版本的 Release gate 通過才合併。未列入版本繼續只盤點與核對。
 
-Resolve the upstream stable tag to a commit and check the frontend manifest. On a candidate branch, update both allowlists, both CI matrices, the acceptance launcher, the expected messages in `verify.py` and the docs together. Run the matrix test above, then container and Chromium acceptance for every version. Back up a test system before verifying enrollment and revocation. Require a green release gate across all pins. Keep unlisted versions read-only.
+Resolve the upstream stable tag to a commit and check the frontend manifest. On a candidate branch, update both allowlists, both CI matrices, the stock HAOS workflow choices and frontend pins, the acceptance launcher, the expected messages in `verify.py` and the docs together. Run the matrix test above, then container and Chromium acceptance for every version. Back up a test system before verifying enrollment and revocation. Require a green release gate across all pins. Keep unlisted versions read-only.
