@@ -992,8 +992,8 @@ async def release(directory):
         entries.options.async_abort(page["flow_id"])
         older = "2026.11.1"
         off = (f"Adding devices is off on Core {older}. This integration adds devices only on "
-               "Core 2026.12.2 and 2026.12.3. Scanning and checks still work.")
-        zh_off = f"這個 Core 版本（{older}）不開放加入裝置，只在 Core 2026.12.2 與 2026.12.3 開放；盤點與核對仍可使用。"
+               "Core 2026.12.2, 2026.12.3 and 2026.12.4. Scanning and checks still work.")
+        zh_off = f"這個 Core 版本（{older}）不開放加入裝置，只在 Core 2026.12.2、2026.12.3 與 2026.12.4 開放；盤點與核對仍可使用。"
         with (
             patch("custom_components.agentic_discovery.__version__", older),
             patch.object(entry.runtime_data, "refresh", return_value="requested") as rescan,
@@ -1019,8 +1019,8 @@ async def release(directory):
             assert page["errors"] == {"base": "unsupported_core"}, page
             assert await rendered(page, "error.unsupported_core") == {
                 "en": f"Adding devices is off on Core {older}. This integration adds devices only on "
-                      "Core 2026.12.2 / 2026.12.3. Permissions, scanning and checks still work.",
-                "zh-Hant": f"這個 Core 版本（{older}）不開放加入裝置，只在 Core 2026.12.2 / 2026.12.3 開放。"
+                      "Core 2026.12.2 / 2026.12.3 / 2026.12.4. Permissions, scanning and checks still work.",
+                "zh-Hant": f"這個 Core 版本（{older}）不開放加入裝置，只在 Core 2026.12.2 / 2026.12.3 / 2026.12.4 開放。"
                            "授權、盤點與核對仍可使用。",
             }, page
             entries.options.async_abort(page["flow_id"])

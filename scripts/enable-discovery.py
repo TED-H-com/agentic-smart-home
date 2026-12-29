@@ -29,7 +29,7 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 
 ROOT = Path(__file__).resolve().parents[1]
 DOMAIN = "agentic_discovery"
-WRITE_CORES = ("2026.12.2", "2026.12.3")
+WRITE_CORES = ("2026.12.2", "2026.12.3", "2026.12.4")
 STARTUP_SECONDS = 300
 INSTALL = (
     "The integration files are not installed. In the Home Assistant terminal run:\n"
@@ -150,7 +150,7 @@ def preflight(home: Home) -> dict[str, Any]:
         time.sleep(2)
     print(f"OK   Home Assistant Core {config['version']} is running")
     if config["version"] not in WRITE_CORES:
-        print(f"NOTE adding devices is only enabled on Core {' and '.join(WRITE_CORES)}; this home stays read-only")
+        print(f"NOTE adding devices is only enabled on Core {', '.join(WRITE_CORES)}; this home stays read-only")
     if DOMAIN not in home.call("GET", "config/config_entries/flow_handlers"):
         raise Stop(INSTALL.format(base=RELEASE))
     print("OK   integration files are installed")
