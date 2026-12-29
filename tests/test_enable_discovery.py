@@ -159,6 +159,20 @@ class EnableDiscovery(unittest.TestCase):
             self.assertIn(text, result.stdout)
         self.assertTrue(self.home.has_entry)
 
+    def test_patch_support_does_not_extend_to_unverified_builds(self) -> None:
+        self.home.has_entry = True
+        for version, supported in (
+            ("2026.12.4", True), ("2026.12.4b1", False), ("2026.12.5", False),
+        ):
+            with self.subTest(version=version):
+                self.home.config_answers = [(200, {**RUNNING, "version": version})]
+                result = self.run_script("--status")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(f"Core {version} is running", result.stdout)
+                self.assertEqual("this home stays read-only" in result.stdout, not supported)
+                if not supported:
+                    self.assertIn("2026.12.2, 2026.12.3, 2026.12.4", result.stdout)
+
     def test_second_run_changes_nothing(self) -> None:
         self.home.has_entry = True
         result = self.run_script()

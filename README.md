@@ -2,7 +2,7 @@
 
 在原版 Home Assistant OS 裡，讓內建的 AI 助理盤點家中還沒設定的裝置，經你核對後交給 Home Assistant 完成加入。不需要第二台 VM，文字操作不需要模型金鑰。
 
-**目前版本 v0.12.4** · [下載安裝檔](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.4/agentic-discovery.zip) · [雙語操作示範](https://ted-h-com.github.io/agentic-smart-home/) · [版本紀錄](CHANGELOG.md) · [English](#english)
+**目前版本 v0.12.5** · [下載安裝檔](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.5/agentic-discovery.zip) · [雙語操作示範](https://ted-h-com.github.io/agentic-smart-home/) · [版本紀錄](CHANGELOG.md) · [English](#english)
 
 ## 這個版本包含什麼
 
@@ -16,17 +16,17 @@
 
 **Preview** 表示功能仍在驗證中。外部模型僅以隔離的模擬裝置測試，配對指引仍需實機驗證。介面、對話回覆與文件都會標示 Preview。
 
-**加入裝置僅在 Home Assistant Core 2026.12.2 與 2026.12.3 啟用。** 其他版本若能載入此整合，仍可盤點與核對，但不會提交裝置加入流程，對話回覆與整合設定頁會說明這一點。
+**加入裝置僅在 Home Assistant Core 2026.12.2、2026.12.3 與 2026.12.4 啟用。** 其他版本若能載入此整合，仍可盤點與核對，但不會提交裝置加入流程，對話回覆與整合設定頁會說明這一點。
 
 ## 安裝
 
-需要管理員帳號。在 Home Assistant 的終端機（Terminal & SSH App）貼上這一行。它會下載 v0.12.4、核對檔案完整、解壓到設定目錄、移除 `custom_components` 資料夾本身與本整合資料夾的群組與其他使用者寫入權限（其他整合的資料夾不變），並重新啟動 Core：
+需要管理員帳號。在 Home Assistant 的終端機（Terminal & SSH App）貼上這一行。它會下載 v0.12.5、核對檔案完整、解壓到設定目錄、移除 `custom_components` 資料夾本身與本整合資料夾的群組與其他使用者寫入權限（其他整合的資料夾不變），並重新啟動 Core：
 
 ```sh
-cd /tmp && curl -fsSL -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.4/agentic-discovery.zip -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.4/SHA256SUMS && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config && chmod go-w /config/custom_components && chmod -R go-w /config/custom_components/agentic_discovery && ha core restart
+cd /tmp && curl -fsSL -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.5/agentic-discovery.zip -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.5/SHA256SUMS && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config && chmod go-w /config/custom_components && chmod -R go-w /config/custom_components/agentic_discovery && ha core restart
 ```
 
-若 Home Assistant 無法從 GitHub 下載（例如網路只擋住 GitHub 的檔案下載伺服器），請在另一台電腦下載 [agentic-discovery.zip](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.4/agentic-discovery.zip) 與 [SHA256SUMS](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.4/SHA256SUMS)，用 Samba share App 放到 `/share`，再在終端機貼上這一行：
+若 Home Assistant 無法從 GitHub 下載（例如網路只擋住 GitHub 的檔案下載伺服器），請在另一台電腦下載 [agentic-discovery.zip](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.5/agentic-discovery.zip) 與 [SHA256SUMS](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.5/SHA256SUMS)，用 Samba share App 放到 `/share`，再在終端機貼上這一行：
 
 ```sh
 cd /share && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config && chmod go-w /config/custom_components && chmod -R go-w /config/custom_components/agentic_discovery && ha core restart
@@ -75,7 +75,7 @@ HA 原生探索與 mDNS → 待設定流程 → 管理員與類別授權
 
 ### Preview 功能
 
-- **外部 AI 模型工具。** 相容的對話代理可啟用名為「Agentic Home Discovery (Preview)」的工具。`scan_home` 只回傳統計，其中 `opened` 是已授權類別中曾在 Home Assistant 開啟過、須手動完成的探索筆數。`connect_home` 預設不提供。須在整合設定開啟「Preview：允許外部 AI 模型加入裝置」，並且已授權至少一個類別、Core 為 2026.12.2 或 2026.12.3，才會提供。提供後模型每次可直接送出最多 16 筆，沒有第二次確認，也不接受任何參數。設定頁與本機對話不受這個開關影響。
+- **外部 AI 模型工具。** 相容的對話代理可啟用名為「Agentic Home Discovery (Preview)」的工具。`scan_home` 只回傳統計，其中 `opened` 是已授權類別中曾在 Home Assistant 開啟過、須手動完成的探索筆數。`connect_home` 預設不提供。須在整合設定開啟「Preview：允許外部 AI 模型加入裝置」，並且已授權至少一個類別、Core 為 2026.12.2、2026.12.3 或 2026.12.4，才會提供。提供後模型每次可直接送出最多 16 筆，沒有第二次確認，也不接受任何參數。設定頁與本機對話不受這個開關影響。
 - **配對引導。** 問「配對 Matter」、「配對 Zigbee」或「配對藍牙」會得到前往原生配對畫面的指引。請只在 HA 的配對畫面輸入配對碼。
 - **側邊欄 App。** 獨立的唯讀狀態頁，可與整合分開安裝，不是使用整合的前提。
 
@@ -89,7 +89,7 @@ HA 原生探索與 mDNS → 待設定流程 → 管理員與類別授權
 
 ## 驗證與量測
 
-每個合併到 `main` 的變更與每個版本標籤，都要通過同一道[發佈檢查](https://github.com/TED-H-com/agentic-smart-home/actions/workflows/ci.yml)。兩版 Core（2026.12.2、2026.12.3）各自執行：
+每個合併到 `main` 的變更與每個版本標籤，都要通過同一道[發佈檢查](https://github.com/TED-H-com/agentic-smart-home/actions/workflows/ci.yml)。三版 Core（2026.12.2、2026.12.3、2026.12.4）各自執行：
 
 - 離線整合情境：模擬四類裝置、藍牙廣播與外部模型串流。單次確認加入 17 筆 IPP，排除提議後才出現的第 18 筆。邊界測試涵蓋外部工具 17 筆只送 16 筆、設定頁拒絕 17 筆、本機對話 129 筆只提議 128 筆。
 - Chromium 驗收：全新帳號登入、一行啟用指令（含備份）、整合頁、雙語 Assist、設定與診斷。隔離網路上的虛擬印表機經 mDNS 被發現，由原生 IPP 驅動加入，重啟後同一感測器仍回報 `idle`。最後執行狀態檢查與復原。
@@ -113,7 +113,7 @@ HA 原生探索與 mDNS → 待設定流程 → 管理員與類別授權
 python3 -m unittest discover -s tests                   # 不需要 Core 的測試
 docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
   -v "$PWD/candidates/haos_discovery:/candidate:ro" --entrypoint python3 \
-  ghcr.io/home-assistant/home-assistant:2026.12.3 /candidate/verify.py
+  ghcr.io/home-assistant/home-assistant:2026.12.4 /candidate/verify.py
 scripts/check-python.sh <已備妥虛擬環境的 Core 原始碼目錄>   # Lint 與型別
 scripts/package-discovery.sh > agentic-discovery.zip    # 產生與 Release 相同的安裝檔
 ```
@@ -134,7 +134,7 @@ scripts/package-discovery.sh > agentic-discovery.zip    # 產生與 Release 相�
 
 Agentic Smart Home lets the built-in AI assistant of stock Home Assistant OS review devices that Home Assistant has found but not set up, and add them after you confirm. No companion VM and no model key for text.
 
-**Current release: v0.12.4** · [Download](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.4/agentic-discovery.zip) · [Live demo](https://ted-h-com.github.io/agentic-smart-home/?lang=en) · [Changelog](CHANGELOG.md)
+**Current release: v0.12.5** · [Download](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.5/agentic-discovery.zip) · [Live demo](https://ted-h-com.github.io/agentic-smart-home/?lang=en) · [Changelog](CHANGELOG.md)
 
 | Part | Status | Notes |
 | --- | --- | --- |
@@ -146,17 +146,17 @@ Agentic Smart Home lets the built-in AI assistant of stock Home Assistant OS rev
 
 **Preview** features are still under evaluation. External model tests used simulated devices. Pairing guidance still needs hardware validation. The interface, replies and documents label it.
 
-**Adding devices is enabled only on Home Assistant Core 2026.12.2 and 2026.12.3.** On other Core versions that can load the integration, counting and verifying remain available, but no device setup is submitted, and the replies and the integration settings say so.
+**Adding devices is enabled only on Home Assistant Core 2026.12.2, 2026.12.3 and 2026.12.4.** On other Core versions that can load the integration, counting and verifying remain available, but no device setup is submitted, and the replies and the integration settings say so.
 
 ### Install
 
-As an administrator, paste this line into the Home Assistant terminal (Terminal & SSH App). It downloads v0.12.4, checks the file, extracts it into the configuration directory, removes group and other write permission from the `custom_components` folder itself and from this integration’s folder (other integrations’ folders stay as they are) and restarts Core:
+As an administrator, paste this line into the Home Assistant terminal (Terminal & SSH App). It downloads v0.12.5, checks the file, extracts it into the configuration directory, removes group and other write permission from the `custom_components` folder itself and from this integration’s folder (other integrations’ folders stay as they are) and restarts Core:
 
 ```sh
-cd /tmp && curl -fsSL -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.4/agentic-discovery.zip -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.4/SHA256SUMS && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config && chmod go-w /config/custom_components && chmod -R go-w /config/custom_components/agentic_discovery && ha core restart
+cd /tmp && curl -fsSL -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.5/agentic-discovery.zip -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.5/SHA256SUMS && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config && chmod go-w /config/custom_components && chmod -R go-w /config/custom_components/agentic_discovery && ha core restart
 ```
 
-If Home Assistant cannot download from GitHub (for example when only GitHub’s file download servers are blocked), download [agentic-discovery.zip](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.4/agentic-discovery.zip) and [SHA256SUMS](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.4/SHA256SUMS) on another computer, copy both to `/share` with the Samba share App and paste this line into the terminal:
+If Home Assistant cannot download from GitHub (for example when only GitHub’s file download servers are blocked), download [agentic-discovery.zip](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.5/agentic-discovery.zip) and [SHA256SUMS](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.5/SHA256SUMS) on another computer, copy both to `/share` with the Samba share App and paste this line into the terminal:
 
 ```sh
 cd /share && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config && chmod go-w /config/custom_components && chmod -R go-w /config/custom_components/agentic_discovery && ha core restart
@@ -179,13 +179,13 @@ Say “scan home” to count pending discoveries, or “refresh discovery” for
 
 Only a clear “confirm add” counts. A question, a refusal, the opposite request or another assistant answering in the same thread withdraws the proposal. Only a plain request proposes: adding all or the approved devices, with nothing else but polite words or phrases such as “now”, “at once” or “not one by one”, for example “add all devices”, “please add approved devices” or “I can’t set them up by hand, so add them all”. Keep a comma or full stop between the negated way and the request: without one, as voice input often gives, the whole sentence cancels. Chinese questions such as 能不能 (“can you”) count as requests too. Refusals, prohibitions and deferrals (for example “don’t”, “forbid adding all devices”, “later”) cancel, and so does saying you will do it yourself. The opposite request (clear, reset, disable and so on) gets help. Worry or a question about whether or how to add, such as “adding all devices is risky” or “should I add all devices?”, gets the rules and never a proposal. A sentence that also names a room, a device type, a number, a time, a condition, another person or something else, such as “add all devices in the garage”, “add just the lights” or “remind me to add all devices”, gets help, because chat can only add every approved device at once. Use the integration settings to pick devices. Wording the agent does not know gets help too, so say “add all devices”. So does a statement that the devices are already added, a bare question asked back such as “add all devices?” or 「全部加入嗎？」, or a request that does not say all, such as “add my device”. “Add them all, OK?” and 「全部加入，OK 嗎？」 explain the rules. Mixed requests and status reports can still be misread. Check the proposed scope. Nothing is added without a clear “confirm add”. Before each device the integration rechecks the grant and the administrator. When the request arrives over a signed-in connection (browser, app or access token), that sign-in must not have been revoked. Clearing grants, closing the settings dialog or reloading the integration stops devices that were not submitted yet. Submitted work can still finish. Each setup gets at most 15 seconds within a 30-second batch wait. When a reply counts entries as “uncertain” or “not loaded”, check them in Devices & services. The Preview tool returns them as `uncertain` and `created_not_loaded`. “Verify setup” and the diagnostics download report loaded entries and linked devices without device names. [Installation and recovery guide](docs/HAOS-DISCOVERY.md)
 
-Preview: compatible agents can enable the tool API named “Agentic Home Discovery (Preview)”. `scan_home` returns counts. Its `opened` field counts discoveries in approved families that someone already opened in Home Assistant, which must be finished by hand. `connect_home` is offered only when “Preview: let external AI models add devices” is on, at least one family is approved and Core is 2026.12.2 or 2026.12.3. It then submits up to 16 eligible entries per request without a second prompt and takes no arguments. “Pair Matter”, “pair Zigbee” and “pair Bluetooth” give guidance to the native pairing screens. Keep pairing codes out of chat.
+Preview: compatible agents can enable the tool API named “Agentic Home Discovery (Preview)”. `scan_home` returns counts. Its `opened` field counts discoveries in approved families that someone already opened in Home Assistant, which must be finished by hand. `connect_home` is offered only when “Preview: let external AI models add devices” is on, at least one family is approved and Core is 2026.12.2, 2026.12.3 or 2026.12.4. It then submits up to 16 eligible entries per request without a second prompt and takes no arguments. “Pair Matter”, “pair Zigbee” and “pair Bluetooth” give guidance to the native pairing screens. Keep pairing codes out of chat.
 
 A discovery that someone opened in Home Assistant is never added automatically. Core keeps an opened discovery pending, even after its device goes offline. The local agent, the settings dialog and the Preview tool do not submit it and count it as manual. The local agent says how many approved discoveries are in this state. Finish or ignore them in Settings → Devices & services.
 
 ### Verification
 
-Every change merged to `main` and every release tag passes the same [release gate](https://github.com/TED-H-com/agentic-smart-home/actions/workflows/ci.yml) on Core 2026.12.2 and 2026.12.3: offline scenarios with four simulated device families, boundary tests for the limits of 16 and 128, a fresh-owner Chromium run with the one-line enable command, a virtual printer found over mDNS and added through the native IPP driver, restart persistence, status check and rollback, plus lint and type checks from [pyproject.toml](pyproject.toml).
+Every change merged to `main` and every release tag passes the same [release gate](https://github.com/TED-H-com/agentic-smart-home/actions/workflows/ci.yml) on Core 2026.12.2, 2026.12.3 and 2026.12.4: offline scenarios with four simulated device families, boundary tests for the limits of 16 and 128, a fresh-owner Chromium run with the one-line enable command, a virtual printer found over mDNS and added through the native IPP driver, restart persistence, status check and rollback, plus lint and type checks from [pyproject.toml](pyproject.toml).
 
 Version 0.12.4 adds a browser check for Assist text subscription order. On a Home Assistant OS 18.4 test system running Core 2026.12.3, the 0.12.3 local agent added a physical IPP printer. We verified one linked device and 10 entities, removed the test entry and revoked the grant. Nothing was printed. WLED, Shelly and Yeelight were simulated. An external model called Core tools through an isolated MCP test adapter with synthetic discoveries.
 

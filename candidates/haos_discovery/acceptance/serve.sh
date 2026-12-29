@@ -2,9 +2,9 @@
 # Start a clean Core for one acceptance command. Never use the operator's HA.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
-version=${CORE_VERSION:-2026.12.3}
+version=${CORE_VERSION:-2026.12.4}
 case "$version" in
-  2026.12.2|2026.12.3) ;;
+  2026.12.2|2026.12.3|2026.12.4) ;;
   *) exit 2 ;;
 esac
 work=$(mktemp -d)

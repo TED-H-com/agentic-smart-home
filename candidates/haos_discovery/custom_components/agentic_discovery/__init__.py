@@ -35,7 +35,7 @@ RULES = {
     "yeelight": ("discovery_confirm", {"zeroconf", "ssdp", "dhcp", "homekit"}),
 }
 # The only Core releases on which this integration adds devices.
-SUPPORTED_CORES = ("2026.12.2", "2026.12.3")
+SUPPORTED_CORES = ("2026.12.2", "2026.12.3", "2026.12.4")
 BATCH_LIMIT = 16
 REVIEW_LIMIT = 128
 BATCH_SECONDS = 30
