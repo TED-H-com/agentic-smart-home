@@ -4,6 +4,17 @@
 
 Version numbers follow the discovery integration's `manifest.json` and the GitHub Release. The sidebar App is a separate Preview with its own version.
 
+## 0.12.5 — 2026-12-29
+
+### 新增 Core 2026.12.4 支援 / Core 2026.12.4 support
+
+- Core 2026.12.4 現在可加入裝置。繼續支援 2026.12.2 與 2026.12.3。權限與確認流程不變。測試版及未列入清單的版本仍只開放盤點與核對。
+- 發布檢查新增 2026.12.4 的離線整合與 Chromium 驗收，前端固定為 20261125.7。新增啟用指令的版本邊界測試。新版使用模擬設備驗證，實體 IPP 印表機的驗收紀錄來自 2026.12.3。
+
+Device enrollment now supports Core 2026.12.4 alongside 2026.12.2 and 2026.12.3. Existing permissions and confirmation rules still apply. Prereleases and unlisted versions remain read-only.
+
+The release gate adds offline and Chromium checks for Core 2026.12.4 with frontend 20261125.7. New CLI tests cover exact version matching. Tests on 2026.12.4 use simulated hardware. The physical IPP printer was tested on 2026.12.3.
+
 ## 0.12.4 — 2026-12-24
 
 ### Assist 文字對話 / Assist text chat
