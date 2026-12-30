@@ -249,6 +249,56 @@ def run():
         guide.get_by_text("Room verified.", exact=True).wait_for()
         assert not errors, errors
         print("PASS: admin verified IPP state and room assignment in the sidebar")
+        # Only simulated HA demo lights on the isolated bridge.
+        def rules():
+            return [s for s in page.evaluate("Object.values(document.querySelector('home-assistant').hass.states)"
+                                              ".filter(s=>s.entity_id.startsWith('automation.'))")
+                    if str(s["attributes"].get("id", "")).startswith("agentic_")]
+
+        guide.get_by_role("combobox", name="Turn on", exact=True).select_option("clock")
+        guide.get_by_label("Local time").fill("18:05")
+        guide.get_by_role("button", name="Preview only").click()
+        guide.get_by_text("Simulation · no device calls", exact=True).wait_for()
+        guide.get_by_role("button", name="Replay 24 hours", exact=False).click()
+        guide.get_by_text("Estimated against recorded states", exact=False).wait_for()
+        assert not rules()
+        guide.get_by_role("button", name="Save and enable in HA").click()
+        page.locator("agentic-home-guide[aria-busy=false]").wait_for()
+        note = guide.locator("#message").inner_text()
+        assert note == "Saved and enabled.", (note, errors)
+        [rule] = rules()
+        assert rule["state"] == "on"
+        print("PASS: preview made no changes, confirmed light rule loaded into native HA")
+        def click_rule():
+            guide.get_by_role("button", name="Agentic Home · light.", exact=False).first.click()
+            guide.get_by_role("button", name="Remove rule").wait_for()
+
+        def save():
+            guide.get_by_role("button", name="Save and enable in HA").click()
+            page.locator("agentic-home-guide[aria-busy=false]").wait_for()
+            assert guide.locator("#message").inner_text() == "Saved and enabled."
+
+        click_rule()
+        guide.get_by_role("combobox", name="Turn on", exact=True).select_option("clock")
+        guide.get_by_label("Local time").fill("20:10")
+        guide.get_by_role("button", name="Preview only").click()
+        save()
+        assert "20:10" in rules()[0]["attributes"]["friendly_name"]
+        click_rule()
+        guide.get_by_role("button", name="Preview previous version").click()
+        save()
+        assert "18:05" in rules()[0]["attributes"]["friendly_name"]
+        for label, expected in (("Pause", "off"), ("Resume", "on")):
+            click_rule()
+            guide.get_by_role("button", name=label, exact=True).click()
+            guide.get_by_text("Change verified.", exact=True).wait_for()
+            assert rules()[0]["state"] == expected
+        click_rule()
+        page.once("dialog", lambda dialog: dialog.accept())
+        guide.get_by_role("button", name="Remove rule").click()
+        guide.get_by_text("Change verified.", exact=True).wait_for()
+        assert not rules() and not errors, errors
+        print("PASS: edited, restored, paused, resumed and removed the native rule")
         # Onboarding also installs an internet radio catalog. Finish its
         # pending setup on this offline bridge before restarting the lab.
         radio_url = base + "/api/config/config_entries/entry?domain=radio_browser"
