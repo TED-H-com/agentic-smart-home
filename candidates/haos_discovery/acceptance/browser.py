@@ -269,6 +269,16 @@ def run():
         [rule] = rules()
         assert rule["state"] == "on"
         print("PASS: preview made no changes, confirmed light rule loaded into native HA")
+        light = rule["attributes"]["friendly_name"].split(" · ")[1]
+        post("services/light/turn_on", {"entity_id": light})
+        post("services/automation/trigger", {"entity_id": rule["entity_id"], "skip_condition": False})
+        guide.get_by_role("combobox", name="Rule", exact=True).select_option(rule["entity_id"])
+        guide.get_by_role("button", name="Explain runs").click()
+        guide.get_by_text("a condition blocked", exact=False).wait_for()
+        _, evidence = ask("explain " + rule["entity_id"])
+        assert "a condition blocked" in evidence, evidence
+        print("PASS: real condition trace on simulated light explained in panel and Assist")
+
         def click_rule():
             guide.get_by_role("button", name="Agentic Home · light.", exact=False).first.click()
             guide.get_by_role("button", name="Remove rule").wait_for()
