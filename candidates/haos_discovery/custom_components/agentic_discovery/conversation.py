@@ -162,11 +162,11 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
             info = await api.explain(why[1].strip(), zh)
             await api.check_access(context)
             return info["message"]
-        if action == "cancel":
-            return "已取消待確認的要求。" if zh else "Pending request cancelled."
         family = re.fullmatch(
             r"(?:list |只加(?:入)?|列出)\s*(ipp|printers|印表機|wled|yeelight|shelly)(?:裝置)?", text
         )
+        if action == "cancel" and not family:
+            return "已取消待確認的要求。" if zh else "Pending request cancelled."
         domain = ("ipp" if family[1] in {"printers", "印表機"} else family[1]) if family else ""
         show = bool(domain) or text in {"list devices", "choose a device", "選一台", "列出裝置"}
         pick = re.fullmatch(r"(?:choose |select |選擇第?|選第?)([1-9][0-9]?)台?", text)
