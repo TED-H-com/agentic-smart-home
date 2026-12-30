@@ -5,8 +5,8 @@
 <div>
 <small>HAOS · v0.12.5 · <span class="lang-zh" lang="zh-Hant">正式版</span><span class="lang-en" lang="en">Release</span></small>
 <h1>Agentic<br>Smart Home</h1>
-<p><span class="lang-zh" lang="zh-Hant">說「掃描並全部加入」，核對找到的裝置，再讓 Home Assistant 完成設定。也能在整合設定逐台選取。</span><span class="lang-en" lang="en">Say “discover and add all”, review the results and let Home Assistant finish setup. Or select devices individually in settings.</span></p>
-<div class="actions"><a href="#install" class="button primary"><span class="lang-zh" lang="zh-Hant">安裝 v0.12.5</span><span class="lang-en" lang="en">Install v0.12.5</span></a><a class="button" href="https://github.com/TED-H-com/agentic-smart-home">GitHub</a></div>
+<p><span class="lang-zh" lang="zh-Hant">從選一台裝置開始，幫它指定房間、試算日落開燈，也能問「昨晚玄關燈怎麼沒亮？」</span><span class="lang-en" lang="en">Choose one device, assign a room, preview sunset lighting and ask why the entry light didn’t turn on.</span></p>
+<div class="actions"><a href="#install" class="button primary"><span class="lang-zh" lang="zh-Hant">安裝 v0.12.5</span><span class="lang-en" lang="en">Install v0.12.5</span></a><a class="button" href="#guide"><span class="lang-zh" lang="zh-Hant">試用燈光規則</span><span class="lang-en" lang="en">Try a light rule</span></a><a class="button" href="https://github.com/TED-H-com/agentic-smart-home">GitHub</a></div>
 <small><span class="lang-zh" lang="zh-Hant">內建中英文 Assist 代理，文字操作免模型金鑰。</span><span class="lang-en" lang="en">Local English and Chinese Assist agent. No model key needed for text.</span></small>
 </div>
 <figure class="hero-picture">
@@ -29,6 +29,30 @@
 </div></div>
 <figcaption><span class="lang-zh" lang="zh-Hant">模擬情境，假設已授權 IPP。網頁不連接住家。</span><span class="lang-en" lang="en">Simulation with IPP enabled. This page never connects to your home.</span></figcaption>
 </figure></div>
+<section id="guide"><h2><span class="lang-zh" lang="zh-Hant">玄關燈今晚會亮嗎？</span><span class="lang-en" lang="en">Will the entry light turn on tonight?</span></h2>
+<p><span class="lang-zh" lang="zh-Hant">試試側邊欄的流程。這是本頁的模擬住家，不連線、不存檔，也不操作任何燈具。</span><span class="lang-en" lang="en">Try the sidebar workflow in a simulated home. No connection, saved data or device calls.</span></p>
+<div class="architecture">
+<div class="system"><h3><span class="lang-zh" lang="zh-Hant">01　選一盞燈</span><span class="lang-en" lang="en">01　Choose a light</span></h3>
+<div class="switcher" id="room"><button class="button" type="button" data-step="entry"><span class="lang-zh" lang="zh-Hant">玄關 · A014</span><span class="lang-en" lang="en">Entry · A014</span></button><button class="button" type="button" data-step="study"><span class="lang-zh" lang="zh-Hant">書房 · B327</span><span class="lang-en" lang="en">Study · B327</span></button></div>
+<p><span class="lang-zh" lang="zh-Hant">範例事件為日落 18:10。目標必須連續關閉滿 60 秒，這條規則才會送出開燈指令。</span><span class="lang-en" lang="en">Example sunset at 18:10. The selected light must have been off for at least 60 seconds before the rule can turn it on.</span></p>
+<div class="actions"><button class="button" type="button" data-step="preview"><span class="lang-zh" lang="zh-Hant">先試算</span><span class="lang-en" lang="en">Preview rule</span></button><button class="button" type="button" data-step="reset"><span class="lang-zh" lang="zh-Hant">重設示範</span><span class="lang-en" lang="en">Reset demo</span></button></div></div>
+<div class="system"><h3><span class="lang-zh" lang="zh-Hant">02　核對與管理</span><span class="lang-en" lang="en">02　Review and manage</span></h3>
+<div role="status">
+<p data-state="entry" hidden><span class="lang-zh" lang="zh-Hant">玄關燈 A014 在 18:09:40 由家人關閉。</span><span class="lang-en" lang="en">Entry A014 was switched off by hand at 18:09:40.</span></p>
+<p data-state="study" hidden><span class="lang-zh" lang="zh-Hant">書房燈 B327 從 17:50 就是關閉狀態。</span><span class="lang-en" lang="en">Study B327 has been off since 17:50.</span></p>
+<p data-state="ready" hidden><span class="lang-zh" lang="zh-Hant">先看條件與可能結果，再決定是否套用。</span><span class="lang-en" lang="en">Check the conditions and outcome before applying.</span></p>
+<p data-state="blocked" hidden><span class="lang-zh" lang="zh-Hant">試算會略過。剛關燈 20 秒，仍在保護期間。</span><span class="lang-en" lang="en">Would skip. Only 20 seconds have elapsed since switch-off.</span></p>
+<p data-state="pass" hidden><span class="lang-zh" lang="zh-Hant">試算會開燈。已關閉 20 分鐘，符合條件。</span><span class="lang-en" lang="en">Would turn on. The light has been off for 20 minutes.</span></p>
+<p data-state="saved" hidden><span class="lang-zh" lang="zh-Hant">範例規則已啟用。可查看這次的執行原因或暫停。</span><span class="lang-en" lang="en">Sample rule enabled. Inspect the run or pause the rule.</span></p>
+<p data-state="paused" hidden><span class="lang-zh" lang="zh-Hant">已暫停。燈具狀態維持原樣。</span><span class="lang-en" lang="en">Paused. The light stays as it was.</span></p>
+<p data-state="condition" hidden><span class="lang-zh" lang="zh-Hant">18:10 · 日落已觸發，關閉滿 60 秒的條件未成立，沒有送出動作。</span><span class="lang-en" lang="en">18:10 · Sunset triggered. The 60-second condition failed. No action was sent.</span></p>
+<p data-state="finished" hidden><span class="lang-zh" lang="zh-Hant">18:10 · 範例流程已結束。實際住家仍需核對燈具回報。</span><span class="lang-en" lang="en">18:10 · Sample run finished. In a real home, check the light response separately.</span></p>
+</div><div class="actions">
+<button class="button" type="button" data-step="save" hidden><span class="lang-zh" lang="zh-Hant">套用至示範</span><span class="lang-en" lang="en">Apply to demo</span></button><button class="button" type="button" data-step="why" hidden><span class="lang-zh" lang="zh-Hant">查看執行原因</span><span class="lang-en" lang="en">Explain run</span></button>
+<button class="button" type="button" data-step="pause" hidden><span class="lang-zh" lang="zh-Hant">暫停</span><span class="lang-en" lang="en">Pause</span></button><button class="button" type="button" data-step="resume" hidden><span class="lang-zh" lang="zh-Hant">繼續</span><span class="lang-en" lang="en">Resume</span></button>
+<button class="button" type="button" data-step="remove" hidden><span class="lang-zh" lang="zh-Hant">移除範例規則</span><span class="lang-en" lang="en">Remove sample</span></button></div>
+<small><span class="lang-zh" lang="zh-Hant">在 HA 可選擇本機回測 24 小時、分析七天開燈時段，並還原上一版規則。</span><span class="lang-en" lang="en">In HA, opt into a 24-hour replay or seven-day time analysis, and restore the previous rule version.</span></small></div>
+</div></section>
 <section id="workflow"><h2><span class="lang-zh" lang="zh-Hant">從原生探索到載入結果</span><span class="lang-en" lang="en">From discovery to setup</span></h2><ol class="sequence">
 <li><strong><span class="lang-zh" lang="zh-Hant">探索</span><span class="lang-en" lang="en">Discover</span></strong><small><span class="lang-zh" lang="zh-Hant">讀取 HA 流程，或主動查詢 mDNS。</span><span class="lang-en" lang="en">Read HA flows or request an mDNS refresh.</span></small></li>
 <li><strong><span class="lang-zh" lang="zh-Hant">盤點</span><span class="lang-en" lang="en">Count</span></strong><small><span class="lang-zh" lang="zh-Hant">本機統計，外部工具只取得數量。</span><span class="lang-en" lang="en">Count locally and share totals with tools.</span></small></li>

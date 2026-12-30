@@ -39,3 +39,39 @@ document.querySelectorAll('[data-example]').forEach(function (button) {
     });
   });
 });
+
+(function () {
+  const guide = document.querySelector('#guide');
+  if (!guide) return;
+  let light = 'entry';
+  function render(stage, explain = false) {
+    const enabled = stage === 'saved';
+    const paused = stage === 'paused';
+    const preview = stage === 'preview';
+    const states = [light, preview ? (light === 'entry' ? 'blocked' : 'pass') : stage];
+    if (explain && enabled) states.push(light === 'entry' ? 'condition' : 'finished');
+    guide.querySelectorAll('[data-state]').forEach(el => { el.hidden = !states.includes(el.dataset.state); });
+    const actions = ['reset'];
+    if (enabled || paused) actions.push('remove', paused ? 'resume' : 'pause');
+    else actions.push('preview');
+    if (enabled) actions.push('why');
+    if (preview) actions.push('save');
+    guide.querySelectorAll('[data-step]').forEach(el => {
+      const action = el.dataset.step;
+      if (action === 'entry' || action === 'study') {
+        el.setAttribute('aria-pressed', String(action === light));
+        el.disabled = enabled || paused;
+      } else el.hidden = !actions.includes(action);
+    });
+  }
+  guide.addEventListener('click', event => {
+    const button = event.target.closest('button[data-step]');
+    if (!button || button.hidden || button.disabled) return;
+    const step = button.dataset.step;
+    if (step === 'reset' || step === 'entry') light = 'entry';
+    if (step === 'study') light = 'study';
+    render(({save:'saved', pause:'paused', resume:'saved', why:'saved', preview:'preview'})[step] || 'ready', step === 'why');
+    if (button.hidden) guide.querySelector('.system:last-child button:not([hidden])')?.focus();
+  });
+  render('ready');
+})();
