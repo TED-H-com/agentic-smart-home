@@ -164,7 +164,11 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
             return info["message"]
         if action == "cancel":
             return "已取消待確認的要求。" if zh else "Pending request cancelled."
-        show = text in {"list devices", "choose a device", "選一台", "列出裝置"}
+        family = re.fullmatch(
+            r"(?:list |只加(?:入)?|列出)\s*(ipp|printers|印表機|wled|yeelight|shelly)(?:裝置)?", text
+        )
+        domain = ("ipp" if family[1] in {"printers", "印表機"} else family[1]) if family else ""
+        show = bool(domain) or text in {"list devices", "choose a device", "選一台", "列出裝置"}
         pick = re.fullmatch(r"(?:choose |select |選擇第?|選第?)([1-9][0-9]?)台?", text)
         if show or pick:
             if off := adding_off(zh):
@@ -173,7 +177,7 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
                 self.pending.pop(next(iter(self.pending)))
             choices = api.snapshot(once=True).distinguishable(spoken=True)
             if show:
-                displayed = tuple(islice(choices, 8))
+                displayed = tuple(islice((c for c in choices if not domain or c.domain == domain), 8))
                 if not displayed:
                     return ("沒有可單獨加入的裝置。請開啟 Agentic Home。" if zh else
                             "No individual devices ready. Open Agentic Home.")
@@ -287,6 +291,6 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
                         f"可加入 {report['ready']} 筆，手動處理 {report['manual']} 筆。{hint}")
             return (f"{report['registered']} registered devices, {report['discovered']} pending flows, "
                     f"{report['ready']} ready, {report['manual']} manual. {hint}").rstrip()
-        return ("試試「掃描家裡的設備」、「重新探索」或「全部加入」。Preview：「配對 Matter」、「配對 Zigbee」、「配對藍牙」。"
-                if zh else "Try scan home, refresh discovery or add approved devices. "
+        return ("試試「列出裝置」、「列出印表機」、「重新探索」或「全部加入」。Preview：「配對 Matter」、「配對 Zigbee」、「配對藍牙」。"
+                if zh else "Try list devices, list printers, refresh discovery or add approved devices. "
                 "Preview: pair Matter, pair Zigbee or pair Bluetooth.")

@@ -256,6 +256,12 @@ async def verify(directory):
         assert (await runtime.enroll(api.llm_context, once=True)).error
         [single] = [c for c in choices if c.flow_id == extra]
         with patch("homeassistant.components.ipp.async_setup_entry", return_value=None):
+            thread, scoped = await talk("list wled")
+            assert "No individual" in scoped
+            assert "No active" in (await talk("confirm add", thread))[1]
+            thread, scoped = await talk("只加入印表機", language="zh-Hant")
+            assert "IPP" in scoped and "選第1台" in scoped
+            assert "No active" in (await talk("confirm add", thread))[1]
             thread, listing = await talk("list devices")
             assert "choose 1" in listing and "Private" not in listing
             assert "No active" in (await talk("confirm add", thread))[1]
