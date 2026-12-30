@@ -1,15 +1,15 @@
 {
-  "version": "0.13.0",
+  "version": "0.14.0",
   "files": {
-    "__init__.py": "0057705681b922f2aa864dc294cce4ba839ec8bebb06b41d178d9111fd673acd",
+    "__init__.py": "65d0eda8ce7604ce75495917e9bea9596caf06aaa06507b509e26b099962ac3f",
     "config_flow.py": "6aee2dd0183f8be7c742e7c5ff0acb20df93a3bbb76fb81ac52058e214d87549",
     "conversation.py": "af97d7a2b7424f33ac8c7de74e19ab23a4752b6d42116f6c82d4bed0f8f23200",
     "diagnostics.py": "b4e06a9a1ee1dc05f5a8d534b094ad192e0460081869085023232da331413bcd",
     "explain.py": "f8d433f1988ad64057827a70669c42e39164660312e4d6ed4bde4066c0355abf",
-    "guide.js": "a478ce06c8fb311c50bc31ef95bf951437a65f265463e390c2a210541d5b4ee6",
+    "guide.js": "b326916498b9bdc0cc9fdecccdbf004b9a99e63207e51f018084ff9145b6ae86",
     "intents.py": "1072139da58c1de9b83e1c2e9cab58c7ccf29bb85ce4ed4b4623b518d8d69fa3",
-    "manifest.json": "aa8137f8a22df3856ecfa14d7b8c1b6f3bfc5f7041efad8a49f432c08b8df5b3",
-    "panel.py": "350dd687c53bd9a6141ff53bcda1029db7708877adad5c5fbd5dfb6a78e6cef7",
+    "manifest.json": "ef23dd9249955076b1005d6e4202803020a60eb61971c8d9c9569191224fc43a",
+    "panel.py": "f15d0261c6da6dfd7ab680000df6c08e3b1b4084c8c1d9f121654151efc5e626",
     "recipes.py": "c5220a75c67785f5d6ec78a8fc87d29a105c3b95956ca3386e67201ac5d68fd2",
     "translations/en.json": "f98f6d481c2b20e6edab629b3662a27c448ac21238fcaaa5119e139c9d584081",
     "translations/zh-Hant.json": "788efe90f0d8170aaa12e50f51f71844d0e2a4734268fe36a8a816d5b56b6b2e"

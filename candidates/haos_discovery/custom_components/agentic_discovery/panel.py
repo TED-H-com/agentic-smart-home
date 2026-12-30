@@ -7,9 +7,9 @@ from time import monotonic
 from typing import Any
 
 import probatio
-from homeassistant.components import frontend, panel_custom, websocket_api
+from homeassistant.components import conversation, frontend, panel_custom, websocket_api
 from homeassistant.components.http import StaticPathConfig
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Context, HomeAssistant
 from homeassistant.helpers import llm
 from homeassistant.util import dt as dt_util
 
@@ -29,6 +29,58 @@ class Review:
     policy: object
     target: Candidate
     label: str
+
+
+@dataclass(frozen=True, slots=True)
+class Reply:
+    owner: str
+    session: str | None
+    ticket: str
+    thread: str
+    expires: float
+
+
+async def chat(api: DiscoveryAPI, origin: Context, connection: websocket_api.ActiveConnection,
+               msg: dict[str, Any]) -> dict[str, Any]:
+    """Send only to our locally registered agent. The client never supplies a thread or agent."""
+    from .conversation import HomeAgent
+
+    agent_id = api.entry.entry_id
+    owner = origin.user_id
+    value = msg.get("text", "").strip()
+    zh = msg.get("language", "").startswith("zh")
+    agent = conversation.async_get_agent(api.hass, agent_id)
+    if not owner or not isinstance(agent, HomeAgent) or agent.api is not api or not 0 < len(value) <= 512:
+        return {"status": "unavailable"}
+    key = id(connection)
+    previous = api.chats.get(key)
+    thread = None
+    if "ticket" in msg:
+        if (not isinstance(previous, Reply) or previous.ticket != msg["ticket"]
+                or previous.owner != owner or previous.session != connection.refresh_token_id
+                or previous.expires <= monotonic()):
+            return {"status": "expired"}
+        thread = previous.thread
+    if len(api.chats) >= 32 and key not in api.chats:
+        api.chats.pop(next(iter(api.chats)))
+    api.chats[key] = marker = object()
+    try:
+        answer = await conversation.async_converse(
+            api.hass, value, thread, origin, language="zh-Hant" if zh else "en", agent_id=agent_id
+        )
+        if api.chats.get(key) is not marker:
+            return {"status": "superseded"}
+        data: dict[str, Any] = {"message": answer.response.speech["plain"]["speech"]}
+        if answer.conversation_id and (pending := agent.pending.get((owner, answer.conversation_id))):
+            ticket = token_urlsafe(24)
+            api.chats[key] = Reply(owner, connection.refresh_token_id, ticket, answer.conversation_id, pending.expires)
+            data.update(ticket=ticket, stage=pending.stage)
+            if pending.stage == "choose":
+                data["choices"] = pending.labels
+        return data
+    finally:
+        if api.chats.get(key) is marker:
+            del api.chats[key]
 
 
 async def register(api: DiscoveryAPI) -> None:
@@ -177,6 +229,7 @@ async def backtest(hass: HomeAssistant, light: str, when: str, on_date: str) -> 
     probatio.Required("type"): "agentic_discovery/guide",
     probatio.Required("action"): str,
     probatio.Optional("rule"): str,
+    probatio.Optional("text"): str,
     probatio.Optional("language"): str,
     probatio.Optional("ticket"): str,
     probatio.Optional("light"): str,
@@ -197,7 +250,10 @@ async def guide(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
     await api.check_access(context)
     action = msg["action"]
     result: dict[str, Any]
-    if action == "list":
+    if action == "chat":
+        result = await chat(api, origin, connection, msg)
+        await api.check_access(context)
+    elif action == "list":
         linked: set[str] = set()
         result = {
             "devices": [{"id": item.flow_id, "label": item.label(info)}

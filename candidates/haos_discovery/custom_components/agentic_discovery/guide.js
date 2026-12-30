@@ -81,7 +81,9 @@ class AgenticGuide extends HTMLElement {
       epoch.busy = false;
       if (this.epoch === epoch) {
         this.setAttribute('aria-busy', 'false');
-        this.message.focus();
+        if (this.body.querySelector('[role=log]')) {
+          this.body.querySelector('form input')?.focus({preventScroll:true});
+        } else this.message.focus();
       }
     }
   }
@@ -110,6 +112,9 @@ class AgenticGuide extends HTMLElement {
     const t = this.t;
     const data = await this.call('list');
     this.body.replaceChildren();
+    const chat = this.card(t('Ask Agentic Home', '詢問 Agentic Home'),
+      t('Choose a device or ask about a light here. No model account needed.', '在這裡選一台裝置，或詢問燈具狀態。免模型帳號。'));
+    this.button(chat,t('Start local chat','開始本機對話'),() => this.chatView(),true);
     if (data.offer) {
       const review = this.card(t('AI request · Preview', 'AI 提議 · Preview'),
         t('Review every device. Expires after 90 seconds.', '請逐一核對裝置，提議 90 秒後失效。'));
@@ -147,6 +152,69 @@ class AgenticGuide extends HTMLElement {
     this.diagnostics();
     if (data.supported) this.library();
     this.pairing(data.protocols);
+  }
+
+  chatView() {
+    const t = this.t;
+    this.body.replaceChildren();
+    const box = this.card(t('Local conversation','本機對話'),t(
+      'Only Agentic Home handles this conversation. Do not enter passwords or pairing codes.',
+      '只由本機 Agentic Home 回覆。請勿輸入密碼或配對碼。'));
+    const history = this.el(box,'div');
+    history.setAttribute('role','log');
+    history.style.whiteSpace = 'pre-line';
+    const next = this.el(box,'div');
+    const form = this.el(box,'form');
+    const label = this.el(form,'label',t('Ask about a device or rule','詢問裝置或規則'));
+    const input = this.el(label,'input');
+    input.type = 'text';
+    input.maxLength = 512;
+    input.style.width = '100%';
+    input.autocomplete = 'off';
+    input.placeholder = t("Why didn't light.entry turn on?",'昨晚玄關燈怎麼沒亮？');
+    const send = this.el(form,'button',t('Send','送出'));
+    send.type = 'submit';
+    this.back(box);
+    let ticket;
+    const ask = async text => {
+      if (!text.trim() || !box.isConnected) return;
+      input.value = '';
+      next.replaceChildren();
+      this.el(history,'p',t('You · ','你 · ') + text);
+      const args = {text, language:this.ha.language};
+      if (ticket) args.ticket = ticket;
+      ticket = null;
+      const response = await this.call('chat', args);
+      if (!box.isConnected) return;
+      const info = response.message || t('Review expired or unavailable. Check status first.',
+        '對話已逾時或暫時無法回覆，請先核對狀態。');
+      this.el(history,'p','Agentic Home · ' + info);
+      while (history.children.length > 12) history.firstChild.remove();
+      ticket = response.ticket;
+      if (!ticket) {
+        shortcuts();
+      } else {
+        if (response.stage === 'choose') {
+          response.choices.forEach((name,i) => this.button(next,(i+1) + ' · ' + name, () =>
+            ask(t('choose ' + (i+1),'選第' + (i+1) + '台'))));
+        } else {
+          this.button(next,t('Approve listed devices','核准以上裝置'), () => ask(t('confirm add','確認加入')),true);
+        }
+        this.button(next,t('Cancel request','取消要求'), () => ask(t('cancel','取消')));
+      }
+      next.scrollIntoView({block:'nearest'});
+    };
+    const shortcuts = () => {
+      for (const text of [t('List devices','列出裝置'),t('Scan home','掃描家裡的設備'),
+        t('Refresh discovery','重新探索'),t('Verify setup','驗證設定')]) {
+        this.button(next,text,() => ask(text));
+      }
+    };
+    form.onsubmit = event => {
+      event.preventDefault();
+      if (form.isConnected) this.run(() => ask(input.value));
+    };
+    shortcuts();
   }
 
   diagnostics() {
