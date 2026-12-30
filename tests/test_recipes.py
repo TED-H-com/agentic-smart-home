@@ -1,0 +1,40 @@
+"""Native presets have no arbitrary action or target expansion."""
+import runpy
+import unittest
+from pathlib import Path
+
+MODULE = Path(__file__).resolve().parents[1] / "candidates/haos_discovery/custom_components/agentic_discovery/recipes.py"
+namespace = runpy.run_path(str(MODULE))
+recipe, compile_rule, decode_rule = (namespace[k] for k in ("recipe", "compile_rule", "decode_rule"))
+
+
+class Recipes(unittest.TestCase):
+    def test_time_and_restore(self):
+        old = recipe("light.desk", "sunset")
+        revised = recipe("light.desk", "18:05")
+        cfg = compile_rule(revised, old)
+        self.assertEqual(cfg["triggers"], [{"trigger": "time", "at": "18:05:00"}])
+        self.assertEqual(decode_rule({"id": "x", **cfg}), (revised, old))
+        self.assertEqual(cfg["actions"], [{"action": "light.turn_on", "target": {"entity_id": "light.desk"}}])
+        self.assertEqual(cfg["conditions"][0]["for"], "00:01:00")
+        for key in ("alias", "conditions", "actions", "description", "mode"):
+            self.assertIsNone(decode_rule({**cfg, key: "changed"}))
+
+    def test_scope(self):
+        for bad in ("all", "switch.tv", "light.a,light.b", "light.{{states}}"):
+            with self.assertRaises(ValueError):
+                recipe(bad, "sunset")
+        for bad in ("24:00", "0:30", "binary_sensor.x\n", "all", "light.desk"):
+            with self.assertRaises(ValueError):
+                recipe("light.desk", bad)
+        with self.assertRaises(ValueError):
+            compile_rule(recipe("light.desk", "sunset"), recipe("light.other", "sunset"))
+
+    def test_single_day_and_motion(self):
+        plan = recipe("light.desk", "09:00", "2027-01-01")
+        self.assertIn("2027-01-01", compile_rule(plan)["conditions"][1]["value_template"])
+        for day in ("2027-02-30", "20270101", "{{bad}}"):
+            with self.assertRaises(ValueError):
+                recipe("light.desk", "09:00", day)
+        motion = recipe("light.desk", "binary_sensor.hall")
+        self.assertEqual(compile_rule(motion)["triggers"][0]["from"], "off")
