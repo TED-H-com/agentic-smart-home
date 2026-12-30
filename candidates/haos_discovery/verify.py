@@ -400,6 +400,11 @@ async def verify(directory):
         for rows in ([observed, shadow], [shadow, observed], [], [observed, duplicate]):
             with patch.object(flow, "async_progress", return_value=rows):
                 assert runtime.recheck(focused) is None and focused not in runtime.snapshot().ready
+        similar = {**duplicate, "context": {**observed["context"], "unique_id": "new" + focused.unique_id}}
+        with patch.object(flow, "async_progress", return_value=[observed, similar]):
+            visible = runtime.snapshot(once=True)
+            assert len(visible.ready) == 2 and not visible.distinguishable(spoken=True)
+            assert not visible.distinguishable()
         # A second announcement can arrive after the batch was reviewed and
         # before this device is submitted.
         reviews = iter(([observed],))

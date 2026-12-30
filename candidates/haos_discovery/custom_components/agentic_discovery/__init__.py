@@ -93,9 +93,14 @@ class Candidate:
     source: str
     unique_id: str
 
+    def spoken(self) -> str:
+        suffix = "".join(c for c in self.unique_id[-6:] if c.isalnum())
+        return f"{self.domain.upper()} · {suffix}"
+
     def label(self, info: ConfigFlowResult) -> str:
         """Untrusted labels are display-only, never selectors or instructions."""
         names = info["context"].get("title_placeholders") or {}
+        names = names if isinstance(names, dict) else {}
         name = str(names.get("name") or names.get("model") or self.domain)
         plain = "".join(c for c in name[:60] if c.isprintable())
         suffix = "".join(c for c in self.unique_id[-6:] if c.isalnum())
@@ -109,6 +114,12 @@ class Inventory:
     unapproved: Counter[str]
     # Approved discoveries that someone already opened. They stay manual.
     opened: int
+
+    def distinguishable(self, *, spoken: bool = False) -> dict[Candidate, ConfigFlowResult]:
+        """Count across the whole list, including options on the next page."""
+        keys = {c: (c.spoken() if spoken else c.label(f)).casefold() for c, f in self.ready.items()}
+        counts = Counter(keys.values())
+        return {c: f for c, f in self.ready.items() if counts[keys[c]] == 1}
 
     @property
     def unapproved_label(self) -> str:
@@ -283,7 +294,7 @@ class DiscoveryAPI(llm.API):
         if self.busy or (self.inflight is not None and not self.inflight.done()):
             return llm.ToolResult(data={"busy": True, "loaded": 0}, error=True)
         inventory = self.snapshot()
-        targets = tuple(islice(inventory.ready, BATCH_LIMIT))
+        targets = tuple(islice(inventory.distinguishable(), BATCH_LIMIT))
         self.offers.pop(owner, None)
         if targets:
             labels = tuple(item.label(inventory.ready[item]) for item in targets)
@@ -309,7 +320,10 @@ class DiscoveryAPI(llm.API):
         if not owner or not (pending := self.offer(owner)) or ticket != pending.ticket:
             return llm.ToolResult(data={"stale": True, "loaded": 0}, error=True)
         del self.offers[owner]
-        result = await self.enroll(context, pending.targets, stop=lambda: self.entry.options is not pending.policy)
+        result = await self.enroll(
+            context, pending.targets, labels=pending.labels,
+            stop=lambda: self.entry.options is not pending.policy or pending.expires <= proposal_clock(),
+        )
         if not result.error:
             remaining = result.data["remaining"]
             assert isinstance(remaining, int)
@@ -319,6 +333,7 @@ class DiscoveryAPI(llm.API):
     async def enroll(
         self, context: llm.LLMContext, reviewed: tuple[Candidate, ...] | None = None,
         stop: Callable[[], bool] | None = None, *, once: bool = False,
+        labels: tuple[str, ...] = (), spoken: bool = False,
     ) -> llm.ToolResult:
         """Submit only an explicitly reviewed immutable set."""
         policy = self.entry.options
@@ -335,7 +350,8 @@ class DiscoveryAPI(llm.API):
         self.busy = True
         try:
             inventory = self.snapshot(once=once)
-            eligible = inventory.ready
+            eligible = inventory.distinguishable(spoken=spoken) if once or labels else inventory.ready
+            reviewed_labels = dict(zip(reviewed, labels, strict=True)) if labels else {}
             manual = inventory.discovered - len(eligible)
             requested = dict.fromkeys(reviewed)
             ready = [item for item in requested if item in eligible]
@@ -356,7 +372,8 @@ class DiscoveryAPI(llm.API):
                     # Judge the device again by the rules of the first review. A
                     # second announcement, also in another letter case, may have
                     # arrived while an earlier device was being set up.
-                    if not self.recheck(item, once=once):
+                    current = self.recheck(item, once=once)
+                    if not current or (labels and item.label(current) != reviewed_labels[item]):
                         skipped += 1
                         continue
                     # Fence replays even on a timeout or caller cancellation.

@@ -154,7 +154,7 @@ async def guide(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
         linked: set[str] = set()
         result = {
             "devices": [{"id": item.flow_id, "label": item.label(info)}
-                        for item, info in api.snapshot(once=True).ready.items()],
+                        for item, info in api.snapshot(once=True).distinguishable().items()],
             "supported": supported(), "counts": api.verification(linked),
             "linked": sorted(linked), "protocols": api.protocols(),
         }
@@ -188,7 +188,7 @@ async def guide(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
     elif action == "refresh":
         result = {"status": await api.refresh(context)}
     elif action == "review":
-        target = next(((item, info) for item, info in api.snapshot(once=True).ready.items()
+        target = next(((item, info) for item, info in api.snapshot(once=True).distinguishable().items()
                        if item.flow_id == msg.get("ticket")), None)
         if target is None:
             result = {"status": "stale"}
@@ -208,11 +208,11 @@ async def guide(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
         elif (not isinstance(review, Review) or review.user != origin.user_id
               or review.session != connection.refresh_token_id or review.ticket != msg.get("ticket") or review.expires <= monotonic()
               or review.policy is not api.entry.options
-              or not (current := api.snapshot(once=True).ready.get(review.target))
+              or not (current := api.snapshot(once=True).distinguishable().get(review.target))
               or review.target.label(current) != review.label):
             result = {"status": "stale"}
         else:
-            answer = await api.enroll(context, (review.target,), once=True,
+            answer = await api.enroll(context, (review.target,), once=True, labels=(review.label,),
                                       stop=lambda: review.expires <= monotonic() or api.entry.options is not review.policy)
             result = {"status": "busy" if answer.error else "submitted", "result": answer.data}
     else:

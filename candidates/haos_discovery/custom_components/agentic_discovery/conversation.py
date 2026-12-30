@@ -167,15 +167,14 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
                 return off
             if len(self.pending) >= 32:
                 self.pending.pop(next(iter(self.pending)))
-            choices = api.snapshot(once=True).ready
+            choices = api.snapshot(once=True).distinguishable(spoken=True)
             if show:
                 displayed = tuple(islice(choices, 8))
                 if not displayed:
                     return ("沒有可單獨加入的裝置。請開啟 Agentic Home。" if zh else
                             "No individual devices ready. Open Agentic Home.")
                 # Do not read untrusted advertised names aloud or send them to a model.
-                labels = tuple(f"{c.domain.upper()} · {''.join(x for x in c.unique_id[-6:] if x.isalnum())}"
-                               for c in displayed)
+                labels = tuple(c.spoken() for c in displayed)
                 self.pending[key] = Proposal(monotonic() + 90, self.entry.options, displayed,
                                              session=session_id(), stage="choose", labels=labels)
                 listing = ", ".join(f"{i}. {label}" for i, label in enumerate(labels, 1))
@@ -230,7 +229,10 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
         if action == "confirm":
             if previous is None or previous.stage == "choose" or previous.expires <= now or previous.policy is not self.entry.options:
                 return "沒有有效的要求，請重新提出。" if zh else "No active request. Ask again."
-            outcome = await api.enroll(context, previous.targets, once=previous.stage == "one")
+            outcome = await api.enroll(
+                context, previous.targets, once=previous.stage == "one", spoken=True,
+                stop=lambda: previous.expires <= monotonic() or previous.policy is not self.entry.options,
+            )
             if outcome.error:
                 return "仍有工作進行中。" if zh else "A setup is already running."
             data = outcome.data
