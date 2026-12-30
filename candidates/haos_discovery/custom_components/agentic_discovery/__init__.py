@@ -5,7 +5,10 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import partial
+from itertools import islice
+from secrets import token_urlsafe
 from time import monotonic
+from time import monotonic as proposal_clock
 
 from homeassistant.components.http import KEY_HASS_REFRESH_TOKEN_ID
 from homeassistant.components.websocket_api import current_connection
@@ -112,9 +115,20 @@ class Inventory:
         return ", ".join(f"{domain.upper()} × {count}" for domain, count in sorted(self.unapproved.items()))
 
 
+@dataclass(frozen=True, slots=True)
+class Offer:
+    ticket: str
+    expires: float
+    policy: object
+    targets: tuple[Candidate, ...]
+    labels: tuple[str, ...]
+    extra: int
+
+
 @dataclass(kw_only=True)
 class DiscoveryAPI(llm.API):
     entry: ConfigEntry
+    offers: dict[str, Offer] = field(default_factory=dict)
     reviews: dict[int, object] = field(default_factory=dict)
     attempted: set[str] = field(default_factory=set)
     submitted_devices: set[tuple[str, str]] = field(default_factory=set)
@@ -149,7 +163,7 @@ class DiscoveryAPI(llm.API):
         )
         if self.external():
             tools.append(Connect(self))
-            prompt += " Only call connect_home on an explicit request to add all eligible devices."
+            prompt += " On an explicit request, connect_home only proposes devices. Tell the user to review in the Agentic Home sidebar."
         else:
             prompt += " This API cannot add devices. Adding is done in Settings or by the Agentic Home assistant."
         return llm.APIInstance(api=self, llm_context=llm_context, tools=tools, api_prompt=prompt)
@@ -248,11 +262,50 @@ class DiscoveryAPI(llm.API):
         )
         return Inventory(len(pending), ready, unapproved, opened)
 
+    def model_offer(self, context: llm.LLMContext) -> llm.ToolResult:
+        if not self.external() or not context.context or not (owner := context.context.user_id):
+            return llm.ToolResult(data={"disabled": True, "loaded": 0}, error=True)
+        if self.busy or (self.inflight is not None and not self.inflight.done()):
+            return llm.ToolResult(data={"busy": True, "loaded": 0}, error=True)
+        inventory = self.snapshot()
+        targets = tuple(islice(inventory.ready, BATCH_LIMIT))
+        self.offers.pop(owner, None)
+        if targets:
+            labels = tuple(item.label(inventory.ready[item]) for item in targets)
+            if len(self.offers) >= 32:
+                self.offers.pop(next(iter(self.offers)))
+            self.offers[owner] = Offer(token_urlsafe(24), proposal_clock() + 90, self.entry.options,
+                                       targets, labels, len(inventory.ready) - len(targets))
+        return llm.ToolResult(data={"loaded": 0, "pending_approval": len(targets),
+                                    "manual": inventory.discovered - len(inventory.ready)})
+
+    def offer(self, owner: str | None) -> Offer | None:
+        if not owner or not (pending := self.offers.get(owner)):
+            return None
+        if not self.external() or pending.policy is not self.entry.options or pending.expires <= proposal_clock():
+            self.offers.pop(owner, None)
+            return None
+        return pending
+
+    async def approve(self, context: llm.LLMContext, ticket: str) -> llm.ToolResult:
+        """Only the local panel receives this single-use ticket, never the requesting tool."""
+        await self.check_access(context)
+        owner = context.context.user_id if context.context else None
+        if not owner or not (pending := self.offer(owner)) or ticket != pending.ticket:
+            return llm.ToolResult(data={"stale": True, "loaded": 0}, error=True)
+        del self.offers[owner]
+        result = await self.enroll(context, pending.targets, stop=lambda: self.entry.options is not pending.policy)
+        if not result.error:
+            remaining = result.data["remaining"]
+            assert isinstance(remaining, int)
+            result.data["remaining"] = remaining + pending.extra
+        return result
+
     async def enroll(
         self, context: llm.LLMContext, reviewed: tuple[Candidate, ...] | None = None,
         stop: Callable[[], bool] | None = None, *, once: bool = False,
     ) -> llm.ToolResult:
-        """Submit a reviewed batch, or an external model's unreviewed request."""
+        """Submit only an explicitly reviewed immutable set."""
         policy = self.entry.options
         deadline = monotonic() + BATCH_SECONDS
         await self.check_access(context)
@@ -260,7 +313,7 @@ class DiscoveryAPI(llm.API):
         # bypass a persistent family grant. No model tool accepts this flag.
         if once and (reviewed is None or len(reviewed) != 1):
             return llm.ToolResult(data={"review_required": True, "loaded": 0}, error=True)
-        if reviewed is None and not self.external():
+        if reviewed is None:
             return llm.ToolResult(data={"disabled": True, "loaded": 0}, error=True)
         if self.busy or (self.inflight is not None and not self.inflight.done()):
             return llm.ToolResult(data={"busy": True, "loaded": 0}, error=True)
@@ -269,14 +322,11 @@ class DiscoveryAPI(llm.API):
             inventory = self.snapshot(once=once)
             eligible = inventory.ready
             manual = inventory.discovered - len(eligible)
-            if reviewed is None:
-                ready = list(eligible)
-            else:
-                requested = dict.fromkeys(reviewed)
-                ready = [item for item in requested if item in eligible]
+            requested = dict.fromkeys(reviewed)
+            ready = [item for item in requested if item in eligible]
             manager = self.hass.config_entries.flow
             loaded = pending = uncertain = skipped = sent = 0
-            limit = REVIEW_LIMIT if reviewed is not None else BATCH_LIMIT
+            limit = REVIEW_LIMIT
             for item in ready[:limit]:
                 if not await self.admin(context):
                     raise Unauthorized(context=context.context)
@@ -343,8 +393,7 @@ class DiscoveryAPI(llm.API):
                 "loaded": loaded, "created_not_loaded": pending, "uncertain": uncertain,
                 "manual": manual + skipped, "remaining": len(ready) - loaded - pending - uncertain - skipped,
             }
-            if reviewed is not None:
-                counts["review_required"] = len(requested) - len(ready) + skipped
+            counts["review_required"] = len(requested) - len(ready) + skipped
             return llm.ToolResult(data=counts)
         finally:
             self.busy = False
@@ -497,7 +546,7 @@ class Scan(llm.Tool):
 class Connect(llm.Tool):
     name = "connect_home"
     description = (
-        "Add up to 16 approved no-credential discoveries. Takes no arguments and "
+        "Request local review of up to 16 approved discoveries. Adds nothing. Takes no arguments and "
         "cannot be narrowed to one device or family. Never retry uncertain results."
     )
     integration = DOMAIN
@@ -514,7 +563,7 @@ class Connect(llm.Tool):
         # than the whole batch.
         if tool_input.tool_args != {}:
             return llm.ToolResult(data={"unsupported_arguments": True, "loaded": 0}, error=True)
-        return await self.api.enroll(llm_context)
+        return self.api.model_offer(llm_context)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry[DiscoveryAPI]) -> bool:

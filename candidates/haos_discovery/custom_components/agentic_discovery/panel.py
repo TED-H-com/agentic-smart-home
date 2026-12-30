@@ -158,6 +158,17 @@ async def guide(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
             "supported": supported(), "counts": api.verification(linked),
             "linked": sorted(linked), "protocols": api.protocols(),
         }
+        if offer := api.offer(origin.user_id):
+            result["offer"] = {"labels": offer.labels, "ticket": offer.ticket}
+    elif action in {"approve", "reject"}:
+        if action == "approve":
+            approved = await api.approve(context, msg.get("ticket", ""))
+            result = {"status": "stale" if approved.error else "submitted", "result": approved.data}
+        elif origin.user_id and (offer := api.offer(origin.user_id)) and offer.ticket == msg.get("ticket"):
+            del api.offers[origin.user_id]
+            result = {"status": "cancelled"}
+        else:
+            result = {"status": "stale"}
     elif action == "explain":
         result = await api.explain(msg.get("rule", ""), msg.get("language", "").startswith("zh"))
         await api.check_access(context)

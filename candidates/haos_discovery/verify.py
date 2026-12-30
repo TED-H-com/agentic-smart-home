@@ -37,6 +37,21 @@ from zeroconf import IPVersion
 DOMAIN = "agentic_discovery"
 
 
+async def review(instance, response):
+    """Play the human half of the protocol. The tool cannot access the ticket."""
+    if not response.data.get("pending_approval"):
+        return response
+    assert response.data["loaded"] == 0 and "ticket" not in response.data
+    api = instance.api
+    context = instance.llm_context
+    pending = api.offer(context.context.user_id)
+    assert pending and len(pending.labels) <= 16
+    assert (await api.approve(context, "wrong ticket")).error
+    approved = await api.approve(context, pending.ticket)
+    assert (await api.approve(context, pending.ticket)).error
+    return approved
+
+
 async def exercise_drivers(hass, api):
     devices = (
         ("wled", "Lamp", "_wled._tcp.local."),
@@ -72,6 +87,7 @@ async def exercise_drivers(hass, api):
             assert result["type"] is FlowResultType.FORM, (domain, result.get("reason"))
             mocks.enter_context(patch(f"homeassistant.components.{domain}.async_setup_entry", return_value=None))
         report = await api.async_call_tool(llm.ToolInput("connect_home", {}))
+        report = await review(api, report)
         assert report.data["loaded"] == 3, report.data
         for domain, _, _ in devices:
             [installed] = hass.config_entries.async_entries(domain)
@@ -120,7 +136,7 @@ async def verify(directory):
         async def call(name, instance=api):
             result = await instance.async_call_tool(llm.ToolInput(name, {}))
             assert not result.error
-            return result.data
+            return (await review(instance, result)).data
 
         async def provider_turn(name, text):
             """Feed simulated provider deltas into Core's actual tool dispatcher."""
@@ -146,7 +162,7 @@ async def verify(directory):
                 assert isinstance(result, conversation.ToolResultContent)
                 assert result.tool_call_id == "one" and result.tool_name == name
                 assert not result.result.error and "private" not in str(result.result.data).lower()
-                return result.result.data
+                return (await review(api, result.result)).data
 
         async def printer(number):
             ip = IPv4Address(f"192.0.2.{number}")
@@ -631,7 +647,8 @@ async def release(directory):
             return result.conversation_id, result.response.speech["plain"]["speech"]
 
         async def tool(name, arguments=None):
-            return await model.async_call_tool(llm.ToolInput(name, arguments or {}))
+            result = await model.async_call_tool(llm.ToolInput(name, arguments or {}))
+            return await review(model, result)
 
         async def refused(name):
             try:
@@ -748,7 +765,7 @@ async def release(directory):
             stale = await tool("connect_home")
             assert stale.error and stale.data == {"disabled": True, "loaded": 0} and printers() == 2
             await save(True)
-            # 17 eligible: one external request adds exactly 16.
+            # 17 eligible: one externally proposed set adds exactly 16 after local approval.
             for number in range(4, 20):
                 await printer(number)
             outcome = (await tool("connect_home")).data

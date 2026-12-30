@@ -189,7 +189,7 @@ def run():
         dialog.get_by_text("0 linked enabled devices", exact=False).first.wait_for()
         dialog.get_by_text("IPP × 1", exact=False).first.wait_for()
         # The Preview switch is labelled as such and starts off.
-        dialog.get_by_text("Preview: let external AI models add devices", exact=False).first.wait_for()
+        dialog.get_by_text("Preview: let external AI models propose devices", exact=False).first.wait_for()
         print("PASS: admin diagnostics download, anonymous denial and native options rendered")
         print("PASS: fresh owner, Chromium integration page, Assist listing, bilingual chat and options refresh")
         errors: list[str] = []

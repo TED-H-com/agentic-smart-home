@@ -96,6 +96,20 @@ class AgenticGuide extends HTMLElement {
     const t = this.t;
     const data = await this.call('list');
     this.body.replaceChildren();
+    if (data.offer) {
+      const review = this.card(t('AI request · Preview', 'AI 提議 · Preview'),
+        t('Review every device. Expires after 90 seconds.', '請逐一核對裝置，提議 90 秒後失效。'));
+      for (const label of data.offer.labels) this.el(review,'p',label);
+      for (const [action, label] of [['reject',t('Reject','拒絕')], ['approve',t('Add listed devices','只加入以上裝置')]]) {
+        this.button(review,label,async () => {
+          const r = await this.call(action,{ticket:data.offer.ticket});
+          await this.home();
+          if (r.status === 'cancelled') return t('Cancelled.', '已取消。');
+          if (r.status !== 'submitted') return t('Review expired or busy.', '提議已失效或忙碌中。');
+          return t('Loaded: ', '已載入 ') + r.result.loaded + ' / ' + data.offer.labels.length + t('. Check status before retrying.', '，請先核對狀態。');
+        });
+      }
+    }
     const list = this.card(t('Choose one device', '選擇一台裝置'),
       t('Review its label first. This will not authorize other devices.', '先核對標籤。這次選取不會授權其他裝置。'));
     if (!data.supported) this.el(list,'p',t('This Core version is read-only.', '此 Core 版本僅供讀取。'));
