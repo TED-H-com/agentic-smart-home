@@ -135,8 +135,6 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
                 return superseded
             action = classify(request.text)
             now = monotonic()
-            if action == "cancel":
-                return "已取消待確認的要求。" if zh else "Pending request cancelled."
             if action in {"connect", "discover_add"} and (off := adding_off(zh)):
                 return off
             if action in {"refresh", "discover_add"}:
@@ -164,6 +162,8 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
             info = await api.explain(why[1].strip(), zh)
             await api.check_access(context)
             return info["message"]
+        if action == "cancel":
+            return "已取消待確認的要求。" if zh else "Pending request cancelled."
         show = text in {"list devices", "choose a device", "選一台", "列出裝置"}
         pick = re.fullmatch(r"(?:choose |select |選擇第?|選第?)([1-9][0-9]?)台?", text)
         if show or pick:
