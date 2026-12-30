@@ -808,6 +808,9 @@ async def release(directory):
                 await printer(number)
             eligible = [item["flow_id"] for item in flow.async_progress_by_handler("ipp")]
             assert len(eligible) == 17
+            _, expired = await choose(eligible[:1])
+            with patch("custom_components.agentic_discovery.config_flow.monotonic", return_value=float("inf")):
+                assert (await expired)["reason"] == "review" and printers() == 18
             _, over = await choose(eligible)
             assert (await over)["reason"] == "review" and printers() == 18
             _, exact = await choose(eligible[:16])
