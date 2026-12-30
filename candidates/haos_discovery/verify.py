@@ -133,6 +133,17 @@ async def verify(directory):
         else:
             raise AssertionError("non-admin gained access")
 
+        panel = import_module("custom_components.agentic_discovery.panel")
+        basic = await hass.auth.async_create_user("Resident", group_ids=[GROUP_ID_USER])
+        for actor in (None, basic):
+            for action in ("list", "chat", "approve", "suggest", "explain", "reserve", "confirm"):
+                try:
+                    panel.guide(hass, SimpleNamespace(user=actor), {"action": action, "id": 1})
+                except Unauthorized:
+                    continue
+                raise AssertionError(f"panel accepted unauthorized {action}")
+        print("PASS: non-admin and anonymous sidebar requests denied before any data access")
+
         async def call(name, instance=api):
             result = await instance.async_call_tool(llm.ToolInput(name, {}))
             assert not result.error
@@ -254,6 +265,26 @@ async def verify(directory):
         assert len(choices) == 3 and not runtime.snapshot().ready
         assert (await runtime.enroll(api.llm_context, tuple(choices), once=True)).error
         assert (await runtime.enroll(api.llm_context, once=True)).error
+        link = SimpleNamespace(refresh_token_id="lab")
+        chat_request = {"text": "list printers", "language": "en"}
+        origin = api.llm_context.context
+        offer = await panel.chat(runtime, origin, link, chat_request)
+        assert offer["stage"] == "choose" and "ticket" in offer
+        reply = {"text": "choose 1", "ticket": offer["ticket"]}
+        assert (await panel.chat(runtime, Context(user_id=operator.id), link, reply))["status"] == "expired"
+        link.refresh_token_id = "replaced"
+        assert (await panel.chat(runtime, origin, link, reply))["status"] == "expired"
+        link.refresh_token_id = "lab"
+        with patch.object(panel, "monotonic", return_value=float("inf")):
+            assert (await panel.chat(runtime, origin, link, reply))["status"] == "expired"
+        fresh = await panel.chat(runtime, origin, link, chat_request)
+        assert fresh["ticket"] != offer["ticket"]
+        assert (await panel.chat(runtime, origin, link, reply))["status"] == "expired"
+        assert "cancelled" in (await panel.chat(
+            runtime, origin, link, {"text": "cancel", "ticket": fresh["ticket"]}
+        ))["message"]
+        assert not runtime.chats
+        print("PASS: chat reply is scoped to current owner, session, deadline and latest prompt")
         [single] = [c for c in choices if c.flow_id == extra]
         with patch("homeassistant.components.ipp.async_setup_entry", return_value=None):
             thread, scoped = await talk("list wled")
