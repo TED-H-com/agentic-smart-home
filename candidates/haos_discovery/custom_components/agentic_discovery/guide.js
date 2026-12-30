@@ -360,6 +360,7 @@ class AgenticGuide extends HTMLElement {
       if (Date.now() > expires) { await this.home(); return t('Preview expired.', '試算已逾時。'); }
       const {ticket, ...fresh} = await this.call('reserve', args);
       const release = () => this.call('release', {ticket,light:plan.light});
+      if (fresh.status === 'expired') return t('Pick a future time that occurs exactly once.', '請選擇未來且不會重複或跳過的當地時間。');
       if (!ticket || !this.same(draft,fresh)) {
         if (ticket) await release();
         await this.home();

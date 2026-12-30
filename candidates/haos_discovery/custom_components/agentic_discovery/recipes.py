@@ -2,7 +2,7 @@
 import json
 import re
 from collections.abc import Iterable
-from datetime import date, datetime
+from datetime import UTC, date, datetime, tzinfo
 from typing import Any
 
 HEADER = "Agentic Home v1 · "
@@ -102,3 +102,15 @@ def pattern(rows: Iterable[tuple[datetime, str]]) -> dict[str, int | str]:
     winners = [time for time, days in buckets.items() if len(days) == best]
     return {"days": len(active), "matches": best,
             "when": winners[0] if len(winners) == 1 and best >= 3 else ""}
+
+
+def utc_instant(day: date, clock: str, zone: tzinfo | None) -> datetime | None:
+    """No guessed wall times across skipped or repeated local hours."""
+    if zone is None or not TIME.fullmatch(clock):
+        return None
+    hour, minute = map(int, clock.split(":"))
+    local = datetime(day.year, day.month, day.day, hour, minute, tzinfo=zone)
+    tick = local.astimezone(UTC)
+    if local.utcoffset() != local.replace(fold=1).utcoffset() or tick.astimezone(zone) != local:
+        return None
+    return tick

@@ -34,6 +34,16 @@ class Recipes(unittest.TestCase):
         self.assertEqual(pattern(regular + sample(4, 20) + sample(5, 20) + sample(6, 20))["when"], "")
         self.assertEqual(pattern([(sample(1)[0][0], "on")])["days"], 0)
 
+    def test_gap_and_overlap_are_not_guessed(self):
+        from datetime import UTC, date, datetime
+        from zoneinfo import ZoneInfo
+
+        zone = ZoneInfo("America/New_York")
+        tick = namespace["utc_instant"]
+        self.assertIsNone(tick(date(2026, 3, 8), "02:30", zone))
+        self.assertIsNone(tick(date(2026, 11, 1), "01:30", zone))
+        self.assertEqual(tick(date(2026, 3, 8), "03:30", zone), datetime(2026, 3, 8, 7, 30, tzinfo=UTC))
+
     def test_scope(self):
         for bad in ("all", "switch.tv", "light.a,light.b", "light.{{states}}"):
             with self.assertRaises(ValueError):

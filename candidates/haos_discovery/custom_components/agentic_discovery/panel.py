@@ -1,5 +1,6 @@
 """Authenticated native sidebar. Static assets contain no household data."""
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from secrets import token_urlsafe
 from time import monotonic
@@ -10,8 +11,10 @@ from homeassistant.components import frontend, panel_custom, websocket_api
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import llm
+from homeassistant.util import dt as dt_util
 
 from . import DOMAIN, Candidate, DiscoveryAPI, supported
+from .recipes import utc_instant
 
 PATH = "agentic-home"
 ASSET = "/agentic-discovery/guide.js"
@@ -69,6 +72,11 @@ def preview(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
         if not entity or not entity.device_id or entity.entity_id != light:
             return {"status": "missing"}
         plan = recipe(light, when, msg.get("on_date", ""), entity.device_id)
+        if plan["on_date"] and msg["action"] == "reserve":
+            now = dt_util.utcnow()
+            instant = utc_instant(date.fromisoformat(plan["on_date"]), when, dt_util.as_local(now).tzinfo)
+            if not instant or instant <= now:
+                return {"status": "expired"}
         if not supported() or "automation" not in hass.config.components:
             return {"status": "unsupported"}
         if not (state := hass.states.get(light)) or state.state not in {"off", "on"}:
@@ -105,7 +113,6 @@ async def suggest(hass: HomeAssistant, light: str) -> dict[str, Any]:
     from datetime import timedelta
 
     from homeassistant.components.recorder import get_instance, history
-    from homeassistant.util import dt as dt_util
 
     from .recipes import ENTITY, pattern
 
@@ -124,12 +131,11 @@ async def suggest(hass: HomeAssistant, light: str) -> dict[str, Any]:
 
 async def backtest(hass: HomeAssistant, light: str, when: str, on_date: str) -> dict[str, Any]:
     """Opt-in. Read only the selected light and optional sensor for one day."""
-    from datetime import datetime, timedelta
+    from datetime import timedelta
     from functools import partial
 
     from homeassistant.components.recorder import get_instance, history
     from homeassistant.helpers.sun import get_astral_event_date
-    from homeassistant.util import dt as dt_util
 
     from .recipes import SENSOR, replay
 
@@ -158,11 +164,8 @@ async def backtest(hass: HomeAssistant, light: str, when: str, on_date: str) -> 
             if when == "sunset":
                 instant = get_astral_event_date(hass, "sunset", day)
             else:
-                local = datetime.combine(day, datetime.min.time(), tzinfo=dt_util.as_local(end).tzinfo)
-                hour, minute = map(int, when.split(":"))
-                wall = local.replace(hour=hour, minute=minute, second=0, microsecond=0)
-                instant = dt_util.as_utc(wall)
-                if dt_util.as_local(instant).hour != hour or wall.utcoffset() != wall.replace(fold=1).utcoffset():
+                instant = utc_instant(day, when, dt_util.as_local(end).tzinfo)
+                if instant is None:
                     return {"status": "ambiguous"}
             if instant and start <= instant < end and (not on_date or on_date == day.isoformat()):
                 times.append(instant.timestamp())

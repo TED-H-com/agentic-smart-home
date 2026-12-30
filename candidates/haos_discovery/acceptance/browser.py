@@ -276,6 +276,7 @@ def run():
             return call({"type": "agentic_discovery/guide", "action": action, "light": light, **args})
 
         assert request("preview", when="18:05").get("status") == "duplicate"
+        assert request("reserve", when="18:06", on_date="2020-01-01")["status"] == "expired"
         lease = request("reserve", when="19:07")["ticket"]
         request("release", ticket="stale")
         assert request("reserve", when="19:07")["status"] == "busy"
