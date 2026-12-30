@@ -302,6 +302,7 @@ def run():
             assert guide.locator("#message").inner_text() == "Saved and enabled."
 
         click_rule()
+        assert guide.get_by_label("Local time").input_value() == "18:05"
         guide.get_by_role("combobox", name="Turn on", exact=True).select_option("clock")
         guide.get_by_label("Local time").fill("20:10")
         guide.get_by_role("button", name="Preview only").click()

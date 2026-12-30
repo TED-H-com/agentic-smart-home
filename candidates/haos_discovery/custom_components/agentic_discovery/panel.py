@@ -47,9 +47,20 @@ def preview(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     """No write capability. Validate concrete targets rather than accepting YAML."""
     from homeassistant.components import automation
     from homeassistant.components.automation.const import DATA_COMPONENT
+    from homeassistant.helpers import device_registry as dr
     from homeassistant.helpers import entity_registry as er
 
     from .recipes import SENSOR, compile_rule, decode_rule, recipe
+
+    def area(entity_id: str) -> str | None:
+        registered = er.async_get(hass).async_get(entity_id)
+        if not registered:
+            return None
+        if registered.area_id:
+            return registered.area_id
+        if registered.device_id and (device := dr.async_get(hass).async_get(registered.device_id)):
+            return device.area_id
+        return None
 
     try:
         light = msg["light"]
@@ -63,7 +74,8 @@ def preview(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
         if not (state := hass.states.get(light)) or state.state not in {"off", "on"}:
             return {"status": "missing"}
         if SENSOR.fullmatch(when) and (
-            not (sensor := hass.states.get(when)) or sensor.state not in {"off", "on"}
+            not area(light) or area(light) != area(when)
+            or not (sensor := hass.states.get(when)) or sensor.state not in {"off", "on"}
             or sensor.attributes.get("device_class") not in {"motion", "occupancy"}
         ):
             return {"status": "missing"}
@@ -77,12 +89,15 @@ def preview(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     except (TypeError, KeyError, ValueError):
         return {"status": "invalid"}
     references = sorted(automation.automations_with_entity(hass, light))
+    activity: dict[str, str] = {}
     for entity_id in references:
+        if state := hass.states.get(entity_id):
+            activity[entity_id] = state.state
         entity_rule = hass.data[DATA_COMPONENT].get_entity(entity_id)
         raw = getattr(entity_rule, "raw_config", None)
         if isinstance(raw, dict) and (existing := decode_rule(raw)) and existing[0] == plan:
             return {"status": "duplicate", "entity": entity_id}
-    return {"config": config, "references": references}
+    return {"config": config, "references": references, "activity": activity}
 
 
 async def suggest(hass: HomeAssistant, light: str) -> dict[str, Any]:

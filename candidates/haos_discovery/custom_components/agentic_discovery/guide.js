@@ -192,7 +192,7 @@ class AgenticGuide extends HTMLElement {
     const config = await this.native('callApi', 'GET', path);
     const {plan, previous} = await this.call('decode', {before: config});
     if (!plan || config.id !== id) return t('Edited outside Agentic Home. Use the native editor.', '這條規則已由外部修改，請用原生編輯器。');
-    const prior = {config, entity:state.entity_id};
+    const prior = {config, plan, entity:state.entity_id};
     this.body.replaceChildren();
     const box = this.card(this.label(plan.light), [plan.on_date, plan.when, state.state].filter(Boolean).join(' · '));
     this.el(box, 'a', t('Open HA editor','開啟 HA 編輯器')).href = '/config/automation/edit/' + id;
@@ -279,6 +279,19 @@ class AgenticGuide extends HTMLElement {
     const day = this.el(box,'input');
     day.type = 'date';
     day.setAttribute('aria-label', t('Local date','當地日期'));
+    if (prior) {
+      const old = prior.plan;
+      if (old.when.includes(':')) {
+        trigger.value = old.on_date ? 'once' : 'clock';
+        clock.value = old.when;
+        day.value = old.on_date;
+      } else if (options.some(([key]) => key === old.when)) {
+        trigger.value = old.when;
+      } else {
+        this.el(box, 'p', t('Previous sensor unavailable. Select a replacement.', '原感測器無法使用，請重新選擇。'));
+        trigger.selectedIndex = -1;
+      }
+    }
     trigger.onchange = () => {
       clock.hidden = !['clock','once'].includes(trigger.value);
       day.hidden = trigger.value !== 'once';
@@ -302,7 +315,7 @@ class AgenticGuide extends HTMLElement {
         this.preview({light,when:r.when,on_date:''},prior));
     });
     this.button(box, t('Preview only','先試算'), () => {
-      if ((!clock.hidden && !clock.value) || (!day.hidden && !day.value)) return t('Pick a date and time.', '請選擇日期與時間。');
+      if (!trigger.value || (!clock.hidden && !clock.value) || (!day.hidden && !day.value)) return t('Pick a date and time.', '請選擇日期與時間。');
       return this.preview({light, when: clock.hidden ? trigger.value : clock.value, on_date: day.hidden ? '' : day.value}, prior);
     }, true);
   }
@@ -323,6 +336,13 @@ class AgenticGuide extends HTMLElement {
     const others = draft.references.filter(id => id !== prior?.entity);
     this.el(box,'p', t('Other direct references (dynamic targets may be missed): ','其他直接引用這盞燈的規則（可能漏掉動態目標） · ') +
       (others.map(id => this.label(id)).join(', ') || '—'));
+    for (const id of others) {
+      const row = this.el(box,'p');
+      const nativeId = this.ha.states[id]?.attributes.id;
+      this.el(row,'span',id + ' · ' + (draft.activity[id] || '—') + ' ');
+      if (nativeId) this.el(row,'a',t('Compare in HA','在 HA 比較')).href =
+        '/config/automation/edit/' + encodeURIComponent(nativeId);
+    }
     const estimate = this.el(box, 'p');
     this.button(box, t('Replay 24 hours of selected devices locally','本機試算所選裝置過去 24 小時'), async () => {
       const r = await this.call('replay', args);
