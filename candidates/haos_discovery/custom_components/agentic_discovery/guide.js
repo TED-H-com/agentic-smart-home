@@ -116,7 +116,64 @@ class AgenticGuide extends HTMLElement {
       '已載入 ' + data.counts.loaded + ' 筆 · 關聯裝置 ' + data.counts.linked + ' 台'));
     this.rooms(data, status);
     this.lighting(data);
+    if (data.supported) this.library();
     this.pairing(data.protocols);
+  }
+
+  library() {
+    const t = this.t;
+    const managed = Object.values(this.ha.states).filter(s => s.entity_id.startsWith('automation.') &&
+      /^agentic_[0-9a-f]{32}$/.test(s.attributes.id));
+    if (!managed.length) return;
+    const card = this.card(t('My light rules','我的燈光規則'), t(
+      'Pausing or removing a rule will not change the light now.', '暫停或移除規則不會改變燈具現在的狀態。'));
+    for (const s of managed) {
+      this.button(card, this.label(s.entity_id) + ' · ' + s.state, () => this.manage(s));
+    }
+  }
+
+  async manage(state) {
+    const t = this.t;
+    const id = state.attributes.id;
+    const path = 'config/automation/config/' + id;
+    const config = await this.ha.callApi('GET', path);
+    const {plan, previous} = await this.call('decode', {before: config});
+    if (!plan || config.id !== id) return t('Edited outside Agentic Home. Use the native editor.', '這條規則已由外部修改，請用原生編輯器。');
+    const prior = {config, entity:state.entity_id};
+    this.body.replaceChildren();
+    const box = this.card(this.label(plan.light), [plan.on_date, plan.when, state.state].filter(Boolean).join(' · '));
+    this.el(box, 'a', t('Open HA editor','開啟 HA 編輯器')).href = '/config/automation/edit/' + id;
+    this.back(box);
+    const enabled = state.state === 'on';
+    const change = async operation => {
+      const current = this.findRule(id);
+      if (!current || current.entity_id !== state.entity_id || current.state !== state.state ||
+          !this.same(await this.ha.callApi('GET', path), config) || !(await this.call('list')).supported) {
+        await this.home();
+        return t('Changed elsewhere. Review again.', '狀態已變更，請重新核對。');
+      }
+      if (operation === 'delete') {
+        if (!window.confirm(t('Remove only this automation?','只移除這條自動化？'))) return;
+        await this.ha.callApi('DELETE',path);
+      } else {
+        await this.ha.callService('automation', operation, {entity_id:state.entity_id});
+      }
+      const done = () => operation === 'delete' ? !this.findRule(id) :
+        this.findRule(id)?.state === (enabled ? 'off' : 'on');
+      for (let i = 0; i < 20 && !done(); i++) await new Promise(resolve => setTimeout(resolve, 200));
+      await this.home();
+      return done() ? t('Change verified.', '變更已核對。') : t('Check Automations.', '請核對原生自動化。');
+    };
+    if (['on','off'].includes(state.state)) {
+      this.button(box,enabled ? t('Pause','暫停') : t('Resume','繼續'), () => change(enabled ? 'turn_off' : 'turn_on'));
+    }
+    this.button(box,t('Remove rule','移除規則'), () => change('delete'));
+    if (enabled) {
+      const edit = this.card(t('Change schedule', '更改時間'),t(
+        'The new rule keeps one previous version. Preview before saving.', '保留上一版本。請先試算再儲存。'));
+      this.edit(edit, plan.light, prior);
+      if (previous) this.button(edit,t('Preview previous version','試算上一版'), () => this.preview(previous,prior));
+    }
   }
 
   label(id) {
@@ -209,7 +266,7 @@ class AgenticGuide extends HTMLElement {
       }
       const id = prior?.config.id || 'agentic_' + Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
       const path = 'config/automation/config/' + id;
-      if (prior && !this.same(await this.ha.callApi('GET',path), prior.config)) {
+      if (prior && (!this.same(await this.ha.callApi('GET',path), prior.config) || this.findRule(id)?.state !== 'on')) {
         await this.home();
         return t('Edited elsewhere. Nothing saved.', '設定已被修改，沒有儲存。');
       }

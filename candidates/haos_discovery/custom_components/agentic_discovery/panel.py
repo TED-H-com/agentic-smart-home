@@ -108,6 +108,11 @@ async def guide(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
             "supported": supported(), "counts": api.verification(linked),
             "linked": sorted(linked), "protocols": api.protocols(),
         }
+    elif action == "decode":
+        from .recipes import decode_rule
+
+        decoded = decode_rule(msg.get("before", {}))
+        result = {"plan": decoded[0], "previous": decoded[1]} if decoded else {"status": "changed"}
     elif action == "preview":
         result = preview(hass, msg)
     elif action == "refresh":
