@@ -793,6 +793,14 @@ async def release(directory):
                 scoped = await model.async_call_tool(llm.ToolInput("connect_home", arguments))
                 assert scoped.error and scoped.data == {"unsupported_arguments": True, "loaded": 0}, arguments
             assert not loaded.await_count and printers() == 2
+            api = entry.runtime_data
+            proposed = await model.async_call_tool(llm.ToolInput("connect_home", {}))
+            assert proposed.data["pending_approval"] == 1
+            pending = api.offer(operator.id)
+            assert pending and not api.offer("another-admin")
+            with patch("custom_components.agentic_discovery.proposal_clock", return_value=pending.expires):
+                assert (await api.approve(context, pending.ticket)).error
+            assert not api.offer(operator.id) and not loaded.await_count and printers() == 2
             # Turning the switch off stops a model that still holds the tool.
             await save(False)
             stale = await tool("connect_home")

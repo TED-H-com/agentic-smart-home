@@ -623,6 +623,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry[DiscoveryAPI
     api = DiscoveryAPI(hass=hass, id=DOMAIN, name="Agentic Home Discovery (Preview)", requires_admin=True, entry=entry)
     entry.runtime_data = api
     entry.async_on_unload(api.stopped.set)
+    entry.async_on_unload(api.offers.clear)
+    entry.async_on_unload(api.reviews.clear)
+    entry.async_on_unload(api.saves.clear)
     entry.async_on_unload(llm.async_register_api(hass, api))
     if "frontend" in hass.config.components:
         from .panel import register
