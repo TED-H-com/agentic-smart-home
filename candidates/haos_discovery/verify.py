@@ -240,8 +240,17 @@ async def verify(directory):
         assert (await runtime.enroll(api.llm_context, once=True)).error
         [single] = [c for c in choices if c.flow_id == extra]
         with patch("homeassistant.components.ipp.async_setup_entry", return_value=None):
-            added = await runtime.enroll(api.llm_context, (single,), once=True)
-            assert added.data["loaded"] == 1 and entry.options["domains"] == []
+            thread, listing = await talk("list devices")
+            assert "choose 1" in listing and "Private" not in listing
+            assert "No active" in (await talk("confirm add", thread))[1]
+            thread, _ = await talk("列出裝置", language="zh-Hant")
+            assert "只加入" in (await talk("選第1台", thread, "zh-Hant"))[1]
+            await talk("取消", thread, "zh-Hant")
+            assert "No active" in (await talk("confirm add", thread))[1]
+            thread, _ = await talk("list devices")
+            assert "Add only" in (await talk("choose 1", thread))[1]
+            assert "1 loaded" in (await talk("confirm add", thread))[1]
+            assert entry.options["domains"] == []
             assert (await runtime.enroll(api.llm_context, (single,), once=True)).data["review_required"] == 1
         [temporary] = entries.async_entries("ipp")
         await entries.async_remove(temporary.entry_id)
