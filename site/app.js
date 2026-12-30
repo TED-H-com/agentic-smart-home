@@ -75,3 +75,21 @@ document.querySelectorAll('[data-example]').forEach(function (button) {
   });
   render('ready');
 })();
+
+(function () {
+  const chat = document.querySelector('[data-result="chat"]');
+  if (!chat) return;
+  const review = chat.querySelector('[data-chat-review]');
+  const choices = chat.querySelectorAll('[data-printer]');
+  function show(choice, result) {
+    choices.forEach(el => el.setAttribute('aria-pressed', String(el === choice)));
+    review.hidden = !choice || Boolean(result);
+    chat.querySelectorAll('[data-chat-result]').forEach(el => { el.hidden = el.dataset.chatResult !== result; });
+  }
+  choices.forEach(choice => choice.addEventListener('click', () => show(choice)));
+  chat.querySelectorAll('[data-chat]').forEach(button => button.addEventListener('click', () => {
+    const selected = chat.querySelector('[data-printer][aria-pressed="true"]');
+    if (selected && !review.hidden) show(button.dataset.chat === 'approve' ? selected : null, button.dataset.chat);
+  }));
+  document.querySelectorAll('[data-example]').forEach(el => el.addEventListener('click', () => show(null)));
+})();

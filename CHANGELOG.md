@@ -4,6 +4,20 @@
 
 Version numbers follow the discovery integration's `manifest.json` and the GitHub Release. The sidebar App is a separate Preview with its own version.
 
+## 0.14.0 — 2026-12-30
+
+### 在側邊欄直接問管家
+
+- 開啟 **Agentic Home → 開始本機對話**。可以用按鈕列出裝置、掃描或查核狀態，也可以輸入「列出印表機」或「昨晚玄關燈怎麼沒亮？」。單台流程先比對編號與末碼，再選擇核准或取消。
+- 對話固定交給這個整合的本機 Assist 代理。每個回覆只能用一次，綁定原管理員、連線和登入工作階段，90 秒失效。請勿輸入密碼或配對碼。外部模型仍須單獨核對。
+- 在隔離的三版 Core 測試非管理員拒絕、逾時、換人與換連線、鍵盤取消和批准後的 IPP 回讀。延續 0.13.0 的安裝與還原、房間、燈光規則、試算和執行診斷。裝置、燈具和模型測試使用模擬資料。
+
+### Local chat inside the HA sidebar
+
+Open **Agentic Home → Start local chat**. Choose a device by number, check the suffix and approve or cancel. Ask about an existing light rule in the same panel. Only this integration’s local Assist agent handles the request. Single-use replies are bound to the requesting admin, connection and session for 90 seconds. Keep passwords and pairing codes out of chat.
+
+The isolated Core and Chromium checks cover non-admin denial, expiry, replaced sessions, cancellation, duplicate replies and native driver readback from a simulated IPP printer. The previous release’s installer, rollback, rooms, native light rules, replay and diagnostic features remain available. Hardware pairing and external tools remain Preview.
+
 ## 0.13.0 — 2026-12-30
 
 ### 選一台裝置，完成第一條燈光規則
