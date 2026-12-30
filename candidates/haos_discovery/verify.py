@@ -230,8 +230,22 @@ async def verify(directory):
             ]:
                 _, guide = await talk(question, language="zh-Hant")
                 assert expected in guide and "Preview" in guide, guide
+        extra = await printer(209)
         await printer(1)
         await printer(2)
+        runtime = entry.runtime_data
+        choices = runtime.snapshot(once=True).ready
+        assert len(choices) == 3 and not runtime.snapshot().ready
+        assert (await runtime.enroll(api.llm_context, tuple(choices), once=True)).error
+        assert (await runtime.enroll(api.llm_context, once=True)).error
+        [single] = [c for c in choices if c.flow_id == extra]
+        with patch("homeassistant.components.ipp.async_setup_entry", return_value=None):
+            added = await runtime.enroll(api.llm_context, (single,), once=True)
+            assert added.data["loaded"] == 1 and entry.options["domains"] == []
+            assert (await runtime.enroll(api.llm_context, (single,), once=True)).data["review_required"] == 1
+        [temporary] = entries.async_entries("ipp")
+        await entries.async_remove(temporary.entry_id)
+        print("PASS: one reviewed device leaves no grant, cannot expand or replay")
         with patch.object(entry.runtime_data, "protocols", wraps=entry.runtime_data.protocols) as protocols:
             thread, spoken = await talk("scan home")
             assert "IPP × 2" in spoken and "Settings" in spoken, spoken

@@ -135,10 +135,7 @@ class DiscoveryOptions(OptionsFlow):
             for target, info in eligible.items():
                 if self._targets.get(target.flow_id) != target:
                     continue
-                names = info["context"].get("title_placeholders") or {}
-                name = names.get("name") or names.get("model") or target.domain
-                label = f"{target.domain} · {str(name)[:60]} · {target.unique_id[-6:]}"
-                choices.append({"label": label, "value": target.flow_id})
+                choices.append({"label": target.label(info), "value": target.flow_id})
             counts = api.counts(inventory) | api.verification()
             # The frontend shows the warning in the viewer's language. A
             # refresh error takes its place until the form is shown again.

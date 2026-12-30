@@ -68,13 +68,18 @@ def adding_off(zh: bool) -> str:
             f"Core {versions}. Scanning and checks still work.")
 
 
-def _signed_out(hass: HomeAssistant) -> bool:
-    """Whether the browser or app session behind this call was revoked."""
+def session_id() -> str | None:
+    """Opaque session binding. Never send this value to clients or models."""
     token: str | None = None
     if (connection := current_connection.get()) is not None:
         token = connection.refresh_token_id
     elif (request := current_request.get()) is not None:
         token = request.get(KEY_HASS_REFRESH_TOKEN_ID)
+    return token
+
+
+def _signed_out(hass: HomeAssistant) -> bool:
+    token = session_id()
     return token is not None and hass.auth.async_get_refresh_token(token) is None
 
 
@@ -84,6 +89,14 @@ class Candidate:
     domain: str
     source: str
     unique_id: str
+
+    def label(self, info: ConfigFlowResult) -> str:
+        """Untrusted labels are display-only, never selectors or instructions."""
+        names = info["context"].get("title_placeholders") or {}
+        name = str(names.get("name") or names.get("model") or self.domain)
+        plain = "".join(c for c in name[:60] if c.isprintable())
+        suffix = "".join(c for c in self.unique_id[-6:] if c.isalnum())
+        return f"{self.domain} · {plain} · {suffix}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -161,13 +174,14 @@ class DiscoveryAPI(llm.API):
             if isinstance(entry.unique_id, str)
         }
 
-    def candidate(self, flow: ConfigFlowResult, known: dict[str, set[str]] | None = None) -> Candidate | None:
+    def candidate(self, flow: ConfigFlowResult, known: dict[str, set[str]] | None = None, *,
+                  once: bool = False) -> Candidate | None:
         domain = flow["handler"]
         source = flow["context"].get("source", "")
         uid = flow["context"].get("unique_id")
         if (
             not supported() or domain not in RULES
-            or domain not in self.entry.options.get("domains", ())
+            or (not once and domain not in self.entry.options.get("domains", ()))
             or flow.get("step_id") != RULES[domain][0] or source not in RULES[domain][1]
             or not isinstance(uid, str) or not uid or uid == DEFAULT_DISCOVERY_UNIQUE_ID
             or flow["flow_id"] in self.attempted or (domain, uid.casefold()) in self.submitted_devices
@@ -194,7 +208,7 @@ class DiscoveryAPI(llm.API):
             return None
         return Candidate(flow["flow_id"], domain, source, uid)
 
-    def snapshot(self) -> Inventory:
+    def snapshot(self, *, once: bool = False) -> Inventory:
         pending = [
             f for f in self.hass.config_entries.flow.async_progress()
             if f["context"].get("source") in DISCOVERY_SOURCES
@@ -212,7 +226,7 @@ class DiscoveryAPI(llm.API):
         # Only a confirmed entry can take over its replay guard.
         ready = {
             item: f for f in pending
-            if (item := self.candidate(f, known)) and identities[item.domain, item.unique_id.casefold()] == 1
+            if (item := self.candidate(f, known, once=once)) and identities[item.domain, item.unique_id.casefold()] == 1
         }
         disabled = RULES.keys() - self.entry.options.get("domains", ())
         unapproved = Counter(f["handler"] for f in pending if f["handler"] in disabled)
@@ -235,19 +249,23 @@ class DiscoveryAPI(llm.API):
 
     async def enroll(
         self, context: llm.LLMContext, reviewed: tuple[Candidate, ...] | None = None,
-        stop: Callable[[], bool] | None = None,
+        stop: Callable[[], bool] | None = None, *, once: bool = False,
     ) -> llm.ToolResult:
         """Submit a reviewed batch, or an external model's unreviewed request."""
         policy = self.entry.options
         deadline = monotonic() + BATCH_SECONDS
         await self.check_access(context)
+        # Only a single immutable target reviewed in a local interface can
+        # bypass a persistent family grant. No model tool accepts this flag.
+        if once and (reviewed is None or len(reviewed) != 1):
+            return llm.ToolResult(data={"review_required": True, "loaded": 0}, error=True)
         if reviewed is None and not self.external():
             return llm.ToolResult(data={"disabled": True, "loaded": 0}, error=True)
         if self.busy or (self.inflight is not None and not self.inflight.done()):
             return llm.ToolResult(data={"busy": True, "loaded": 0}, error=True)
         self.busy = True
         try:
-            inventory = self.snapshot()
+            inventory = self.snapshot(once=once)
             eligible = inventory.ready
             manual = inventory.discovered - len(eligible)
             if reviewed is None:
@@ -272,7 +290,7 @@ class DiscoveryAPI(llm.API):
                     # Judge the device again by the rules of the first review. A
                     # second announcement, also in another letter case, may have
                     # arrived while an earlier device was being set up.
-                    if item not in self.snapshot().ready:
+                    if item not in self.snapshot(once=once).ready:
                         skipped += 1
                         continue
                     # Fence replays even on a timeout or caller cancellation.
@@ -318,7 +336,7 @@ class DiscoveryAPI(llm.API):
             # A target opened, replaced or gone while the batch ran can no
             # longer be sent. It needs review rather than another request.
             if (unsent := ready[sent:]) and self.entry.options is policy and self.current():
-                still = self.snapshot().ready
+                still = self.snapshot(once=once).ready
                 skipped += sum(1 for item in unsent if item not in still)
             counts: JsonObjectType = {
                 "loaded": loaded, "created_not_loaded": pending, "uncertain": uncertain,
