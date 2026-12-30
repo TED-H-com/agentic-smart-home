@@ -139,6 +139,7 @@ class AgenticGuide extends HTMLElement {
   select(box, title, items) {
     const label = this.el(box, 'label', title + ' ');
     const select = this.el(label, 'select');
+    select.setAttribute('aria-label', title);
     for (const [value, text] of items) this.el(select, 'option', text).value = value;
     return select;
   }
