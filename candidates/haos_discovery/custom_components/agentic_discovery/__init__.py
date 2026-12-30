@@ -141,6 +141,7 @@ class DiscoveryAPI(llm.API):
     entry: ConfigEntry
     offers: dict[str, Offer] = field(default_factory=dict)
     saves: dict[str, tuple[float, str]] = field(default_factory=dict)
+    chats: dict[int, object] = field(default_factory=dict)
     reviews: dict[int, object] = field(default_factory=dict)
     attempted: set[str] = field(default_factory=set)
     submitted_devices: set[tuple[str, str]] = field(default_factory=set)
@@ -626,6 +627,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry[DiscoveryAPI
     entry.async_on_unload(api.offers.clear)
     entry.async_on_unload(api.reviews.clear)
     entry.async_on_unload(api.saves.clear)
+    entry.async_on_unload(api.chats.clear)
     entry.async_on_unload(llm.async_register_api(hass, api))
     if "frontend" in hass.config.components:
         from .panel import register
