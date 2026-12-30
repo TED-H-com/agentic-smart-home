@@ -149,7 +149,7 @@ scripts/check-python.sh <已備妥虛擬環境的 Core 原始碼目錄>
 
 ## 發佈流程
 
-1. 更新 `manifest.json` 的 `version`、[CHANGELOG.md](../CHANGELOG.md)，以及 README、本手冊與網站的下載連結。測試會核對這些地方一致。
+1. 更新 `manifest.json` 的 `version`、[CHANGELOG.md](../CHANGELOG.md)，以及 README、本手冊與網站的下載連結。測試會核對這些地方一致。 變更整合後先加入追蹤，執行 `python3 scripts/pin-installer.py`，同步 `agentic_installer/config.yaml` 版本並提交 `payload.json`。使用 `docker build -t agentic-installer:ci agentic_installer && scripts/check-installer.sh` 離線演練。
 2. 以 PR 合併到 `main`。必要檢查 `check` 包含所有支援版本的 Core 驗收、Lint 與型別檢查。
 3. 在合併後的 commit 建立 `vX.Y.Z` 標籤並推送。同一道檢查會在標籤上再跑一次，並確認標籤與 `manifest.json` 的版本相同。
 4. 下載該次執行的 `agentic-discovery` 產物，確認與本機 `scripts/package-discovery.sh vX.Y.Z` 的 SHA-256 相同，再把 `agentic-discovery.zip` 與 `SHA256SUMS` 附加到 GitHub Release。
