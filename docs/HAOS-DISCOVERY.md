@@ -1,23 +1,37 @@
 # Agentic Home Discovery 安裝、授權與復原手冊
 
-適用 v0.12.5。這個 Core 自訂整合與內建的 **Agentic Home** 對話代理是正式功能。外部 AI 模型工具、配對引導與側邊欄 App 是 **Preview**：已通過模擬測試，尚未在實體設備驗證。下列步驟使用管理員帳號。
+適用 v0.13.0。這個 Core 自訂整合與內建的 **Agentic Home** 對話代理是正式功能。外部 AI 模型工具、配對引導與側邊欄 App 是 **Preview**：已通過模擬測試，尚未在實體設備驗證。下列步驟使用管理員帳號。
 
 加入裝置僅在 Home Assistant Core 2026.12.2、2026.12.3 與 2026.12.4 啟用。其他版本若能載入此整合，仍可盤點與核對，但不會提交裝置加入流程，對話回覆與整合設定頁會說明這一點。
 
 ## 安裝與盤點
 
-1. 在 Home Assistant 的終端機（Terminal & SSH App）執行下方指令，或手動下載 [agentic-discovery.zip](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.5/agentic-discovery.zip) 解壓到 HA 設定目錄。確認有 `/config/custom_components/agentic_discovery/manifest.json`，再重新啟動 Core。若在 HA 終端機用 `unzip` 解壓，重新啟動前請同樣執行下方指令中的兩個 `chmod`。升級時重跑同一行即可。
+### 不用終端機的安裝方式
+
+先做 HA 完整備份。在 HAOS 的「設定 → Apps → 安裝 App」開啟右上選單的儲存庫，加入 `https://github.com/TED-H-com/agentic-smart-home`。安裝 **Agentic Home Installer**，執行 `check` 後看紀錄。將動作改為 `install`、儲存並啟動，成功後重啟 HA。到「裝置與服務 → 新增整合」選 Agentic Home Discovery，先留空類別。重新整理側邊欄開啟 **Agentic Home**。工具需讀寫 HA 設定目錄，手動啟動後自行停止。[還原與限制](../agentic_installer/DOCS.md)。「Agentic Smart Home (Preview)」是另一個唯讀 App。
+
+### 從選一台到查看第一次執行
+
+1. 在側邊欄核對名稱與末碼，或在本機 Assist 說「列出裝置」「列出印表機」或「列出 WLED」。對照標籤說「選第1台」，在同一對話 90 秒內「確認加入」或「取消」。清單最多唸八台。無法唯一辨認時，請到 HA 原生介面核對，不要猜。
+2. 查看已連結裝置與最新狀態，指定房間後看回讀結果。調整房間可能影響既有自動化。選一盞有裝置識別碼、在線的燈，設定日落、每日時間、單一日期或同房間動作感測器。HA 需啟用自動化並能在原生介面管理規則。
+3. 先試算。連續關閉至少 60 秒才會開燈，不自動關燈。可自願讀取所選設備的本機 24 小時紀錄或分析燈具七天的開燈時段。後者需在至少三個不同日期落於同一個 15 分鐘區間且沒有並列，可能含自動操作。回測不推演連鎖反應。查看直接引用這盞燈的規則，動態目標可能漏列。
+4. **儲存並在 HA 啟用**後，符合條件就會真的開燈。可暫停、繼續、編輯、試算上一版後還原，或移除本工具建立的規則。遇到外部編輯請使用原生編輯器。移除規則或還原檔案不會逆轉實體動作。
+5. 在側邊欄選規則，或問「昨晚玄關燈怎麼沒亮？」「檢查規則 automation.entry」。燈名需唯一。最多列出三條直接相關規則，每條列最近五筆可用紀錄，請核對時間。沒有保存的紀錄時不推斷原因。流程結束仍要檢查燈具回報。
+
+### 終端機與離線安裝
+
+1. 在 Home Assistant 的終端機（Terminal & SSH App）執行下方指令，或手動下載 [agentic-discovery.zip](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.13.0/agentic-discovery.zip) 解壓到 HA 設定目錄。確認有 `/config/custom_components/agentic_discovery/manifest.json`，再重新啟動 Core。若在 HA 終端機用 `unzip` 解壓，重新啟動前請同樣執行下方指令中的兩個 `chmod`。升級時重跑同一行即可。
 2. 在「設定 → 裝置與服務 → 新增整合」搜尋 **Agentic Home Discovery**。類別先留空。也可以改用下一節的一行啟用指令。
 3. 在語音助理設定中選擇 **Agentic Home** 作為對話代理。用 Assist 輸入「掃描家裡的設備」。內建中英文意圖分類在本機執行，文字操作無需外部模型或付費金鑰。
 4. 啟用 HA 的 Zeroconf 後，可要求「重新探索」。它用共用 mDNS 服務查詢 2 秒，每 30 秒可要求一次。回覆只反映當下已收到的結果。不同網段、睡眠中或尚未進入配對模式的裝置可能無法被發現。
 
 ```sh
-cd /tmp && curl -fsSL -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.5/agentic-discovery.zip -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.5/SHA256SUMS && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config && chmod go-w /config/custom_components && chmod -R go-w /config/custom_components/agentic_discovery && ha core restart
+cd /tmp && curl -fsSL -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.13.0/agentic-discovery.zip -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.13.0/SHA256SUMS && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config && chmod go-w /config/custom_components && chmod -R go-w /config/custom_components/agentic_discovery && ha core restart
 ```
 
 這一行會移除 `custom_components` 資料夾本身與 `agentic_discovery` 資料夾的群組與其他使用者寫入權限：HAOS 終端機的 BusyBox `unzip` 會把解出的資料夾設成所有人可寫。其他整合的資料夾不變。
 
-若 Home Assistant 無法從 GitHub 下載（例如網路只擋住 GitHub 的檔案下載伺服器），請在另一台電腦下載 [agentic-discovery.zip](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.5/agentic-discovery.zip) 與 [SHA256SUMS](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.5/SHA256SUMS)，用 Samba share App 放到 `/share`，再在終端機貼上這一行：
+若 Home Assistant 無法從 GitHub 下載（例如網路只擋住 GitHub 的檔案下載伺服器），請在另一台電腦下載 [agentic-discovery.zip](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.13.0/agentic-discovery.zip) 與 [SHA256SUMS](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.13.0/SHA256SUMS)，用 Samba share App 放到 `/share`，再在終端機貼上這一行：
 
 ```sh
 cd /share && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config && chmod go-w /config/custom_components && chmod -R go-w /config/custom_components/agentic_discovery && ha core restart
@@ -26,8 +40,8 @@ cd /share && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /confi
 `SHA256SUMS` 與安裝檔來自同一個 Release，用來確認下載完整。安裝檔由標籤所在的 commit 產生，ZIP 註解就是那個 commit。封裝指令固定時區、換行轉換與大檔門檻，這些設定不同的電腦仍會從同一個 commit 重建出相同的位元組，可以自己重建比對：
 
 ```sh
-git checkout v0.12.5
-scripts/package-discovery.sh v0.12.5 | sha256sum
+git checkout v0.13.0
+scripts/package-discovery.sh v0.13.0 | sha256sum
 ```
 
 ## 用一行指令啟用
@@ -61,8 +75,9 @@ python3 scripts/enable-discovery.py
 | 入口 | 狀態 | 操作 | 一次可送出 |
 | --- | --- | --- | --- |
 | 原生整合設定 | 正式 | 儲存類別後重新開啟。核對裝置識別碼末六碼，再勾選裝置。重新探索須單獨送出。 | 16 筆 |
+| 側邊欄或 Assist 選一台 | 正式 | 不授權整類，90 秒有效。 | 1 筆 |
 | 內建 Assist | 正式 | 「全部加入」使用現有清單。「掃描並全部加入」會先重新探索，受 30 秒間隔限制。核對數量和類別後，在同一對話 90 秒內回覆「確認加入」或「取消」。 | 128 筆 |
-| 外部 AI 模型 | Preview | 在代理的工具設定啟用「Agentic Home Discovery (Preview)」。`scan_home` 回傳統計，`opened` 是已授權類別中曾在 HA 開啟過、須手動完成的探索筆數。`connect_home` 須另外在整合設定開啟「Preview：允許外部 AI 模型加入裝置」，並且已授權至少一個類別、Core 為 2026.12.2、2026.12.3 或 2026.12.4 才會提供。提供後可直接提交當下的合格流程，沒有第二次確認，也不接受參數。 | 16 筆 |
+| 外部 AI 模型 | Preview | 在代理的工具設定啟用「Agentic Home Discovery (Preview)」。`scan_home` 回傳統計，`opened` 是已授權類別中曾在 HA 開啟過、須手動完成的探索筆數。`connect_home` 須另外在整合設定開啟「Preview：允許外部 AI 模型提議加入裝置」，並且已授權至少一個類別、Core 為 2026.12.2、2026.12.3 或 2026.12.4 才會提供。不接受參數，只回報提議筆數。原管理員須在側邊欄核對，90 秒內批准才會送出。 | 16 筆 |
 
 內建代理只處理提議當下列出的裝置。提議之後才出現的裝置需要另一個要求。系統在每次提交前重新核對類別授權、提出要求的管理員、工作階段、裝置身分和設定步驟。
 
@@ -84,15 +99,15 @@ python3 scripts/enable-discovery.py
 
 ## 查核與復原
 
-- 在整合選單下載診斷檔。管理員可在 `data` 查看 `approved_families`、`external_tools`（外部模型目前是否真的可以加入裝置）、`mdns_available`、`setup_in_progress`、`discovery.unapproved` 和 `verification`。此整合只提供類別、統計與運作狀態，不含裝置名稱或識別碼。HA 的外層檔案另含系統資訊。分享前請先檢查內容。
+- 在整合選單下載診斷檔。管理員可在 `data` 查看 `approved_families`、`external_tools`（外部模型目前是否可以提議加入裝置）、`mdns_available`、`setup_in_progress`、`discovery.unapproved` 和 `verification`。此整合只提供類別、統計與運作狀態，不含裝置名稱或識別碼。HA 的外層檔案另含系統資訊。分享前請先檢查內容。
 - 要求「驗證設定」可查看四個支援類別與 Zigbee（ZHA）、Matter、藍牙整合中已載入與未載入的設定筆數，以及關聯的啟用裝置數（含子裝置）。登錄資料不能證明實機在線。請到裝置頁核對。
-- 每筆最多等候 15 秒，整批共用 30 秒。先檢查回覆中「結果不確定」與「尚未載入」的筆數，確認實際狀態後再處理「尚未送出」的部分。設定頁只顯示已載入的筆數與其餘需核對的筆數。Preview 外部工具回傳的對應欄位是 `uncertain`、`created_not_loaded` 和 `remaining`。結果未知的流程在同次整合載入期間不會自動重送。逾時後才成功的設定會自動解除這項保護。
+- 每筆最多等候 15 秒，整批共用 30 秒。先檢查回覆中「結果不確定」與「尚未載入」的筆數，確認實際狀態後再處理「尚未送出」的部分。設定頁只顯示已載入的筆數與其餘需核對的筆數。Preview 工具只回傳提議，請到側邊欄核對。結果未知的流程在同次整合載入期間不會自動重送。逾時後才成功的設定會自動解除這項保護。
 - 若要停用，先清空授權並關閉外部工具開關，從代理移除工具，再從「裝置與服務」移除此整合，或執行 `scripts/enable-discovery.py --rollback`。要完全移除檔案，刪除 `/config/custom_components/agentic_discovery` 後重新啟動 Core。已加入的其他整合需分別管理。
 
 ### 已知限制
 
 - 0.12.4 加入 Assist 文字對話的訂閱順序測試。0.12.3 在 Home Assistant OS 18.4 測試機（Core 2026.12.3）上，透過本機 Assist 加入了一台實體 IPP 印表機。核對一台關聯裝置與 10 個實體後，已移除測試項目並撤銷授權，沒有列印。WLED、Shelly、Yeelight 只用模擬設備驗證。外部模型透過隔離的 MCP 測試介面呼叫 Core 工具，使用的是模擬探索資料。
-- 本機對話代理只在單純的加入要求時提議。帶有房間、裝置類型、數量或其他內容的要求、只打「全部加入？」、「全部加入嗎？」或「全部加入對不對」的反問，以及代理不認得的說法，只會得到操作說明，請改說「全部加入」。「全部加入，OK 嗎？」與「直接全部加入就好了吧」會得到規則說明。混合多個要求或描述狀態的句子仍可能誤判，請核對提議範圍。否定做法的要求若沒有標點（例如語音輸入），整句會取消。
+- 本機對話代理只在單純的加入要求時提議。帶有房間、裝置類型、數量或其他內容的要求、只打「全部加入？」、「全部加入嗎？」或「全部加入對不對」的反問，以及代理不認得的說法，只會得到操作說明，請改說「全部加入」。「全部加入，OK 嗎？」與「直接全部加入就好了吧」會得到規則說明。混合多個要求或描述狀態的句子仍可能誤判，請核對提議範圍。可辨識「不要一台一台加全部加入」「我不會手動設定幫我全部加入」兩類無標點說法。
 
 ### Preview：配對引導
 
@@ -100,12 +115,26 @@ python3 scripts/enable-discovery.py
 
 ## English quick start
 
+#### Install from the HAOS Apps screen
+
+Back up HA. In Settings → Apps → Install app, open Repositories and add `https://github.com/TED-H-com/agentic-smart-home`. Install **Agentic Home Installer**. Start with `check`, read the log, save `install` and start again. Restart HA after success. In Devices & services add Agentic Home Discovery with no families selected. Refresh the sidebar and open **Agentic Home**. The manual installer needs read/write access to HA configuration. [Rollback instructions](../agentic_installer/DOCS.md). The read-only status App is separate.
+
+#### First light rule
+
+1. Check the device label in the sidebar or say “list devices”, “list printers” or “list WLED” in local Assist. Of up to eight spoken options, “choose 1” selects one. Reply “confirm add” or “cancel” in the same conversation within 90 seconds. If ambiguous, check HA directly.
+2. Check the reported state and verify the assigned room. Changing a room can affect other rules. Choose a registered, online light. Preview sunset, daily time, one date or a motion sensor in that area. Native, editable Automations must be available.
+3. The rule turns on a light only after at least 60 seconds off and never turns it off. Check direct references. Dynamic targets may be missed. Opt into a local 24-hour replay for selected entities or a seven-day analysis for this light. Suggestions require a unique leading quarter-hour with off-to-on changes on at least three different dates. They may include automation activity.
+4. **Save and enable in HA** allows real actions when conditions match. Pause, resume, edit, restore the previous version or remove a managed rule. Use the native editor for externally edited rules. Removing rules or restoring files cannot undo physical changes.
+5. Ask “why didn't light.entry turn on?” or “explain automation.entry”. An exact light name or ID returns up to three direct references and up to five recent runs per rule. Check timestamps and the device response. Missing traces cannot establish a cause.
+
+#### Terminal or offline installation
+
 Version 0.12.4 adds a browser check for Assist text subscription order. On a Home Assistant OS 18.4 test system running Core 2026.12.3, the 0.12.3 local agent added a physical IPP printer. We verified one linked device and 10 entities, removed the test entry and revoked the grant. Nothing was printed. WLED, Shelly and Yeelight were simulated. An external model called Core tools through an isolated MCP test adapter with synthetic discoveries.
 
 
-v0.12.5. The integration and its local **Agentic Home** agent are released. External AI model tools, pairing guidance and the sidebar App are **Preview**: they passed simulated tests and are not yet verified on physical devices. Adding devices is enabled only on Core 2026.12.2, 2026.12.3 and 2026.12.4. On other versions the replies and the integration settings say so.
+v0.13.0. The integration and its local **Agentic Home** agent are released. External AI model tools, pairing guidance and the sidebar App are **Preview**: they passed simulated tests and are not yet verified on physical devices. Adding devices is enabled only on Core 2026.12.2, 2026.12.3 and 2026.12.4. On other versions the replies and the integration settings say so.
 
-Paste the install line above into the Home Assistant terminal. Its two `chmod` commands remove the group and other write permission that BusyBox `unzip` on HAOS leaves on the extracted folders. Other integrations’ folders stay as they are. To install by hand, extract the ZIP into the HA configuration directory, run the same two `chmod` commands if you used `unzip` in the HA terminal, and restart Core. If Home Assistant cannot download from GitHub, download [agentic-discovery.zip](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.5/agentic-discovery.zip) and [SHA256SUMS](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.12.5/SHA256SUMS) on another computer, copy both to `/share` with the Samba share App and run the `cd /share` line above. Add **Agentic Home Discovery** in Settings → Devices & services with no families selected, or run `python3 scripts/enable-discovery.py` after filling in `.env`. It makes a backup, adds the integration with nothing approved, runs a read-only check and, if the check fails, tries to remove the entry it added and reports whether that worked. Choose **Agentic Home** as the conversation agent in your assistant. The local English and Chinese classifier needs no model key.
+Paste the install line above into the Home Assistant terminal. Its two `chmod` commands remove the group and other write permission that BusyBox `unzip` on HAOS leaves on the extracted folders. Other integrations’ folders stay as they are. To install by hand, extract the ZIP into the HA configuration directory, run the same two `chmod` commands if you used `unzip` in the HA terminal, and restart Core. If Home Assistant cannot download from GitHub, download [agentic-discovery.zip](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.13.0/agentic-discovery.zip) and [SHA256SUMS](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.13.0/SHA256SUMS) on another computer, copy both to `/share` with the Samba share App and run the `cd /share` line above. Add **Agentic Home Discovery** in Settings → Devices & services with no families selected, or run `python3 scripts/enable-discovery.py` after filling in `.env`. It makes a backup, adds the integration with nothing approved, runs a read-only check and, if the check fails, tries to remove the entry it added and reports whether that worked. Choose **Agentic Home** as the conversation agent in your assistant. The local English and Chinese classifier needs no model key.
 
 As an administrator, try “scan home” for current counts or “refresh discovery” for a two-second Zeroconf request. Refreshes share one 30-second cooldown, which also applies to “discover and add all”. Right after a refresh, say “add approved devices” instead. On a trusted network, enable IPP, WLED, Shelly or Yeelight. This grants access to matching future discoveries, including unknown devices.
 
@@ -113,7 +142,7 @@ Check the count and families, then reply “confirm add” or “cancel” in th
 
 Each setup gets at most 15 seconds within a 30-second batch wait. Before each device the integration rechecks the grant and the administrator. When the request arrives over a signed-in connection (browser, app or access token), that sign-in must not have been revoked. Clearing permissions, closing the settings dialog or reloading the integration stops devices that were not submitted yet and leaves existing entries in place. Submitted work can still finish. Check uncertain results in Devices & services before continuing. “Verify setup” checks registry counts. Confirm connectivity on the device page.
 
-Preview: the tool API “Agentic Home Discovery (Preview)” gives external agents `scan_home` counts, including `opened` for discoveries in approved families that someone already opened in Home Assistant, which must be finished by hand. `connect_home` appears only when “Preview: let external AI models add devices” is on, at least one family is approved and Core is 2026.12.2, 2026.12.3 or 2026.12.4. It then submits up to 16 eligible entries per request without a second prompt and takes no arguments. Use “pair Matter”, “pair Zigbee” or “pair Bluetooth” for native setup guidance. Keep pairing codes out of chat.
+Preview: the tool API “Agentic Home Discovery (Preview)” gives external agents `scan_home` counts, including `opened` for discoveries in approved families that someone already opened in Home Assistant, which must be finished by hand. `connect_home` appears only when “Preview: let external AI models propose devices” is on, at least one family is approved and Core is 2026.12.2, 2026.12.3 or 2026.12.4. It takes no arguments and proposes up to 16 eligible entries. Only the requesting administrator can approve in the sidebar within 90 seconds. The tool returns pending_approval. Review the actual result in HA. Use “pair Matter”, “pair Zigbee” or “pair Bluetooth” for native setup guidance. Keep pairing codes out of chat.
 
 If a scan shows “IPP × 1” under unapproved families, review the source before granting IPP. Check the count again after saving. Conflicting identifiers block automatic setup. If a discovery disappears, Assist counts it for manual review. An administrator can download diagnostics from the integration menu. Compare `data.discovery.unapproved` with `data.verification.loaded` and `data.verification.linked`. Inspect HA’s system metadata before sharing the file. A discovery that someone opened in Home Assistant is never added automatically. Core keeps it pending even after its device goes offline, and IPP would create the entry without contacting the printer. The local agent, the settings dialog and the Preview tool count it as manual, and the local agent says how many approved discoveries are in this state. Finish or ignore them in Devices & services. A discovery opened after a proposal is not submitted on confirmation and is counted for manual review.
 

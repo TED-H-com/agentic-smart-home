@@ -1,5 +1,5 @@
 {
-  "version": "0.12.5",
+  "version": "0.13.0",
   "files": {
     "__init__.py": "0057705681b922f2aa864dc294cce4ba839ec8bebb06b41d178d9111fd673acd",
     "config_flow.py": "6aee2dd0183f8be7c742e7c5ff0acb20df93a3bbb76fb81ac52058e214d87549",
@@ -8,7 +8,7 @@
     "explain.py": "f8d433f1988ad64057827a70669c42e39164660312e4d6ed4bde4066c0355abf",
     "guide.js": "a478ce06c8fb311c50bc31ef95bf951437a65f265463e390c2a210541d5b4ee6",
     "intents.py": "1072139da58c1de9b83e1c2e9cab58c7ccf29bb85ce4ed4b4623b518d8d69fa3",
-    "manifest.json": "b6d717b45c2d77f9fbeb886fbe08eadfe3e232aa83c1bd20183e95481b36ce1a",
+    "manifest.json": "aa8137f8a22df3856ecfa14d7b8c1b6f3bfc5f7041efad8a49f432c08b8df5b3",
     "panel.py": "350dd687c53bd9a6141ff53bcda1029db7708877adad5c5fbd5dfb6a78e6cef7",
     "recipes.py": "c5220a75c67785f5d6ec78a8fc87d29a105c3b95956ca3386e67201ac5d68fd2",
     "translations/en.json": "f98f6d481c2b20e6edab629b3662a27c448ac21238fcaaa5119e139c9d584081",
