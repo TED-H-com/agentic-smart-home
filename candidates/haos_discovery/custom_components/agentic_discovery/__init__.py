@@ -223,6 +223,21 @@ class DiscoveryAPI(llm.API):
             return None
         return Candidate(flow["flow_id"], domain, source, uid)
 
+    def recheck(self, item: Candidate, *, once: bool = False) -> ConfigFlowResult | None:
+        """Revalidate only the target, retaining the duplicate and replay guards."""
+        current = None
+        identity = item.unique_id.casefold()
+        for flow in self.hass.config_entries.flow.async_progress():
+            if flow["handler"] != item.domain or flow["context"].get("source") not in DISCOVERY_SOURCES:
+                continue
+            uid = flow["context"].get("unique_id")
+            if not isinstance(uid, str) or uid.casefold() != identity:
+                continue
+            if current is not None or flow["flow_id"] != item.flow_id:
+                return None
+            current = flow
+        return current if current and self.candidate(current, once=once) == item else None
+
     def snapshot(self, *, once: bool = False) -> Inventory:
         pending = [
             f for f in self.hass.config_entries.flow.async_progress()
@@ -341,7 +356,7 @@ class DiscoveryAPI(llm.API):
                     # Judge the device again by the rules of the first review. A
                     # second announcement, also in another letter case, may have
                     # arrived while an earlier device was being set up.
-                    if item not in self.snapshot(once=once).ready:
+                    if not self.recheck(item, once=once):
                         skipped += 1
                         continue
                     # Fence replays even on a timeout or caller cancellation.

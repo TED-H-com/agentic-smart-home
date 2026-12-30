@@ -378,6 +378,28 @@ async def verify(directory):
         with patch.object(flow, "async_progress", return_value=[observed, duplicate]):
             ambiguous = await call("scan_home", authorized)
             assert ambiguous["ready"] == 0 and ambiguous["manual"] == 2, ambiguous
+        from statistics import median
+        from time import perf_counter_ns
+
+        runtime = entry.runtime_data
+        focused = runtime.candidate(observed)
+        assert focused
+        crowd = [{**observed, "flow_id": f"test-{i}", "context": {
+            **observed["context"], "unique_id": f"unit-{i}"}} for i in range(511)]
+        with patch.object(flow, "async_progress", return_value=[*crowd, observed]):
+            full, one = [], []
+            for _ in range(21):
+                start = perf_counter_ns()
+                expected = runtime.snapshot().ready[focused]
+                middle = perf_counter_ns()
+                assert runtime.recheck(focused) == expected
+                full.append(middle - start)
+                one.append(perf_counter_ns() - middle)
+            print(f"512 flows / 21 samples, median µs: full={median(full)/1000:.1f} focused={median(one)/1000:.1f}")
+        shadow = {**duplicate, "context": {**observed["context"], "unique_id": focused.unique_id.swapcase()}}
+        for rows in ([observed, shadow], [shadow, observed], [], [observed, duplicate]):
+            with patch.object(flow, "async_progress", return_value=rows):
+                assert runtime.recheck(focused) is None and focused not in runtime.snapshot().ready
         # A second announcement can arrive after the batch was reviewed and
         # before this device is submitted.
         reviews = iter(([observed],))
