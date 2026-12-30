@@ -201,6 +201,31 @@ def run():
         guide.get_by_text("Cancelled.", exact=True).wait_for()
         assert call({"type": "agentic_discovery/guide", "action": "confirm", "ticket": "missing"})["status"] == "stale"
         print("PASS: native sidebar, single-device review, cancellation and stale ticket")
+        def choose_in_chat():
+            guide.get_by_role("button", name="Start local chat").click()
+            guide.get_by_role("button", name="List devices", exact=True).click()
+            guide.get_by_role("button", name="1 · IPP", exact=False).click()
+            guide.get_by_role("button", name="Approve listed devices").wait_for()
+
+        chat = {"type": "agentic_discovery/guide", "action": "chat", "language": "en"}
+        original = call({**chat, "text": "list printers"})
+        assert original["stage"] == "choose"
+        def select_reply():
+            return call({**chat, "text": "choose 1", "ticket": original["ticket"]})
+
+        assert select_reply()["stage"] == "one"
+        assert select_reply()["status"] == "expired"
+        choose_in_chat()
+        guide.get_by_role("button", name="Cancel request").click()
+        guide.get_by_text("Pending request cancelled.", exact=False).wait_for()
+        field = guide.get_by_role("textbox", name="Ask about a device or rule")
+        field.fill("confirm add")
+        field.press("Enter")
+        guide.get_by_text("No active request", exact=False).wait_for()
+        assert http.get(url, headers=headers).json()["data"]["verification"]["linked"] == 0
+        guide.get_by_role("button", name="Check status").click()
+        page.locator("agentic-home-guide[aria-busy=false]").wait_for()
+        print("PASS: local chat rejected repeated choice and confirmation after cancellation")
         saved = post(options + "/" + form["flow_id"], {"domains": ["ipp"]})
         assert saved["type"] == "create_entry"
         eligible = http.get(url, headers=headers).json()["data"]["discovery"]
@@ -218,8 +243,13 @@ def run():
         thread, proposal = ask("add approved devices")
         assert thread and "Add 1 (ipp)" in proposal, proposal
         assert http.get(url, headers=headers).json()["data"]["verification"]["linked"] == 0
-        _, outcome = ask("confirm add", thread)
-        assert "1 loaded" in outcome, outcome
+        _, cancelled = ask("cancel", thread)
+        assert "cancelled" in cancelled, cancelled
+        choose_in_chat()
+        guide.get_by_role("button", name="Approve listed devices").click()
+        guide.get_by_text("1 loaded", exact=False).first.wait_for()
+        page.locator("agentic-home-guide[aria-busy=false]").wait_for()
+        print("PASS: local sidebar approval used the native Assist agent")
         _, replay = ask("confirm add", thread)
         assert "No active request" in replay, replay
         verified = http.get(url, headers=headers).json()["data"]
