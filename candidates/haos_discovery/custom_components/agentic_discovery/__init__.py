@@ -115,6 +115,7 @@ class Inventory:
 @dataclass(kw_only=True)
 class DiscoveryAPI(llm.API):
     entry: ConfigEntry
+    reviews: dict[int, object] = field(default_factory=dict)
     attempted: set[str] = field(default_factory=set)
     submitted_devices: set[tuple[str, str]] = field(default_factory=set)
     busy: bool = False
@@ -487,6 +488,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry[DiscoveryAPI
     entry.runtime_data = api
     entry.async_on_unload(api.stopped.set)
     entry.async_on_unload(llm.async_register_api(hass, api))
+    if "frontend" in hass.config.components:
+        from .panel import register
+
+        await register(api)
     await hass.config_entries.async_forward_entry_setups(entry, [Platform.CONVERSATION])
     return True
 

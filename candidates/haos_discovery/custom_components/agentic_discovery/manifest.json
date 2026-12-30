@@ -1,6 +1,7 @@
 {
   "domain": "agentic_discovery",
   "name": "Agentic Home Discovery",
+  "after_dependencies": ["frontend"],
   "config_flow": true,
   "dependencies": ["conversation"],
   "documentation": "https://github.com/TED-H-com/agentic-smart-home#readme",
