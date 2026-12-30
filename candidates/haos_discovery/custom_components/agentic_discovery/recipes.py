@@ -68,3 +68,19 @@ def decode_rule(config: dict[str, Any]) -> tuple[dict[str, str], dict[str, str] 
     except (TypeError, ValueError, KeyError, RecursionError):
         return None
     return current, previous
+
+
+def replay(states: list[tuple[float, str]], times: list[float]) -> dict[str, int]:
+    """Linear merge of recorded light changes and hypothetical triggers, both chronological."""
+    index = 0
+    counts = {"eligible": 0, "skipped": 0, "unknown": 0}
+    for instant in times:
+        while index < len(states) and states[index][0] <= instant:
+            index += 1
+        if not index or states[index - 1][1] not in {"on", "off"}:
+            counts["unknown"] += 1
+        elif states[index - 1][1] == "off" and instant - states[index - 1][0] >= 60:
+            counts["eligible"] += 1
+        else:
+            counts["skipped"] += 1
+    return counts

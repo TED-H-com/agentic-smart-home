@@ -38,3 +38,8 @@ class Recipes(unittest.TestCase):
                 recipe("light.desk", "09:00", day)
         motion = recipe("light.desk", "binary_sensor.hall")
         self.assertEqual(compile_rule(motion)["triggers"][0]["from"], "off")
+
+    def test_replay_is_conservative_about_missing_history_and_recent_changes(self):
+        rows = [(100, "off"), (200, "on"), (210, "unavailable"), (225, "off")]
+        self.assertEqual(namespace["replay"](rows, [10, 159, 160, 200, 220, 225, 285]),
+                         {"eligible": 2, "skipped": 3, "unknown": 2})

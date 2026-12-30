@@ -78,6 +78,54 @@ def preview(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     return {"config": config, "references": automation.automations_with_entity(hass, light)}
 
 
+async def backtest(hass: HomeAssistant, light: str, when: str, on_date: str) -> dict[str, Any]:
+    """Opt-in. Read only the selected light and optional sensor for one day."""
+    from datetime import datetime, timedelta
+    from functools import partial
+
+    from homeassistant.components.recorder import get_instance, history
+    from homeassistant.helpers.sun import get_astral_event_date
+    from homeassistant.util import dt as dt_util
+
+    from .recipes import SENSOR, replay
+
+    end = dt_util.utcnow()
+    start = end - timedelta(hours=24)
+    ids = [light, when] if SENSOR.fullmatch(when) else [light]
+    fetch = partial(history.get_significant_states, hass, start, end, ids, no_attributes=True)
+    data = await get_instance(hass).async_add_executor_job(fetch)
+    rows = [(s.last_changed.timestamp(), s.state) for s in data.get(light, ()) if not isinstance(s, dict)]
+    if not rows:
+        return {"status": "empty"}
+    times = []
+    if len(ids) == 2:
+        last = None
+        for state in data.get(when, ()):
+            if isinstance(state, dict):
+                continue
+            if last == "off" and state.state == "on" and state.last_changed >= start:
+                times.append(state.last_changed.timestamp())
+            last = state.state
+        if last is None:
+            return {"status": "empty"}
+    else:
+        day = dt_util.as_local(start).date()
+        while day <= dt_util.as_local(end).date():
+            if when == "sunset":
+                instant = get_astral_event_date(hass, "sunset", day)
+            else:
+                local = datetime.combine(day, datetime.min.time(), tzinfo=dt_util.as_local(end).tzinfo)
+                hour, minute = map(int, when.split(":"))
+                wall = local.replace(hour=hour, minute=minute, second=0, microsecond=0)
+                instant = dt_util.as_utc(wall)
+                if dt_util.as_local(instant).hour != hour or wall.utcoffset() != wall.replace(fold=1).utcoffset():
+                    return {"status": "ambiguous"}
+            if instant and start <= instant < end and (not on_date or on_date == day.isoformat()):
+                times.append(instant.timestamp())
+            day += timedelta(days=1)
+    return {"status": "estimate", **replay(rows, times)}
+
+
 @websocket_api.websocket_command({
     probatio.Required("type"): "agentic_discovery/guide",
     probatio.Required("action"): str,
@@ -113,6 +161,12 @@ async def guide(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
 
         decoded = decode_rule(msg.get("before", {}))
         result = {"plan": decoded[0], "previous": decoded[1]} if decoded else {"status": "changed"}
+    elif action == "replay":
+        if "recorder" not in hass.config.components or "config" not in preview(hass, msg):
+            result = {"status": "empty"}
+        else:
+            result = await backtest(hass, msg["light"], msg["when"], msg.get("on_date", ""))
+            await api.check_access(context)
     elif action == "preview":
         result = preview(hass, msg)
     elif action == "refresh":

@@ -252,6 +252,14 @@ class AgenticGuide extends HTMLElement {
     const others = draft.references.filter(id => id !== prior?.entity);
     this.el(box,'p', t('Other direct references (dynamic targets may be missed): ','其他直接引用這盞燈的規則（可能漏掉動態目標） · ') +
       (others.map(id => this.label(id)).join(', ') || '—'));
+    const estimate = this.el(box, 'p');
+    this.button(box, t('Replay 24 hours of selected devices locally','本機試算所選裝置過去 24 小時'), async () => {
+      const r = await this.call('replay', args);
+      estimate.textContent = r.status !== 'estimate' ?
+        t('Not enough reliable history. No changes.', '歷史資料不足或時間不確定，沒有變更。') :
+        t('Estimated against recorded states only. Would turn on: ' + r.eligible + ', skip: ' + r.skipped + ', unknown: ' + r.unknown,
+          '按記錄狀態估算，不推演後續連鎖反應。可能開燈 ' + r.eligible + ' 次、略過 ' + r.skipped + ' 次、未知 ' + r.unknown + ' 次。');
+    });
     const details = this.el(box,'details');
     this.el(details,'summary',t('Native configuration','原生設定'));
     this.el(details,'pre',JSON.stringify(draft.config, null, 2)).style.whiteSpace = 'pre-wrap';
