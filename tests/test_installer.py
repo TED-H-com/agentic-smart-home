@@ -37,6 +37,7 @@ class Installer(unittest.TestCase):
 
     def test_upgrade_preserves_local_edit_and_previous(self):
         self.live.mkdir(parents=True)
+        self.live.parent.chmod(0o755)
         manifest = self.live / "manifest.json"
         old = json.dumps({"domain": app.DOMAIN, "version": "0.12.0"})
         manifest.write_text(old)
@@ -50,8 +51,33 @@ class Installer(unittest.TestCase):
         app.run(self.root, "restore")
         self.assertEqual(manifest.read_text(), old)
 
+    def test_interrupted_update_and_newer_version(self):
+        self.live.mkdir(parents=True)
+        self.live.parent.chmod(0o755)
+        manifest = self.live / "manifest.json"
+        manifest.write_text(json.dumps({"domain": app.DOMAIN, "version": "1000.0.0"}))
+        with self.assertRaises(ValueError):
+            app.run(self.root, "install")
+        self.fetch.assert_not_called()
+        older = json.dumps({"domain": app.DOMAIN, "version": "0.1.0"})
+        manifest.write_text(older)
+        app.run(self.root, "install")
+        self.live.rename(self.root / "interrupted")
+        self.assertIn("Interrupted", app.run(self.root, "check"))
+        app.run(self.root, "restore")
+        self.assertEqual(manifest.read_text(), older)
+
+    def test_refuse_existing_shared_parent_without_modifying_it(self):
+        self.live.parent.mkdir()
+        self.live.parent.chmod(0o775)
+        with self.assertRaises(SystemExit):
+            app.run(self.root, "install")
+        self.assertEqual(self.live.parent.stat().st_mode & 0o777, 0o775)
+        self.assertFalse(self.live.exists())
+
     def test_failed_swap_keeps_old_version(self):
         self.live.mkdir(parents=True)
+        self.live.parent.chmod(0o755)
         manifest = self.live / "manifest.json"
         old = json.dumps({"domain": app.DOMAIN})
         manifest.write_text(old)
