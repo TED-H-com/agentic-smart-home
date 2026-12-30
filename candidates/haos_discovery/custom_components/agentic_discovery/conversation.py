@@ -156,6 +156,10 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
             if self._turns.get(key) is turn:
                 del self._turns[key]
         text = request.text.strip().casefold()
+        if why := re.fullmatch(r"(?:explain |檢查規則\s*|解釋規則\s*)(.{1,255})", text):
+            info = await api.explain(why[1].strip(), zh)
+            await api.check_access(context)
+            return info["message"]
         show = text in {"list devices", "choose a device", "選一台", "列出裝置"}
         pick = re.fullmatch(r"(?:choose |select |選擇第?|選第?)([1-9][0-9]?)台?", text)
         if show or pick:

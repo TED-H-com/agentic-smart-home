@@ -400,6 +400,40 @@ class DiscoveryAPI(llm.API):
                 )
         return {"loaded": loaded, "unloaded": unloaded, "linked": len(linked)}
 
+    async def explain(self, query: str, zh: bool) -> dict[str, str]:
+        """Return recent outcomes, never raw trace variables or driver errors."""
+        from homeassistant.components.trace.util import async_list_traces
+
+        from .explain import MESSAGES, outcome
+
+        choices = [s for s in self.hass.states.async_all("automation")
+                   if query.casefold() in {s.entity_id.casefold(), s.name.casefold()}]
+        if len(choices) != 1:
+            return {"message": "請在 Agentic Home 選擇一條規則。" if zh else "Select a unique rule in Agentic Home."}
+        state = choices[0]
+        key = state.attributes.get("id")
+        messages = []
+        if state.state != "on":
+            messages.append(MESSAGES["disabled" if state.state == "off" else "unavailable"][int(zh)])
+        traces = []
+        if key and "trace" in self.hass.config.components:
+            traces = await async_list_traces(self.hass, "automation", f"automation.{key}")
+        if not traces:
+            messages.append(MESSAGES["missing"][int(zh)])
+        # Keep separate recent events for different sources. Never substitute
+        # a successful remote-control branch for a broken motion trigger.
+        sources: dict[str, int] = {}
+        for trace in sorted(traces, key=lambda x: str(x["timestamp"]["start"]), reverse=True)[:5]:
+            start = trace["timestamp"]["start"]
+            source = str(trace.get("trigger") or "")
+            number = sources.setdefault(source, len(sources) + 1)
+            tag = (f"來源 {number}" if zh else f"Source {number}") if source else "—"
+            step = str(trace.get("last_step") or "").split("/")[0]
+            if step not in {"condition", "trigger", "action"}:
+                step = "—"
+            messages.append(f"{start} · {tag} · {step} · {MESSAGES[outcome(trace)][int(zh)]}")
+        return {"message": "\n".join(messages), "id": str(key or "")}
+
     def protocols(self) -> JsonObjectType:
         """Distinguish installed integrations from live scanners and advertised devices."""
         protocols: JsonObjectType = {}

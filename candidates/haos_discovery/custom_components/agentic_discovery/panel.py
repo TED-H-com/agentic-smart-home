@@ -129,6 +129,8 @@ async def backtest(hass: HomeAssistant, light: str, when: str, on_date: str) -> 
 @websocket_api.websocket_command({
     probatio.Required("type"): "agentic_discovery/guide",
     probatio.Required("action"): str,
+    probatio.Optional("rule"): str,
+    probatio.Optional("language"): str,
     probatio.Optional("ticket"): str,
     probatio.Optional("light"): str,
     probatio.Optional("when"): str,
@@ -156,6 +158,9 @@ async def guide(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
             "supported": supported(), "counts": api.verification(linked),
             "linked": sorted(linked), "protocols": api.protocols(),
         }
+    elif action == "explain":
+        result = await api.explain(msg.get("rule", ""), msg.get("language", "").startswith("zh"))
+        await api.check_access(context)
     elif action == "decode":
         from .recipes import decode_rule
 

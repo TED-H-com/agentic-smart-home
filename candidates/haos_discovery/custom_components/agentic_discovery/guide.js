@@ -116,8 +116,33 @@ class AgenticGuide extends HTMLElement {
       '已載入 ' + data.counts.loaded + ' 筆 · 關聯裝置 ' + data.counts.linked + ' 台'));
     this.rooms(data, status);
     this.lighting(data);
+    this.diagnostics();
     if (data.supported) this.library();
     this.pairing(data.protocols);
+  }
+
+  diagnostics() {
+    const t = this.t;
+    const rules = Object.keys(this.ha.states).filter(id => id.startsWith('automation.'));
+    const box = this.card(t('Why did it run?', '為什麼沒照預期執行？'),
+      t('Inspect up to five recent events. Runs are separate from the actual device response.',
+        '查看最近五筆紀錄。流程結束仍需核對設備是否回應。'));
+    if (!rules.length) {
+      this.el(box, 'p', t('No loaded automations yet.', '尚無已載入的自動化。'));
+      return;
+    }
+    const select = this.select(box,t('Rule','規則'),rules.map(id => [id,this.label(id)]));
+    const output = this.el(box, 'div');
+    output.style.whiteSpace = 'pre-line';
+    select.onchange = () => output.replaceChildren();
+    this.button(box,t('Explain runs','查看執行原因'), async () => {
+      const rule = select.value;
+      const info = await this.call('explain', {rule, language:this.ha.language});
+      if (rule !== select.value) return;
+      output.textContent = info.message;
+      if (info.id) this.el(output,'a',t('Open traces','原生執行紀錄')).href =
+        '/config/automation/trace/' + encodeURIComponent(info.id);
+    });
   }
 
   library() {
