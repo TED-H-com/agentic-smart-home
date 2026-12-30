@@ -115,7 +115,124 @@ class AgenticGuide extends HTMLElement {
       data.counts.loaded + ' integrations loaded · ' + data.counts.linked + ' linked devices',
       '已載入 ' + data.counts.loaded + ' 筆 · 關聯裝置 ' + data.counts.linked + ' 台'));
     this.rooms(data, status);
+    this.lighting(data);
     this.pairing(data.protocols);
+  }
+
+  label(id) {
+    const name = this.ha.states[id]?.attributes.friendly_name;
+    return name ? name + ' · ' + id : id;
+  }
+
+  area(id) {
+    const entity = this.ha.entities[id];
+    return entity?.area_id || this.ha.devices[entity?.device_id]?.area_id;
+  }
+
+  lighting(data) {
+    const t = this.t;
+    const lights = Object.keys(this.ha.states).filter(id => id.startsWith('light.') &&
+      this.ha.entities[id]?.device_id && ['on','off'].includes(this.ha.states[id].state));
+    const card = this.card(t('First automation', '第一條自動化'));
+    if (!data.supported || !this.ha.services.automation) {
+      this.el(card, 'p', t('Requires a supported Core and enabled Automations.', '需要已驗證的 Core 與啟用的自動化整合。'));
+      return;
+    }
+    if (!lights.length) {
+      this.el(card, 'p', t('Connect a light with a device ID first. No history needed.', '先連上一盞已登錄的燈，不需要歷史資料。'));
+      return;
+    }
+    const light = this.select(card, t('Light','燈具'), lights.map(id => [id, this.label(id)]));
+    const editor = this.el(card, 'div');
+    const update = () => {
+      editor.replaceChildren();
+      this.edit(editor, light.value);
+    };
+    light.onchange = update;
+    update();
+  }
+
+  edit(box, light, prior = null) {
+    const t = this.t;
+    const area = this.area(light);
+    const sensors = area ? Object.entries(this.ha.states).filter(([id, s]) =>
+      id.startsWith('binary_sensor.') && area === this.area(id) &&
+      ['motion','occupancy'].includes(s.attributes.device_class) && ['off','on'].includes(s.state)) : [];
+    const options = [['sunset', t('At sunset','日落')], ['clock', t('At a time','每天定時')],
+      ['once', t('On one date','只做一次')], ...sensors.map(([id]) => [id, this.label(id)])];
+    if (sensors.length) options.unshift(options.pop());
+    const trigger = this.select(box, t('Turn on','開燈時機'), options);
+    const clock = this.el(box,'input');
+    clock.type = 'time';
+    clock.setAttribute('aria-label', t('Local time','當地時間'));
+    clock.value = '18:00';
+    const day = this.el(box,'input');
+    day.type = 'date';
+    day.setAttribute('aria-label', t('Local date','當地日期'));
+    trigger.onchange = () => {
+      clock.hidden = !['clock','once'].includes(trigger.value);
+      day.hidden = trigger.value !== 'once';
+    };
+    trigger.onchange();
+    this.button(box, t('Preview only','先試算'), () => {
+      if ((!clock.hidden && !clock.value) || (!day.hidden && !day.value)) return t('Pick a date and time.', '請選擇日期與時間。');
+      return this.preview({light, when: clock.hidden ? trigger.value : clock.value, on_date: day.hidden ? '' : day.value}, prior);
+    }, true);
+  }
+
+  async preview(plan, prior = null) {
+    const t = this.t;
+    const args = {light:plan.light, when:plan.when, on_date:plan.on_date};
+    if (prior) args.before = prior.config;
+    const draft = await this.call('preview', args);
+    if (!draft.config) return t('Not eligible. Verify the light, date and automation setup.', '無法試算，請檢查燈具、日期與自動化設定。');
+    const when = plan.when === 'sunset' ? t('Sunset','日落') : this.label(plan.when);
+    this.body.replaceChildren();
+    const box = this.card(t('Simulation · no device calls','試算 · 未操作任何裝置'),
+      [plan.on_date, when, '→', this.label(plan.light)].filter(Boolean).join(' '));
+    this.el(box,'p',t('Example: if the light has been off for at least 60 seconds, turn it on. Otherwise skip. This never turns it off.',
+      '示例事件發生時，燈已關閉至少 60 秒才開燈。已開啟或剛關燈則略過。這條規則不會關燈。'));
+    const others = draft.references.filter(id => id !== prior?.entity);
+    this.el(box,'p', t('Other direct references (dynamic targets may be missed): ','其他直接引用這盞燈的規則（可能漏掉動態目標） · ') +
+      (others.map(id => this.label(id)).join(', ') || '—'));
+    const details = this.el(box,'details');
+    this.el(details,'summary',t('Native configuration','原生設定'));
+    this.el(details,'pre',JSON.stringify(draft.config, null, 2)).style.whiteSpace = 'pre-wrap';
+    this.back(box);
+    const expires = Date.now() + 90000;
+    this.button(box, t('Save and enable in HA','儲存並在 HA 啟用'), async () => {
+      if (Date.now() > expires) { await this.home(); return t('Preview expired.', '試算已逾時。'); }
+      const fresh = await this.call('preview', args);
+      if (JSON.stringify(draft) !== JSON.stringify(fresh)) {
+        await this.home();
+        return t('Devices or rules changed. Review again.', '裝置或規則有變，請重新試算。');
+      }
+      const id = prior?.config.id || 'agentic_' + Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
+      const path = 'config/automation/config/' + id;
+      if (prior && !this.same(await this.ha.callApi('GET',path), prior.config)) {
+        await this.home();
+        return t('Edited elsewhere. Nothing saved.', '設定已被修改，沒有儲存。');
+      }
+      this.body.replaceChildren();
+      await this.ha.callApi('POST', path, draft.config);
+      const saved = await this.ha.callApi('GET', path);
+      const verified = this.same(saved, {id, ...draft.config});
+      for (let i = 0; i < 24 && !this.findRule(id); i++) await new Promise(resolve => setTimeout(resolve,250));
+      const loaded = this.findRule(id);
+      await this.home();
+      return verified && loaded?.state === 'on' ? t('Saved and enabled.', '已儲存並啟用。') :
+        t('Check the saved rule under Automations before retrying.', '請先在自動化中核對儲存與啟用狀態，切勿重送。');
+    }, true);
+  }
+
+  findRule(id) {
+    return Object.values(this.ha.states).find(s => s.entity_id.startsWith('automation.') && s.attributes.id === id);
+  }
+
+  same(a,b) {
+    if (a === b) return true;
+    if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
+    return Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(k => Object.hasOwn(b,k) && this.same(a[k],b[k]));
   }
 
   pairing(protocols) {

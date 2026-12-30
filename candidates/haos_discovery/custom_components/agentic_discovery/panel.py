@@ -43,10 +43,49 @@ async def register(api: DiscoveryAPI) -> None:
     api.entry.async_on_unload(lambda: frontend.async_remove_panel(hass, PATH))
 
 
+def preview(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    """No write capability. Validate concrete targets rather than accepting YAML."""
+    from homeassistant.components import automation
+    from homeassistant.helpers import entity_registry as er
+
+    from .recipes import SENSOR, compile_rule, decode_rule, recipe
+
+    try:
+        light = msg["light"]
+        when = msg["when"]
+        entity = er.async_get(hass).async_get(light)
+        if not entity or not entity.device_id or entity.entity_id != light:
+            return {"status": "missing"}
+        plan = recipe(light, when, msg.get("on_date", ""), entity.device_id)
+        if not supported() or "automation" not in hass.config.components:
+            return {"status": "unsupported"}
+        if not (state := hass.states.get(light)) or state.state not in {"off", "on"}:
+            return {"status": "missing"}
+        if SENSOR.fullmatch(when) and (
+            not (sensor := hass.states.get(when)) or sensor.state not in {"off", "on"}
+            or sensor.attributes.get("device_class") not in {"motion", "occupancy"}
+        ):
+            return {"status": "missing"}
+        previous = None
+        if "before" in msg:
+            decoded = decode_rule(msg["before"])
+            if not decoded:
+                return {"status": "changed"}
+            previous = decoded[0]
+        config = compile_rule(plan, previous)
+    except (TypeError, KeyError, ValueError):
+        return {"status": "invalid"}
+    return {"config": config, "references": automation.automations_with_entity(hass, light)}
+
+
 @websocket_api.websocket_command({
     probatio.Required("type"): "agentic_discovery/guide",
     probatio.Required("action"): str,
     probatio.Optional("ticket"): str,
+    probatio.Optional("light"): str,
+    probatio.Optional("when"): str,
+    probatio.Optional("on_date"): str,
+    probatio.Optional("before"): dict,
 })
 @websocket_api.require_admin
 @websocket_api.async_response
@@ -69,6 +108,8 @@ async def guide(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
             "supported": supported(), "counts": api.verification(linked),
             "linked": sorted(linked), "protocols": api.protocols(),
         }
+    elif action == "preview":
+        result = preview(hass, msg)
     elif action == "refresh":
         result = {"status": await api.refresh(context)}
     elif action == "review":
