@@ -1,0 +1,17 @@
+{
+  "version": "0.12.5",
+  "files": {
+    "__init__.py": "dbd140a6cd7a6cf3fd7638320df3f0aebe180754d67ad0c8d225fda696ef09c9",
+    "config_flow.py": "e6da53d5cc2a9d10f9a3a398b781d46eed217065b5d86ac790d5d00704f86159",
+    "conversation.py": "7a723e2e5f8cec782c179ef2dc2833c14041acd4136cef775ea26fd3269e297b",
+    "diagnostics.py": "b4e06a9a1ee1dc05f5a8d534b094ad192e0460081869085023232da331413bcd",
+    "explain.py": "f8d433f1988ad64057827a70669c42e39164660312e4d6ed4bde4066c0355abf",
+    "guide.js": "f775810fed55304c351a6b9b47f55a7bd12091281355a9bc4da8cacab5609533",
+    "intents.py": "cc70872acf462f8c5ef9551e2df6626dab4ec24a1dfbee7448281b5e635ebf2e",
+    "manifest.json": "b6d717b45c2d77f9fbeb886fbe08eadfe3e232aa83c1bd20183e95481b36ce1a",
+    "panel.py": "152bf6f630d25ef2d356728f9a4af6fd82e23b461c204ef6752b1bce879934cb",
+    "recipes.py": "8de752e3324266ac0b7b33b88c7e8d90ecaae3a9fd86850a4eb944ade50279ac",
+    "translations/en.json": "f98f6d481c2b20e6edab629b3662a27c448ac21238fcaaa5119e139c9d584081",
+    "translations/zh-Hant.json": "788efe90f0d8170aaa12e50f51f71844d0e2a4734268fe36a8a816d5b56b6b2e"
+  }
+}
