@@ -46,6 +46,7 @@ async def register(api: DiscoveryAPI) -> None:
 def preview(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     """No write capability. Validate concrete targets rather than accepting YAML."""
     from homeassistant.components import automation
+    from homeassistant.components.automation.const import DATA_COMPONENT
     from homeassistant.helpers import entity_registry as er
 
     from .recipes import SENSOR, compile_rule, decode_rule, recipe
@@ -75,7 +76,13 @@ def preview(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
         config = compile_rule(plan, previous)
     except (TypeError, KeyError, ValueError):
         return {"status": "invalid"}
-    return {"config": config, "references": automation.automations_with_entity(hass, light)}
+    references = sorted(automation.automations_with_entity(hass, light))
+    for entity_id in references:
+        entity_rule = hass.data[DATA_COMPONENT].get_entity(entity_id)
+        raw = getattr(entity_rule, "raw_config", None)
+        if isinstance(raw, dict) and (existing := decode_rule(raw)) and existing[0] == plan:
+            return {"status": "duplicate", "entity": entity_id}
+    return {"config": config, "references": references}
 
 
 async def backtest(hass: HomeAssistant, light: str, when: str, on_date: str) -> dict[str, Any]:
@@ -183,8 +190,23 @@ async def guide(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
         else:
             result = await backtest(hass, msg["light"], msg["when"], msg.get("on_date", ""))
             await api.check_access(context)
-    elif action == "preview":
+    elif action in {"preview", "reserve"}:
         result = preview(hass, msg)
+        if action == "reserve" and "config" in result:
+            # Serialise sidebar saves per light across tabs. If a browser
+            # vanishes during POST, allow time for HA to reload its config.
+            now = monotonic()
+            api.saves = {k: v for k, v in api.saves.items() if v[0] > now}
+            if msg["light"] in api.saves or len(api.saves) >= 32:
+                result = {"status": "busy"}
+            else:
+                result["ticket"] = ticket = token_urlsafe(24)
+                api.saves[msg["light"]] = (now + 90, ticket)
+    elif action == "release":
+        key = msg.get("light", "")
+        if (lease := api.saves.get(key)) and lease[1] == msg.get("ticket"):
+            del api.saves[key]
+        result = {"status": "done"}
     elif action == "refresh":
         result = {"status": await api.refresh(context)}
     elif action == "review":

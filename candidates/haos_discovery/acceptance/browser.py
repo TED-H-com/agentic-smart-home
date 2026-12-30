@@ -270,6 +270,15 @@ def run():
         assert rule["state"] == "on"
         print("PASS: preview made no changes, confirmed light rule loaded into native HA")
         light = rule["attributes"]["friendly_name"].split(" · ")[1]
+        def request(action, **args):
+            return call({"type": "agentic_discovery/guide", "action": action, "light": light, **args})
+
+        assert request("preview", when="18:05").get("status") == "duplicate"
+        lease = request("reserve", when="19:07")["ticket"]
+        request("release", ticket="stale")
+        assert request("reserve", when="19:07")["status"] == "busy"
+        request("release", ticket=lease)
+        print("PASS: duplicate rule and overlapping sidebar saves refused")
         post("services/light/turn_on", {"entity_id": light})
         post("services/automation/trigger", {"entity_id": rule["entity_id"], "skip_condition": False})
         guide.get_by_role("combobox", name="Rule", exact=True).select_option(rule["entity_id"])

@@ -56,7 +56,10 @@ class AgenticGuide extends HTMLElement {
   button(box, label, work, primary = false) {
     const button = this.el(box, 'button', label);
     if (primary) button.className = 'primary';
-    button.onclick = () => this.run(work);
+    const view = this.epoch;
+    button.onclick = () => {
+      if (this.epoch === view && button.isConnected) this.run(work);
+    };
   }
 
   async run(work) {
@@ -83,9 +86,20 @@ class AgenticGuide extends HTMLElement {
     }
   }
 
-  async call(action, args = {}) {
+  async wait() {
     const epoch = this.epoch;
-    const reply = await this.ha.callWS({type: 'agentic_discovery/guide', action, ...args});
+    await new Promise(resolve => setTimeout(resolve, 200));
+    if (!epoch || epoch !== this.epoch) throw Error('View changed');
+  }
+
+  async call(action, args = {}) {
+    return this.native('callWS', {type: 'agentic_discovery/guide', action, ...args});
+  }
+
+  async native(method, ...args) {
+    const epoch = this.epoch;
+    if (!epoch || !this.isConnected) throw Error('View closed');
+    const reply = await this.ha[method](...args);
     if (!epoch || epoch !== this.epoch) throw Error('View changed');
     return reply;
   }
@@ -175,7 +189,7 @@ class AgenticGuide extends HTMLElement {
     const t = this.t;
     const id = state.attributes.id;
     const path = 'config/automation/config/' + id;
-    const config = await this.ha.callApi('GET', path);
+    const config = await this.native('callApi', 'GET', path);
     const {plan, previous} = await this.call('decode', {before: config});
     if (!plan || config.id !== id) return t('Edited outside Agentic Home. Use the native editor.', '這條規則已由外部修改，請用原生編輯器。');
     const prior = {config, entity:state.entity_id};
@@ -187,19 +201,19 @@ class AgenticGuide extends HTMLElement {
     const change = async operation => {
       const current = this.findRule(id);
       if (!current || current.entity_id !== state.entity_id || current.state !== state.state ||
-          !this.same(await this.ha.callApi('GET', path), config) || !(await this.call('list')).supported) {
+          !this.same(await this.native('callApi', 'GET', path), config) || !(await this.call('list')).supported) {
         await this.home();
         return t('Changed elsewhere. Review again.', '狀態已變更，請重新核對。');
       }
       if (operation === 'delete') {
         if (!window.confirm(t('Remove only this automation?','只移除這條自動化？'))) return;
-        await this.ha.callApi('DELETE',path);
+        await this.native('callApi', 'DELETE',path);
       } else {
-        await this.ha.callService('automation', operation, {entity_id:state.entity_id});
+        await this.native('callService', 'automation', operation, {entity_id:state.entity_id});
       }
       const done = () => operation === 'delete' ? !this.findRule(id) :
         this.findRule(id)?.state === (enabled ? 'off' : 'on');
-      for (let i = 0; i < 20 && !done(); i++) await new Promise(resolve => setTimeout(resolve, 200));
+      for (let i = 0; i < 20 && !done(); i++) await this.wait();
       await this.home();
       return done() ? t('Change verified.', '變更已核對。') : t('Check Automations.', '請核對原生自動化。');
     };
@@ -281,6 +295,7 @@ class AgenticGuide extends HTMLElement {
     const args = {light:plan.light, when:plan.when, on_date:plan.on_date};
     if (prior) args.before = prior.config;
     const draft = await this.call('preview', args);
+    if (draft.status === 'duplicate') return t('Already saved. Open My light rules.', '規則已存在，請查看我的燈光規則。');
     if (!draft.config) return t('Not eligible. Verify the light, date and automation setup.', '無法試算，請檢查燈具、日期與自動化設定。');
     const when = plan.when === 'sunset' ? t('Sunset','日落') : this.label(plan.when);
     this.body.replaceChildren();
@@ -306,23 +321,32 @@ class AgenticGuide extends HTMLElement {
     const expires = Date.now() + 90000;
     this.button(box, t('Save and enable in HA','儲存並在 HA 啟用'), async () => {
       if (Date.now() > expires) { await this.home(); return t('Preview expired.', '試算已逾時。'); }
-      const fresh = await this.call('preview', args);
-      if (JSON.stringify(draft) !== JSON.stringify(fresh)) {
+      const {ticket, ...fresh} = await this.call('reserve', args);
+      const release = () => this.call('release', {ticket,light:plan.light});
+      if (!ticket || !this.same(draft,fresh)) {
+        if (ticket) await release();
         await this.home();
         return t('Devices or rules changed. Review again.', '裝置或規則有變，請重新試算。');
       }
       const id = prior?.config.id || 'agentic_' + Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
       const path = 'config/automation/config/' + id;
-      if (prior && (!this.same(await this.ha.callApi('GET',path), prior.config) || this.findRule(id)?.state !== 'on')) {
+      if (prior && (!this.same(await this.native('callApi', 'GET',path), prior.config) || this.findRule(id)?.state !== 'on')) {
         await this.home();
+        await release();
         return t('Edited elsewhere. Nothing saved.', '設定已被修改，沒有儲存。');
       }
+      if (Date.now() > expires) {
+        await release();
+        await this.home();
+        return t('Preview expired.', '試算已逾時。');
+      }
       this.body.replaceChildren();
-      await this.ha.callApi('POST', path, draft.config);
-      const saved = await this.ha.callApi('GET', path);
+      await this.native('callApi', 'POST', path, draft.config);
+      const saved = await this.native('callApi', 'GET', path);
       const verified = this.same(saved, {id, ...draft.config});
-      for (let i = 0; i < 24 && !this.findRule(id); i++) await new Promise(resolve => setTimeout(resolve,250));
+      for (let i = 0; i < 24 && !this.findRule(id); i++) await this.wait();
       const loaded = this.findRule(id);
+      if (verified && loaded) await release();
       await this.home();
       return verified && loaded?.state === 'on' ? t('Saved and enabled.', '已儲存並啟用。') :
         t('Check the saved rule under Automations before retrying.', '請先在自動化中核對儲存與啟用狀態，切勿重送。');
@@ -405,8 +429,8 @@ class AgenticGuide extends HTMLElement {
           await this.home();
           return t('Device changed. Review again.', '裝置有變更，請重新核對。');
         }
-        await this.ha.callWS({type:'config/device_registry/update', device_id:id, area_id:desired});
-        const check = await this.ha.callWS({type:'config/device_registry/list'});
+        await this.native('callWS', {type:'config/device_registry/update', device_id:id, area_id:desired});
+        const check = await this.native('callWS', {type:'config/device_registry/list'});
         await this.home();
         return check.some(d => d.id === id && d.area_id === desired)
           ? t('Room verified.', '已核對房間。') : t('Check the room again.', '請重新核對房間。');
