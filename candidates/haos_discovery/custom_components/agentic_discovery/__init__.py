@@ -380,10 +380,10 @@ class DiscoveryAPI(llm.API):
             return "offline"
         return "requested"
 
-    def verification(self) -> dict[str, int]:
+    def verification(self, device_ids: set[str] | None = None) -> dict[str, int]:
         """Check Core's registry after setup without reading household state."""
         registry = device_registry.async_get(self.hass)
-        linked: set[str] = set()
+        linked: set[str] = set() if device_ids is None else device_ids
         loaded = unloaded = 0
         for domain in (*RULES, "zha", "matter", "bluetooth"):
             for entry in self.hass.config_entries.async_entries(domain, include_ignore=False):

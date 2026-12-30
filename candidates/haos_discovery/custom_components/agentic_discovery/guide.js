@@ -111,9 +111,86 @@ class AgenticGuide extends HTMLElement {
       return t('Search requested.', '已要求探索。');
     });
     this.back(list);
-    this.card(t('Connection status', '連線狀態'), t(
+    const status = this.card(t('Connection status', '連線狀態'), t(
       data.counts.loaded + ' integrations loaded · ' + data.counts.linked + ' linked devices',
       '已載入 ' + data.counts.loaded + ' 筆 · 關聯裝置 ' + data.counts.linked + ' 台'));
+    this.rooms(data, status);
+    this.pairing(data.protocols);
+  }
+
+  pairing(protocols) {
+    const t = this.t;
+    const box = this.card(t('Pair with Home Assistant · Preview', '使用 Home Assistant 配對 · Preview'),
+      t('Keep pairing codes in the native pairing screen. Return here to check the result.',
+        '只在原生配對畫面輸入配對碼。完成後回到這裡核對結果。'));
+    for (const [key, title, path, ready, waiting] of [
+      ['matter', 'Matter', '/config/matter/add', t('Scan the QR code in the phone app.', '在手機 App 掃描 QR 碼。'), t('Set up Matter first.', '請先設定 Matter。')],
+      ['zha', 'Zigbee', '/config/zha/add', t('Start pairing, then press the device button.', '開始配對，再按下裝置配對鍵。'), t('Connect the coordinator first.', '請先接上協調器並設定 ZHA。')],
+      ['bluetooth', 'Bluetooth', '/config/integrations/integration/bluetooth', t('Put the device in pairing mode.', '讓裝置進入配對模式。'), t('Check the adapter or proxy.', '請檢查藍牙介面或代理。')]
+    ]) {
+      const active = key === 'bluetooth' ? protocols[key].scanners : protocols[key].loaded;
+      const row = this.el(box, 'div');
+      this.el(row, 'a', title).href = active ? path : '/config/integrations/integration/' + key;
+      this.el(row, 'span', active ? ready : waiting);
+    }
+    this.el(box, 'a', t('Finish manual setup', '完成手動設定')).href = '/config/integrations';
+  }
+
+  select(box, title, items) {
+    const label = this.el(box, 'label', title + ' ');
+    const select = this.el(label, 'select');
+    for (const [value, text] of items) this.el(select, 'option', text).value = value;
+    return select;
+  }
+
+  rooms(data, box) {
+    const t = this.t;
+    const areas = Object.values(this.ha.areas || {});
+    const devices = new Set(data.linked);
+    const first = new Map();
+    for (const [id, entity] of Object.entries(this.ha.entities || {})) {
+      if (devices.has(entity.device_id) && this.ha.states[id] && !entity.entity_category) {
+        const values = first.get(entity.device_id) || [];
+        values.push(this.ha.states[id]);
+        first.set(entity.device_id, values);
+      }
+    }
+    for (const id of devices) {
+      const device = this.ha.devices[id];
+      if (!device) continue;
+      const row = this.el(box, 'details');
+      const name = device.name_by_user || device.name || device.model || id.slice(-6);
+      const area = this.ha.areas[device.area_id]?.name || t('No room', '未指定房間');
+      this.el(row, 'summary', name + ' · ' + area);
+      const states = first.get(id) || [];
+      for (const state of states.slice(0, 8)) {
+        this.el(row, 'p', (state.attributes.friendly_name || state.entity_id) + ' · ' +
+          state.state + ' · ' + new Date(state.last_updated).toLocaleString(this.ha.language));
+      }
+      if (!states.length) this.el(row, 'p', t('No state reported yet.', '尚未收到狀態。'));
+      this.el(row, 'a', t('Open device', '查看裝置')).href = '/config/devices/device/' + encodeURIComponent(id);
+      if (!data.supported) continue;
+      const select = this.select(row, t('Room', '房間'),
+        [['', t('Unassigned', '不指定')], ...areas.map(a => [a.area_id, a.name])]);
+      select.value = device.area_id || '';
+      this.button(row, t('Save room', '儲存房間'), async () => {
+        const desired = select.value || null;
+        if (!window.confirm(name + ' · ' + area + ' → ' + select.selectedOptions[0].textContent +
+          t(' — Room automations may be affected. Continue?', '。可能影響房間自動化，確定變更？'))) return;
+        const fresh = await this.call('list');
+        if (!fresh.supported || !fresh.linked.includes(id) ||
+            this.ha.devices[id]?.area_id !== device.area_id) {
+          await this.home();
+          return t('Device changed. Review again.', '裝置有變更，請重新核對。');
+        }
+        await this.ha.callWS({type:'config/device_registry/update', device_id:id, area_id:desired});
+        const check = await this.ha.callWS({type:'config/device_registry/list'});
+        await this.home();
+        return check.some(d => d.id === id && d.area_id === desired)
+          ? t('Room verified.', '已核對房間。') : t('Check the room again.', '請重新核對房間。');
+      });
+    }
+    this.el(box,'a',t('Manage rooms','管理房間')).href = '/config/areas';
   }
 
   async review(ticket) {

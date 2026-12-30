@@ -62,10 +62,12 @@ async def guide(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
     action = msg["action"]
     result: dict[str, Any]
     if action == "list":
+        linked: set[str] = set()
         result = {
             "devices": [{"id": item.flow_id, "label": item.label(info)}
                         for item, info in api.snapshot(once=True).ready.items()],
-            "supported": supported(), "counts": api.verification(),
+            "supported": supported(), "counts": api.verification(linked),
+            "linked": sorted(linked), "protocols": api.protocols(),
         }
     elif action == "refresh":
         result = {"status": await api.refresh(context)}
