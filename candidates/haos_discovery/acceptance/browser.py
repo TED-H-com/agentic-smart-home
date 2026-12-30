@@ -288,6 +288,8 @@ def run():
         guide.get_by_text("a condition blocked", exact=False).wait_for()
         _, evidence = ask("explain " + rule["entity_id"])
         assert "a condition blocked" in evidence, evidence
+        _, detail = ask(f"why didn't {light} turn on?")
+        assert rule["entity_id"] in detail and "a condition blocked" in detail, detail
         print("PASS: real condition trace on simulated light explained in panel and Assist")
 
         def click_rule():

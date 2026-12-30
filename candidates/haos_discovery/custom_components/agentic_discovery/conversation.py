@@ -156,6 +156,10 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
             if self._turns.get(key) is turn:
                 del self._turns[key]
         text = request.text.strip().casefold()
+        if light := re.fullmatch(r"(?:why (?:didn't |did not )?(.{1,180}?) (?:turn on|light up)|(?:昨晚)?(.{1,180}?)(?:怎麼沒亮|為什麼沒亮))[?？]?", text):
+            light_report = await api.explain_light((light[1] or light[2]).strip(), zh)
+            await api.check_access(context)
+            return light_report
         if why := re.fullmatch(r"(?:explain |檢查規則\s*|解釋規則\s*)(.{1,255})", text):
             info = await api.explain(why[1].strip(), zh)
             await api.check_access(context)

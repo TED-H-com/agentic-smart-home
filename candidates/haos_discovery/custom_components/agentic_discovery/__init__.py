@@ -482,6 +482,26 @@ class DiscoveryAPI(llm.API):
                 )
         return {"loaded": loaded, "unloaded": unloaded, "linked": len(linked)}
 
+    async def explain_light(self, query: str, zh: bool) -> str:
+        """Resolve an exact light. Direct references are clues, never proof of cause."""
+        from homeassistant.components.automation import automations_with_entity
+
+        lights = [s for s in self.hass.states.async_all("light")
+                  if query.casefold() in {s.entity_id.casefold(), s.name.casefold()}]
+        if len(lights) != 1:
+            return "請提供唯一燈具名稱或 light. 開頭的 ID。" if zh else "Use a unique light name or light. ID."
+        light = lights[0]
+        references = sorted(automations_with_entity(self.hass, light.entity_id))
+        header = (f"{light.entity_id} 目前狀態 {light.state}。找到 {len(references)} 條直接引用，最多列三條。"
+                  "動態目標可能漏列，請核對執行時間與燈具回報。" if zh else
+                  f"{light.entity_id} now {light.state}. {len(references)} direct references, showing up to three. "
+                  "Dynamic targets may be missed. Compare times with the light history.")
+        messages = [header]
+        for rule in references[:3]:
+            info = await self.explain(rule, zh)
+            messages.append(rule + " · " + info["message"])
+        return "\n".join(messages)
+
     async def explain(self, query: str, zh: bool) -> dict[str, str]:
         """Return recent outcomes, never raw trace variables or driver errors."""
         from homeassistant.components.trace.util import async_list_traces
