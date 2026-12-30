@@ -291,6 +291,6 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
                         f"可加入 {report['ready']} 筆，手動處理 {report['manual']} 筆。{hint}")
             return (f"{report['registered']} registered devices, {report['discovered']} pending flows, "
                     f"{report['ready']} ready, {report['manual']} manual. {hint}").rstrip()
-        return ("試試「列出裝置」、「列出印表機」、「重新探索」或「全部加入」。Preview：「配對 Matter」、「配對 Zigbee」、「配對藍牙」。"
-                if zh else "Try list devices, list printers, refresh discovery or add approved devices. "
+        return ("試試「掃描家裡的設備」、「列出裝置」、「列出印表機」、「重新探索」或「全部加入」。Preview：「配對 Matter」、「配對 Zigbee」、「配對藍牙」。"
+                if zh else "Try scan home, list devices, list printers, refresh discovery or add approved devices. "
                 "Preview: pair Matter, pair Zigbee or pair Bluetooth.")
