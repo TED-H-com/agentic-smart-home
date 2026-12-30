@@ -37,6 +37,21 @@ from zeroconf import IPVersion
 DOMAIN = "agentic_discovery"
 
 
+async def review(instance, response):
+    """Play the human half of the protocol. The tool cannot access the ticket."""
+    if not response.data.get("pending_approval"):
+        return response
+    assert response.data["loaded"] == 0 and "ticket" not in response.data
+    api = instance.api
+    context = instance.llm_context
+    pending = api.offer(context.context.user_id)
+    assert pending and len(pending.labels) <= 16
+    assert (await api.approve(context, "wrong ticket")).error
+    approved = await api.approve(context, pending.ticket)
+    assert (await api.approve(context, pending.ticket)).error
+    return approved
+
+
 async def exercise_drivers(hass, api):
     devices = (
         ("wled", "Lamp", "_wled._tcp.local."),
@@ -72,6 +87,7 @@ async def exercise_drivers(hass, api):
             assert result["type"] is FlowResultType.FORM, (domain, result.get("reason"))
             mocks.enter_context(patch(f"homeassistant.components.{domain}.async_setup_entry", return_value=None))
         report = await api.async_call_tool(llm.ToolInput("connect_home", {}))
+        report = await review(api, report)
         assert report.data["loaded"] == 3, report.data
         for domain, _, _ in devices:
             [installed] = hass.config_entries.async_entries(domain)
@@ -120,7 +136,7 @@ async def verify(directory):
         async def call(name, instance=api):
             result = await instance.async_call_tool(llm.ToolInput(name, {}))
             assert not result.error
-            return result.data
+            return (await review(instance, result)).data
 
         async def provider_turn(name, text):
             """Feed simulated provider deltas into Core's actual tool dispatcher."""
@@ -146,7 +162,7 @@ async def verify(directory):
                 assert isinstance(result, conversation.ToolResultContent)
                 assert result.tool_call_id == "one" and result.tool_name == name
                 assert not result.result.error and "private" not in str(result.result.data).lower()
-                return result.result.data
+                return (await review(api, result.result)).data
 
         async def printer(number):
             ip = IPv4Address(f"192.0.2.{number}")
@@ -230,8 +246,37 @@ async def verify(directory):
             ]:
                 _, guide = await talk(question, language="zh-Hant")
                 assert expected in guide and "Preview" in guide, guide
+        extra = await printer(209)
         await printer(1)
         await printer(2)
+        runtime = entry.runtime_data
+        choices = runtime.snapshot(once=True).ready
+        assert len(choices) == 3 and not runtime.snapshot().ready
+        assert (await runtime.enroll(api.llm_context, tuple(choices), once=True)).error
+        assert (await runtime.enroll(api.llm_context, once=True)).error
+        [single] = [c for c in choices if c.flow_id == extra]
+        with patch("homeassistant.components.ipp.async_setup_entry", return_value=None):
+            thread, scoped = await talk("list wled")
+            assert "No individual" in scoped
+            assert "No active" in (await talk("confirm add", thread))[1]
+            thread, scoped = await talk("只加入印表機", language="zh-Hant")
+            assert "IPP" in scoped and "選第1台" in scoped
+            assert "No active" in (await talk("confirm add", thread))[1]
+            thread, listing = await talk("list devices")
+            assert "choose 1" in listing and "Private" not in listing
+            assert "No active" in (await talk("confirm add", thread))[1]
+            thread, _ = await talk("列出裝置", language="zh-Hant")
+            assert "只加入" in (await talk("選第1台", thread, "zh-Hant"))[1]
+            await talk("取消", thread, "zh-Hant")
+            assert "No active" in (await talk("confirm add", thread))[1]
+            thread, _ = await talk("list devices")
+            assert "Add only" in (await talk("choose 1", thread))[1]
+            assert "1 loaded" in (await talk("confirm add", thread))[1]
+            assert entry.options["domains"] == []
+            assert (await runtime.enroll(api.llm_context, (single,), once=True)).data["review_required"] == 1
+        [temporary] = entries.async_entries("ipp")
+        await entries.async_remove(temporary.entry_id)
+        print("PASS: one reviewed device leaves no grant, cannot expand or replay")
         with patch.object(entry.runtime_data, "protocols", wraps=entry.runtime_data.protocols) as protocols:
             thread, spoken = await talk("scan home")
             assert "IPP × 2" in spoken and "Settings" in spoken, spoken
@@ -339,6 +384,33 @@ async def verify(directory):
         with patch.object(flow, "async_progress", return_value=[observed, duplicate]):
             ambiguous = await call("scan_home", authorized)
             assert ambiguous["ready"] == 0 and ambiguous["manual"] == 2, ambiguous
+        from statistics import median
+        from time import perf_counter_ns
+
+        runtime = entry.runtime_data
+        focused = runtime.candidate(observed)
+        assert focused
+        crowd = [{**observed, "flow_id": f"test-{i}", "context": {
+            **observed["context"], "unique_id": f"unit-{i}"}} for i in range(511)]
+        with patch.object(flow, "async_progress", return_value=[*crowd, observed]):
+            full, one = [], []
+            for _ in range(21):
+                start = perf_counter_ns()
+                expected = runtime.snapshot().ready[focused]
+                middle = perf_counter_ns()
+                assert runtime.recheck(focused) == expected
+                full.append(middle - start)
+                one.append(perf_counter_ns() - middle)
+            print(f"512 flows / 21 samples, median µs: full={median(full)/1000:.1f} focused={median(one)/1000:.1f}")
+        shadow = {**duplicate, "context": {**observed["context"], "unique_id": focused.unique_id.swapcase()}}
+        for rows in ([observed, shadow], [shadow, observed], [], [observed, duplicate]):
+            with patch.object(flow, "async_progress", return_value=rows):
+                assert runtime.recheck(focused) is None and focused not in runtime.snapshot().ready
+        similar = {**duplicate, "context": {**observed["context"], "unique_id": "new" + focused.unique_id}}
+        with patch.object(flow, "async_progress", return_value=[observed, similar]):
+            visible = runtime.snapshot(once=True)
+            assert len(visible.ready) == 2 and not visible.distinguishable(spoken=True)
+            assert not visible.distinguishable()
         # A second announcement can arrive after the batch was reviewed and
         # before this device is submitted.
         reviews = iter(([observed],))
@@ -608,7 +680,8 @@ async def release(directory):
             return result.conversation_id, result.response.speech["plain"]["speech"]
 
         async def tool(name, arguments=None):
-            return await model.async_call_tool(llm.ToolInput(name, arguments or {}))
+            result = await model.async_call_tool(llm.ToolInput(name, arguments or {}))
+            return await review(model, result)
 
         async def refused(name):
             try:
@@ -720,12 +793,20 @@ async def release(directory):
                 scoped = await model.async_call_tool(llm.ToolInput("connect_home", arguments))
                 assert scoped.error and scoped.data == {"unsupported_arguments": True, "loaded": 0}, arguments
             assert not loaded.await_count and printers() == 2
+            api = entry.runtime_data
+            proposed = await model.async_call_tool(llm.ToolInput("connect_home", {}))
+            assert proposed.data["pending_approval"] == 1
+            pending = api.offer(operator.id)
+            assert pending and not api.offer("another-admin")
+            with patch("custom_components.agentic_discovery.proposal_clock", return_value=pending.expires):
+                assert (await api.approve(context, pending.ticket)).error
+            assert not api.offer(operator.id) and not loaded.await_count and printers() == 2
             # Turning the switch off stops a model that still holds the tool.
             await save(False)
             stale = await tool("connect_home")
             assert stale.error and stale.data == {"disabled": True, "loaded": 0} and printers() == 2
             await save(True)
-            # 17 eligible: one external request adds exactly 16.
+            # 17 eligible: one externally proposed set adds exactly 16 after local approval.
             for number in range(4, 20):
                 await printer(number)
             outcome = (await tool("connect_home")).data
@@ -735,6 +816,9 @@ async def release(directory):
                 await printer(number)
             eligible = [item["flow_id"] for item in flow.async_progress_by_handler("ipp")]
             assert len(eligible) == 17
+            _, expired = await choose(eligible[:1])
+            with patch("custom_components.agentic_discovery.config_flow.monotonic", return_value=float("inf")):
+                assert (await expired)["reason"] == "review" and printers() == 18
             _, over = await choose(eligible)
             assert (await over)["reason"] == "review" and printers() == 18
             _, exact = await choose(eligible[:16])

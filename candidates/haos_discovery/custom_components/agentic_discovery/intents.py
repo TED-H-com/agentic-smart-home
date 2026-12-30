@@ -512,6 +512,12 @@ def classify(text: str) -> str:
     asked = "?" in normal[len(phrase):]
     # Literal replies below are matched on the text as typed.
     traditional = phrase.translate(_TRADITIONAL).replace("咱們", "我們").replace("咱", "我們")
+    # Speech recognition can omit the comma between a rejected method
+    # and an explicit request. Do not broaden arbitrary negated speech.
+    traditional = re.sub(
+        r"^(不要一台一台加|我不會手動設定)\s*((?:請)?(?:幫我)?(?:全部加入|加入所有裝置))$",
+        r"\1,\2", traditional,
+    )
     plain = _HARMLESS.sub(r"\1", _TAG.sub("嗎", traditional))
     for pattern, replacement in _REPHRASE:
         plain = pattern.sub(replacement, plain)

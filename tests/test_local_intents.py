@@ -6,6 +6,13 @@ classify = runpy.run_path(str(Path(__file__).resolve().parents[1] / "candidates/
 
 
 class LocalIntents(unittest.TestCase):
+    def test_exact_unpunctuated_method_negation(self):
+        for phrase in ("不要一台一台加全部加入", "我不會手動設定幫我全部加入"):
+            self.assertEqual(classify(phrase), "connect", phrase)
+        for phrase in ("不要一台一台加不要全部加入", "我不會手動設定幫我全部加入嗎", "不要一台一台加全部加入？",
+                       "我不會手動設定幫我全部加入但不要門鎖", "只加入印表機"):
+            self.assertNotIn(classify(phrase), ("connect", "discover_add", "confirm"), phrase)
+
     def test_household_requests(self):
         for label, samples in {
             "scan": ("家裡有哪些裝置可以加入？", "幫我掃描家裡的設備", "Scan my devices", "what devices are available?"),

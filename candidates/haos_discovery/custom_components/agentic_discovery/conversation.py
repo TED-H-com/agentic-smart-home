@@ -1,5 +1,6 @@
 """Local Home Assistant Assist agent for trusted household setup."""
 import asyncio
+import re
 from dataclasses import dataclass, replace
 from itertools import islice
 from time import monotonic
@@ -12,7 +13,15 @@ from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import intent
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from . import DOMAIN, REVIEW_LIMIT, Candidate, DiscoveryAPI, Inventory, adding_off
+from . import (
+    DOMAIN,
+    REVIEW_LIMIT,
+    Candidate,
+    DiscoveryAPI,
+    Inventory,
+    adding_off,
+    session_id,
+)
 from .intents import classify
 
 
@@ -28,6 +37,9 @@ class Proposal:
     policy: object
     targets: tuple[Candidate, ...]
     prompt: object = None
+    session: str | None = None
+    stage: str = "batch"
+    labels: tuple[str, ...] = ()
 
 
 def _permission_hint(inventory: Inventory, zh: bool) -> str:
@@ -35,8 +47,8 @@ def _permission_hint(inventory: Inventory, zh: bool) -> str:
         return ""
     families = inventory.unapproved_label
     if zh:
-        return f"偵測到未授權類別（{families}）。請在「設定 → 裝置與服務」檢查探索權限。"
-    return f"Detected but unapproved: {families}. Review discovery permissions in Settings → Devices & services."
+        return f"偵測到未授權類別（{families}）。說「選一台」可單獨核對。請在「設定 → 裝置與服務」檢查探索權限。"
+    return f"Detected but unapproved: {families}. Say list devices to choose one. Review discovery permissions in Settings → Devices & services."
 
 
 def _opened_hint(inventory: Inventory, zh: bool) -> str:
@@ -105,6 +117,9 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
         key = (request.context.user_id, thread)
         previous = self.pending.pop(key, None)
         api = self.api
+        if previous and (previous.session != session_id() or previous.expires <= monotonic()
+                         or previous.policy is not self.entry.options):
+            previous = None
         # A later message owns this thread even if an older lookup finishes last.
         self._turns[key] = turn = object()
         superseded = "已由較新的訊息取代。" if zh else "Superseded by a newer message."
@@ -120,8 +135,6 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
                 return superseded
             action = classify(request.text)
             now = monotonic()
-            if action == "cancel":
-                return "已取消待確認的要求。" if zh else "Pending request cancelled."
             if action in {"connect", "discover_add"} and (off := adding_off(zh)):
                 return off
             if action in {"refresh", "discover_add"}:
@@ -140,6 +153,54 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
         finally:
             if self._turns.get(key) is turn:
                 del self._turns[key]
+        text = request.text.strip().casefold()
+        if light := re.fullmatch(r"(?:why (?:didn't |did not )?(.{1,180}?) (?:turn on|light up)|(?:昨晚)?(.{1,180}?)(?:怎麼沒亮|為什麼沒亮))[?？]?", text):
+            light_report = await api.explain_light((light[1] or light[2]).strip(), zh)
+            await api.check_access(context)
+            return light_report
+        if why := re.fullmatch(r"(?:explain |檢查規則\s*|解釋規則\s*)(.{1,255})", text):
+            info = await api.explain(why[1].strip(), zh)
+            await api.check_access(context)
+            return info["message"]
+        family = re.fullmatch(
+            r"(?:list |只加(?:入)?|列出)\s*(ipp|printers|印表機|wled|yeelight|shelly)(?:裝置)?", text
+        )
+        if action == "cancel" and not family:
+            return "已取消待確認的要求。" if zh else "Pending request cancelled."
+        domain = ("ipp" if family[1] in {"printers", "印表機"} else family[1]) if family else ""
+        show = bool(domain) or text in {"list devices", "choose a device", "選一台", "列出裝置"}
+        pick = re.fullmatch(r"(?:choose |select |選擇第?|選第?)([1-9][0-9]?)台?", text)
+        if show or pick:
+            if off := adding_off(zh):
+                return off
+            if len(self.pending) >= 32:
+                self.pending.pop(next(iter(self.pending)))
+            choices = api.snapshot(once=True).distinguishable(spoken=True)
+            if show:
+                displayed = tuple(islice((c for c in choices if not domain or c.domain == domain), 8))
+                if not displayed:
+                    return ("沒有可單獨加入的裝置。請開啟 Agentic Home。" if zh else
+                            "No individual devices ready. Open Agentic Home.")
+                # Do not read untrusted advertised names aloud or send them to a model.
+                labels = tuple(c.spoken() for c in displayed)
+                self.pending[key] = Proposal(monotonic() + 90, self.entry.options, displayed,
+                                             session=session_id(), stage="choose", labels=labels)
+                listing = ", ".join(f"{i}. {label}" for i, label in enumerate(labels, 1))
+                return listing + ("。請說「選第1台」等編號，完整清單在 Agentic Home。" if zh else
+                                  ". Say choose 1 or another number. Full list in Agentic Home.")
+            assert pick
+            index = int(pick[1]) - 1
+            if (not previous or previous.stage != "choose" or index >= len(previous.targets)
+                    or previous.expires <= monotonic() or previous.policy is not self.entry.options
+                    or previous.targets[index] not in choices
+                    or previous.labels.count(previous.labels[index]) != 1):
+                return ("無法唯一核對，請重新列出裝置或到 Agentic Home 核對。" if zh else
+                        "Cannot verify a unique choice. List devices again or open Agentic Home.")
+            label = previous.labels[index]
+            self.pending[key] = replace(previous, targets=(previous.targets[index],), stage="one",
+                                        expires=monotonic() + 90, prompt=None)
+            return (f"只加入 {label}，不授權整個類別。90 秒內回覆「確認加入」或「取消」。" if zh else
+                    f"Add only {label} without a family grant? Reply confirm add or cancel within 90 seconds.")
         if action == "advice":
             # Worry or a question about adding gets the safeguards, never a proposal.
             off = adding_off(zh)
@@ -162,7 +223,7 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
                         "No approved discoveries. Review Devices & services.")
             if len(self.pending) >= 32:
                 self.pending.pop(next(iter(self.pending)))
-            self.pending[key] = Proposal(monotonic() + 90, self.entry.options, targets)
+            self.pending[key] = Proposal(monotonic() + 90, self.entry.options, targets, session=session_id())
             families = ", ".join(sorted({c.domain for c in targets}))
             extra = len(ready) - len(targets)
             opened = _opened_hint(inventory, zh)
@@ -174,9 +235,12 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
             opened = f" {opened}" if opened else ""
             return f"Add {len(targets)} ({families})?{more}{opened} Reply “confirm add” within 90 seconds or “cancel”."
         if action == "confirm":
-            if previous is None or previous.expires <= now or previous.policy is not self.entry.options:
+            if previous is None or previous.stage == "choose" or previous.expires <= now or previous.policy is not self.entry.options:
                 return "沒有有效的要求，請重新提出。" if zh else "No active request. Ask again."
-            outcome = await api.enroll(context, previous.targets)
+            outcome = await api.enroll(
+                context, previous.targets, once=previous.stage == "one", spoken=True,
+                stop=lambda: previous.expires <= monotonic() or previous.policy is not self.entry.options,
+            )
             if outcome.error:
                 return "仍有工作進行中。" if zh else "A setup is already running."
             data = outcome.data
@@ -227,6 +291,6 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
                         f"可加入 {report['ready']} 筆，手動處理 {report['manual']} 筆。{hint}")
             return (f"{report['registered']} registered devices, {report['discovered']} pending flows, "
                     f"{report['ready']} ready, {report['manual']} manual. {hint}").rstrip()
-        return ("試試「掃描家裡的設備」、「重新探索」或「全部加入」。Preview：「配對 Matter」、「配對 Zigbee」、「配對藍牙」。"
-                if zh else "Try scan home, refresh discovery or add approved devices. "
+        return ("試試「掃描家裡的設備」、「列出裝置」、「列出印表機」、「重新探索」或「全部加入」。Preview：「配對 Matter」、「配對 Zigbee」、「配對藍牙」。"
+                if zh else "Try scan home, list devices, list printers, refresh discovery or add approved devices. "
                 "Preview: pair Matter, pair Zigbee or pair Bluetooth.")

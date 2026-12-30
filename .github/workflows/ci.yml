@@ -25,6 +25,12 @@ jobs:
         run: bash scripts/check-layout.sh
       - name: Unit tests without Core (App server, consent model, intents, package, site)
         run: python3 -m unittest discover -s tests -v
+      - name: Build the one-shot installer (amd64)
+        run: docker build --tag agentic-installer:ci agentic_installer
+      - name: Rehearse offline installation and rollback in tmpfs
+        run: scripts/check-installer.sh
+      - name: Check sidebar syntax
+        run: node --check candidates/haos_discovery/custom_components/agentic_discovery/guide.js
       - name: Build the HAOS preview container (amd64)
         run: docker build --tag agentic-smart-home:ci agentic_smart_home
       - name: Verify the preview container does not run as root

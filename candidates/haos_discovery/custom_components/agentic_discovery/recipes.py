@@ -1,0 +1,116 @@
+"""Small, deterministic light recipes. No services, templates or YAML from users."""
+import json
+import re
+from collections.abc import Iterable
+from datetime import UTC, date, datetime, tzinfo
+from typing import Any
+
+HEADER = "Agentic Home v1 · "
+TIME = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
+ENTITY = re.compile(r"light\.[a-z0-9_]+")
+SENSOR = re.compile(r"binary_sensor\.[a-z0-9_]+")
+
+
+def recipe(light: str, when: str, on_date: str = "", device: str = "") -> dict[str, str]:
+    """The only supported action turns one specific light on."""
+    if not all(isinstance(x, str) and len(x) <= 255 for x in (light, when, on_date, device)):
+        raise ValueError("fields")
+    if device and not re.fullmatch(r"[a-zA-Z0-9_-]+", device):
+        raise ValueError("device")
+    if not ENTITY.fullmatch(light):
+        raise ValueError("light")
+    if on_date and (not TIME.fullmatch(when) or date.fromisoformat(on_date).isoformat() != on_date):
+        raise ValueError("date")
+    if not (when == "sunset" or TIME.fullmatch(when) or SENSOR.fullmatch(when)):
+        raise ValueError("trigger")
+    return {"light": light, "when": when, "on_date": on_date, "device": device}
+
+
+def compile_rule(plan: dict[str, str], previous: dict[str, str] | None = None) -> dict[str, Any]:
+    """Generate one native automation with one bounded, reversible revision."""
+    plan = recipe(**plan)
+    if previous is not None:
+        previous = recipe(**previous)
+        if previous["light"] != plan["light"] or previous["device"] != plan["device"]:
+            raise ValueError("target")
+    light, when = plan["light"], plan["when"]
+    if when == "sunset":
+        trigger = {"trigger": "sun", "event": "sunset"}
+    elif SENSOR.fullmatch(when):
+        trigger = {"trigger": "state", "entity_id": when, "from": "off", "to": "on"}
+    else:
+        trigger = {"trigger": "time", "at": when + ":00"}
+    conditions: list[dict[str, str]] = [
+        {"condition": "state", "entity_id": light, "state": "off", "for": "00:01:00"}
+    ]
+    if device := plan["device"]:
+        conditions.append({"condition": "template", "value_template":
+                           "{{ device_id('" + light + "') == '" + device + "' }}"})
+    if day := plan["on_date"]:
+        conditions.append({"condition": "template", "value_template":
+                           "{{ now().date().isoformat() == '" + day + "' and (not this.attributes.get('last_triggered') or as_local(this.attributes.last_triggered).date() != now().date()) }}"})
+    return {
+        "alias": f"Agentic Home · {light} · {when}",
+        "description": HEADER + json.dumps([plan, previous], separators=(",", ":")),
+        "triggers": [trigger], "conditions": conditions, "mode": "single",
+        "actions": [{"action": "light.turn_on", "target": {"entity_id": light}}],
+    }
+
+
+def decode_rule(config: dict[str, Any]) -> tuple[dict[str, str], dict[str, str] | None] | None:
+    """Do not overwrite a user's native edits, even if they kept the label."""
+    description = config.get("description")
+    if not isinstance(description, str) or not description.startswith(HEADER) or len(description) > 2048:
+        return None
+    try:
+        current, previous = json.loads(description[len(HEADER):])
+        if compile_rule(current, previous) != {k: v for k, v in config.items() if k != "id"}:
+            return None
+    except (TypeError, ValueError, KeyError, RecursionError):
+        return None
+    return current, previous
+
+
+def replay(states: list[tuple[float, str]], times: list[float]) -> dict[str, int]:
+    """Linear merge of recorded light changes and hypothetical triggers, both chronological."""
+    index = 0
+    counts = {"eligible": 0, "skipped": 0, "unknown": 0}
+    for instant in times:
+        while index < len(states) and states[index][0] <= instant:
+            index += 1
+        if not index or states[index - 1][1] not in {"on", "off"}:
+            counts["unknown"] += 1
+        elif states[index - 1][1] == "off" and instant - states[index - 1][0] >= 60:
+            counts["eligible"] += 1
+        else:
+            counts["skipped"] += 1
+    return counts
+
+
+def pattern(rows: Iterable[tuple[datetime, str]]) -> dict[str, int | str]:
+    """Count one vote per local day per quarter hour. Source is deliberately unknown."""
+    buckets: dict[str, set[date]] = {}
+    active: set[date] = set()
+    previous = ""
+    for stamp, state in rows:
+        if state == "on" and previous == "off":
+            active.add(stamp.date())
+            key = f"{stamp.hour:02}:{stamp.minute // 15 * 15:02}"
+            buckets.setdefault(key, set()).add(stamp.date())
+        previous = state
+    best = max((len(days) for days in buckets.values()), default=0)
+    winners = [time for time, days in buckets.items() if len(days) == best]
+    return {"days": len(active), "matches": best,
+            "when": winners[0] if len(winners) == 1 and best >= 3 else ""}
+
+
+def utc_instant(day: date, clock: str, zone: tzinfo | None) -> datetime | None:
+    """No guessed wall times across skipped or repeated local hours."""
+    if zone is None or not TIME.fullmatch(clock):
+        return None
+    hour, minute = map(int, clock.split(":"))
+    local = datetime(day.year, day.month, day.day, hour, minute, tzinfo=zone)
+    tick = local.astimezone(UTC)
+    if local.utcoffset() != local.replace(fold=1).utcoffset() or tick.astimezone(zone) != local:
+        return None
+    return tick

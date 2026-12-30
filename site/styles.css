@@ -4,3 +4,11 @@
 .hero .trial .switcher{margin-bottom:16px}
 .hero .trial li{overflow-wrap:anywhere}
 .install,.hero,.architecture{overflow-wrap:anywhere}
+#guide [hidden]{display:none}
+#guide button{cursor:pointer;font:inherit}
+#guide .actions{flex-wrap:wrap}
+#guide .switcher{flex-wrap:wrap;margin:16px 0}
+#guide button[aria-pressed=true],#guide [data-step=save]{background:var(--accent);color:white}
+#guide button:disabled{cursor:default}
+#guide [role=status]{min-height:8em;overflow-wrap:anywhere}
+#guide [data-state=condition],#guide [data-state=finished]{border-left:3px solid var(--accent);padding-left:12px}

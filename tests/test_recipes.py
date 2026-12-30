@@ -1,0 +1,69 @@
+"""Native presets have no arbitrary action or target expansion."""
+import runpy
+import unittest
+from pathlib import Path
+
+MODULE = Path(__file__).resolve().parents[1] / "candidates/haos_discovery/custom_components/agentic_discovery/recipes.py"
+namespace = runpy.run_path(str(MODULE))
+recipe, compile_rule, decode_rule = (namespace[k] for k in ("recipe", "compile_rule", "decode_rule"))
+
+
+class Recipes(unittest.TestCase):
+    def test_time_and_restore(self):
+        old = recipe("light.desk", "sunset")
+        revised = recipe("light.desk", "18:05")
+        cfg = compile_rule(revised, old)
+        self.assertEqual(cfg["triggers"], [{"trigger": "time", "at": "18:05:00"}])
+        self.assertEqual(decode_rule({"id": "x", **cfg}), (revised, old))
+        self.assertEqual(cfg["actions"], [{"action": "light.turn_on", "target": {"entity_id": "light.desk"}}])
+        self.assertEqual(cfg["conditions"][0]["for"], "00:01:00")
+        for key in ("alias", "conditions", "actions", "description", "mode"):
+            self.assertIsNone(decode_rule({**cfg, key: "changed"}))
+
+    def test_timeslot_requires_distinct_days_and_unique_winner(self):
+        from datetime import UTC, datetime
+
+        def sample(day, hour=18):
+            stamp = datetime(2026, 1, day, hour, 22, tzinfo=UTC)
+            return [(stamp, "off"), (stamp, "on")]
+
+        pattern = namespace["pattern"]
+        self.assertEqual(pattern(sample(1) * 5)["when"], "")
+        regular = sample(1) + sample(2) + sample(3)
+        self.assertEqual(pattern(regular), {"when": "18:15", "matches": 3, "days": 3})
+        self.assertEqual(pattern(regular + sample(4, 20) + sample(5, 20) + sample(6, 20))["when"], "")
+        self.assertEqual(pattern([(sample(1)[0][0], "on")])["days"], 0)
+
+    def test_gap_and_overlap_are_not_guessed(self):
+        from datetime import UTC, date, datetime
+        from zoneinfo import ZoneInfo
+
+        zone = ZoneInfo("America/New_York")
+        tick = namespace["utc_instant"]
+        self.assertIsNone(tick(date(2026, 3, 8), "02:30", zone))
+        self.assertIsNone(tick(date(2026, 11, 1), "01:30", zone))
+        self.assertEqual(tick(date(2026, 3, 8), "03:30", zone), datetime(2026, 3, 8, 7, 30, tzinfo=UTC))
+
+    def test_scope(self):
+        for bad in ("all", "switch.tv", "light.a,light.b", "light.{{states}}"):
+            with self.assertRaises(ValueError):
+                recipe(bad, "sunset")
+        for bad in ("24:00", "0:30", "binary_sensor.x\n", "all", "light.desk"):
+            with self.assertRaises(ValueError):
+                recipe("light.desk", bad)
+        with self.assertRaises(ValueError):
+            compile_rule(recipe("light.desk", "sunset"), recipe("light.other", "sunset"))
+
+    def test_single_day_and_motion(self):
+        plan = recipe("light.desk", "09:00", "2027-01-01")
+        self.assertIn("2027-01-01", compile_rule(plan)["conditions"][1]["value_template"])
+        for day in ("2027-02-30", "20270101", "{{bad}}"):
+            with self.assertRaises(ValueError):
+                recipe("light.desk", "09:00", day)
+        motion = recipe("light.desk", "binary_sensor.hall")
+        self.assertEqual(compile_rule(motion)["triggers"][0]["from"], "off")
+
+    def test_replay_is_conservative_about_missing_history_and_recent_changes(self):
+        rows = [(100, "off"), (200, "on"), (210, "unavailable"), (225, "off")]
+        self.assertEqual(namespace["replay"](rows, [10, 159, 160, 200, 220, 225, 285]),
+                         {"eligible": 2, "skipped": 3, "unknown": 2})

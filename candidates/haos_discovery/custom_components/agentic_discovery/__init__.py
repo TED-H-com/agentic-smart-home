@@ -5,7 +5,10 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import partial
+from itertools import islice
+from secrets import token_urlsafe
 from time import monotonic
+from time import monotonic as proposal_clock
 
 from homeassistant.components.http import KEY_HASS_REFRESH_TOKEN_ID
 from homeassistant.components.websocket_api import current_connection
@@ -68,13 +71,18 @@ def adding_off(zh: bool) -> str:
             f"Core {versions}. Scanning and checks still work.")
 
 
-def _signed_out(hass: HomeAssistant) -> bool:
-    """Whether the browser or app session behind this call was revoked."""
+def session_id() -> str | None:
+    """Opaque session binding. Never send this value to clients or models."""
     token: str | None = None
     if (connection := current_connection.get()) is not None:
         token = connection.refresh_token_id
     elif (request := current_request.get()) is not None:
         token = request.get(KEY_HASS_REFRESH_TOKEN_ID)
+    return token
+
+
+def _signed_out(hass: HomeAssistant) -> bool:
+    token = session_id()
     return token is not None and hass.auth.async_get_refresh_token(token) is None
 
 
@@ -85,6 +93,19 @@ class Candidate:
     source: str
     unique_id: str
 
+    def spoken(self) -> str:
+        suffix = "".join(c for c in self.unique_id[-6:] if c.isalnum())
+        return f"{self.domain.upper()} · {suffix}"
+
+    def label(self, info: ConfigFlowResult) -> str:
+        """Untrusted labels are display-only, never selectors or instructions."""
+        names = info["context"].get("title_placeholders") or {}
+        names = names if isinstance(names, dict) else {}
+        name = str(names.get("name") or names.get("model") or self.domain)
+        plain = "".join(c for c in name[:60] if c.isprintable())
+        suffix = "".join(c for c in self.unique_id[-6:] if c.isalnum())
+        return f"{self.domain} · {plain} · {suffix}"
+
 
 @dataclass(frozen=True, slots=True)
 class Inventory:
@@ -94,14 +115,33 @@ class Inventory:
     # Approved discoveries that someone already opened. They stay manual.
     opened: int
 
+    def distinguishable(self, *, spoken: bool = False) -> dict[Candidate, ConfigFlowResult]:
+        """Count across the whole list, including options on the next page."""
+        keys = {c: (c.spoken() if spoken else c.label(f)).casefold() for c, f in self.ready.items()}
+        counts = Counter(keys.values())
+        return {c: f for c, f in self.ready.items() if counts[keys[c]] == 1}
+
     @property
     def unapproved_label(self) -> str:
         return ", ".join(f"{domain.upper()} × {count}" for domain, count in sorted(self.unapproved.items()))
 
 
+@dataclass(frozen=True, slots=True)
+class Offer:
+    ticket: str
+    expires: float
+    policy: object
+    targets: tuple[Candidate, ...]
+    labels: tuple[str, ...]
+    extra: int
+
+
 @dataclass(kw_only=True)
 class DiscoveryAPI(llm.API):
     entry: ConfigEntry
+    offers: dict[str, Offer] = field(default_factory=dict)
+    saves: dict[str, tuple[float, str]] = field(default_factory=dict)
+    reviews: dict[int, object] = field(default_factory=dict)
     attempted: set[str] = field(default_factory=set)
     submitted_devices: set[tuple[str, str]] = field(default_factory=set)
     busy: bool = False
@@ -135,7 +175,7 @@ class DiscoveryAPI(llm.API):
         )
         if self.external():
             tools.append(Connect(self))
-            prompt += " Only call connect_home on an explicit request to add all eligible devices."
+            prompt += " On an explicit request, connect_home only proposes devices. Tell the user to review in the Agentic Home sidebar."
         else:
             prompt += " This API cannot add devices. Adding is done in Settings or by the Agentic Home assistant."
         return llm.APIInstance(api=self, llm_context=llm_context, tools=tools, api_prompt=prompt)
@@ -161,13 +201,14 @@ class DiscoveryAPI(llm.API):
             if isinstance(entry.unique_id, str)
         }
 
-    def candidate(self, flow: ConfigFlowResult, known: dict[str, set[str]] | None = None) -> Candidate | None:
+    def candidate(self, flow: ConfigFlowResult, known: dict[str, set[str]] | None = None, *,
+                  once: bool = False) -> Candidate | None:
         domain = flow["handler"]
         source = flow["context"].get("source", "")
         uid = flow["context"].get("unique_id")
         if (
             not supported() or domain not in RULES
-            or domain not in self.entry.options.get("domains", ())
+            or (not once and domain not in self.entry.options.get("domains", ()))
             or flow.get("step_id") != RULES[domain][0] or source not in RULES[domain][1]
             or not isinstance(uid, str) or not uid or uid == DEFAULT_DISCOVERY_UNIQUE_ID
             or flow["flow_id"] in self.attempted or (domain, uid.casefold()) in self.submitted_devices
@@ -194,7 +235,22 @@ class DiscoveryAPI(llm.API):
             return None
         return Candidate(flow["flow_id"], domain, source, uid)
 
-    def snapshot(self) -> Inventory:
+    def recheck(self, item: Candidate, *, once: bool = False) -> ConfigFlowResult | None:
+        """Revalidate only the target, retaining the duplicate and replay guards."""
+        current = None
+        identity = item.unique_id.casefold()
+        for flow in self.hass.config_entries.flow.async_progress():
+            if flow["handler"] != item.domain or flow["context"].get("source") not in DISCOVERY_SOURCES:
+                continue
+            uid = flow["context"].get("unique_id")
+            if not isinstance(uid, str) or uid.casefold() != identity:
+                continue
+            if current is not None or flow["flow_id"] != item.flow_id:
+                return None
+            current = flow
+        return current if current and self.candidate(current, once=once) == item else None
+
+    def snapshot(self, *, once: bool = False) -> Inventory:
         pending = [
             f for f in self.hass.config_entries.flow.async_progress()
             if f["context"].get("source") in DISCOVERY_SOURCES
@@ -212,7 +268,7 @@ class DiscoveryAPI(llm.API):
         # Only a confirmed entry can take over its replay guard.
         ready = {
             item: f for f in pending
-            if (item := self.candidate(f, known)) and identities[item.domain, item.unique_id.casefold()] == 1
+            if (item := self.candidate(f, known, once=once)) and identities[item.domain, item.unique_id.casefold()] == 1
         }
         disabled = RULES.keys() - self.entry.options.get("domains", ())
         unapproved = Counter(f["handler"] for f in pending if f["handler"] in disabled)
@@ -233,31 +289,76 @@ class DiscoveryAPI(llm.API):
         )
         return Inventory(len(pending), ready, unapproved, opened)
 
+    def model_offer(self, context: llm.LLMContext) -> llm.ToolResult:
+        if not self.external() or not context.context or not (owner := context.context.user_id):
+            return llm.ToolResult(data={"disabled": True, "loaded": 0}, error=True)
+        if self.busy or (self.inflight is not None and not self.inflight.done()):
+            return llm.ToolResult(data={"busy": True, "loaded": 0}, error=True)
+        inventory = self.snapshot()
+        targets = tuple(islice(inventory.distinguishable(), BATCH_LIMIT))
+        self.offers.pop(owner, None)
+        if targets:
+            labels = tuple(item.label(inventory.ready[item]) for item in targets)
+            if len(self.offers) >= 32:
+                self.offers.pop(next(iter(self.offers)))
+            self.offers[owner] = Offer(token_urlsafe(24), proposal_clock() + 90, self.entry.options,
+                                       targets, labels, len(inventory.ready) - len(targets))
+        return llm.ToolResult(data={"loaded": 0, "pending_approval": len(targets),
+                                    "manual": inventory.discovered - len(inventory.ready)})
+
+    def offer(self, owner: str | None) -> Offer | None:
+        if not owner or not (pending := self.offers.get(owner)):
+            return None
+        if not self.external() or pending.policy is not self.entry.options or pending.expires <= proposal_clock():
+            self.offers.pop(owner, None)
+            return None
+        return pending
+
+    async def approve(self, context: llm.LLMContext, ticket: str) -> llm.ToolResult:
+        """Only the local panel receives this single-use ticket, never the requesting tool."""
+        await self.check_access(context)
+        owner = context.context.user_id if context.context else None
+        if not owner or not (pending := self.offer(owner)) or ticket != pending.ticket:
+            return llm.ToolResult(data={"stale": True, "loaded": 0}, error=True)
+        del self.offers[owner]
+        result = await self.enroll(
+            context, pending.targets, labels=pending.labels,
+            stop=lambda: self.entry.options is not pending.policy or pending.expires <= proposal_clock(),
+        )
+        if not result.error:
+            remaining = result.data["remaining"]
+            assert isinstance(remaining, int)
+            result.data["remaining"] = remaining + pending.extra
+        return result
+
     async def enroll(
         self, context: llm.LLMContext, reviewed: tuple[Candidate, ...] | None = None,
-        stop: Callable[[], bool] | None = None,
+        stop: Callable[[], bool] | None = None, *, once: bool = False,
+        labels: tuple[str, ...] = (), spoken: bool = False,
     ) -> llm.ToolResult:
-        """Submit a reviewed batch, or an external model's unreviewed request."""
+        """Submit only an explicitly reviewed immutable set."""
         policy = self.entry.options
         deadline = monotonic() + BATCH_SECONDS
         await self.check_access(context)
-        if reviewed is None and not self.external():
+        # Only a single immutable target reviewed in a local interface can
+        # bypass a persistent family grant. No model tool accepts this flag.
+        if once and (reviewed is None or len(reviewed) != 1):
+            return llm.ToolResult(data={"review_required": True, "loaded": 0}, error=True)
+        if reviewed is None:
             return llm.ToolResult(data={"disabled": True, "loaded": 0}, error=True)
         if self.busy or (self.inflight is not None and not self.inflight.done()):
             return llm.ToolResult(data={"busy": True, "loaded": 0}, error=True)
         self.busy = True
         try:
-            inventory = self.snapshot()
-            eligible = inventory.ready
+            inventory = self.snapshot(once=once)
+            eligible = inventory.distinguishable(spoken=spoken) if once or labels else inventory.ready
+            reviewed_labels = dict(zip(reviewed, labels, strict=True)) if labels else {}
             manual = inventory.discovered - len(eligible)
-            if reviewed is None:
-                ready = list(eligible)
-            else:
-                requested = dict.fromkeys(reviewed)
-                ready = [item for item in requested if item in eligible]
+            requested = dict.fromkeys(reviewed)
+            ready = [item for item in requested if item in eligible]
             manager = self.hass.config_entries.flow
             loaded = pending = uncertain = skipped = sent = 0
-            limit = REVIEW_LIMIT if reviewed is not None else BATCH_LIMIT
+            limit = REVIEW_LIMIT
             for item in ready[:limit]:
                 if not await self.admin(context):
                     raise Unauthorized(context=context.context)
@@ -272,7 +373,8 @@ class DiscoveryAPI(llm.API):
                     # Judge the device again by the rules of the first review. A
                     # second announcement, also in another letter case, may have
                     # arrived while an earlier device was being set up.
-                    if item not in self.snapshot().ready:
+                    current = self.recheck(item, once=once)
+                    if not current or (labels and item.label(current) != reviewed_labels[item]):
                         skipped += 1
                         continue
                     # Fence replays even on a timeout or caller cancellation.
@@ -318,14 +420,13 @@ class DiscoveryAPI(llm.API):
             # A target opened, replaced or gone while the batch ran can no
             # longer be sent. It needs review rather than another request.
             if (unsent := ready[sent:]) and self.entry.options is policy and self.current():
-                still = self.snapshot().ready
+                still = self.snapshot(once=once).ready
                 skipped += sum(1 for item in unsent if item not in still)
             counts: JsonObjectType = {
                 "loaded": loaded, "created_not_loaded": pending, "uncertain": uncertain,
                 "manual": manual + skipped, "remaining": len(ready) - loaded - pending - uncertain - skipped,
             }
-            if reviewed is not None:
-                counts["review_required"] = len(requested) - len(ready) + skipped
+            counts["review_required"] = len(requested) - len(ready) + skipped
             return llm.ToolResult(data=counts)
         finally:
             self.busy = False
@@ -361,10 +462,10 @@ class DiscoveryAPI(llm.API):
             return "offline"
         return "requested"
 
-    def verification(self) -> dict[str, int]:
+    def verification(self, device_ids: set[str] | None = None) -> dict[str, int]:
         """Check Core's registry after setup without reading household state."""
         registry = device_registry.async_get(self.hass)
-        linked: set[str] = set()
+        linked: set[str] = set() if device_ids is None else device_ids
         loaded = unloaded = 0
         for domain in (*RULES, "zha", "matter", "bluetooth"):
             for entry in self.hass.config_entries.async_entries(domain, include_ignore=False):
@@ -380,6 +481,60 @@ class DiscoveryAPI(llm.API):
                     ) if not device.disabled
                 )
         return {"loaded": loaded, "unloaded": unloaded, "linked": len(linked)}
+
+    async def explain_light(self, query: str, zh: bool) -> str:
+        """Resolve an exact light. Direct references are clues, never proof of cause."""
+        from homeassistant.components.automation import automations_with_entity
+
+        lights = [s for s in self.hass.states.async_all("light")
+                  if query.casefold() in {s.entity_id.casefold(), s.name.casefold()}]
+        if len(lights) != 1:
+            return "請提供唯一燈具名稱或 light. 開頭的 ID。" if zh else "Use a unique light name or light. ID."
+        light = lights[0]
+        references = sorted(automations_with_entity(self.hass, light.entity_id))
+        header = (f"{light.entity_id} 目前狀態 {light.state}。找到 {len(references)} 條直接引用，最多列三條。"
+                  "動態目標可能漏列，請核對執行時間與燈具回報。" if zh else
+                  f"{light.entity_id} now {light.state}. {len(references)} direct references, showing up to three. "
+                  "Dynamic targets may be missed. Compare times with the light history.")
+        messages = [header]
+        for rule in references[:3]:
+            info = await self.explain(rule, zh)
+            messages.append(rule + " · " + info["message"])
+        return "\n".join(messages)
+
+    async def explain(self, query: str, zh: bool) -> dict[str, str]:
+        """Return recent outcomes, never raw trace variables or driver errors."""
+        from homeassistant.components.trace.util import async_list_traces
+
+        from .explain import MESSAGES, outcome
+
+        choices = [s for s in self.hass.states.async_all("automation")
+                   if query.casefold() in {s.entity_id.casefold(), s.name.casefold()}]
+        if len(choices) != 1:
+            return {"message": "請在 Agentic Home 選擇一條規則。" if zh else "Select a unique rule in Agentic Home."}
+        state = choices[0]
+        key = state.attributes.get("id")
+        messages = []
+        if state.state != "on":
+            messages.append(MESSAGES["disabled" if state.state == "off" else "unavailable"][int(zh)])
+        traces = []
+        if key and "trace" in self.hass.config.components:
+            traces = await async_list_traces(self.hass, "automation", f"automation.{key}")
+        if not traces:
+            messages.append(MESSAGES["missing"][int(zh)])
+        # Keep separate recent events for different sources. Never substitute
+        # a successful remote-control branch for a broken motion trigger.
+        sources: dict[str, int] = {}
+        for trace in sorted(traces, key=lambda x: str(x["timestamp"]["start"]), reverse=True)[:5]:
+            start = trace["timestamp"]["start"]
+            source = str(trace.get("trigger") or "")
+            number = sources.setdefault(source, len(sources) + 1)
+            tag = (f"來源 {number}" if zh else f"Source {number}") if source else "—"
+            step = str(trace.get("last_step") or "").split("/")[0]
+            if step not in {"condition", "trigger", "action"}:
+                step = "—"
+            messages.append(f"{start} · {tag} · {step} · {MESSAGES[outcome(trace)][int(zh)]}")
+        return {"message": "\n".join(messages), "id": str(key or "")}
 
     def protocols(self) -> JsonObjectType:
         """Distinguish installed integrations from live scanners and advertised devices."""
@@ -444,7 +599,7 @@ class Scan(llm.Tool):
 class Connect(llm.Tool):
     name = "connect_home"
     description = (
-        "Add up to 16 approved no-credential discoveries. Takes no arguments and "
+        "Request local review of up to 16 approved discoveries. Adds nothing. Takes no arguments and "
         "cannot be narrowed to one device or family. Never retry uncertain results."
     )
     integration = DOMAIN
@@ -461,14 +616,21 @@ class Connect(llm.Tool):
         # than the whole batch.
         if tool_input.tool_args != {}:
             return llm.ToolResult(data={"unsupported_arguments": True, "loaded": 0}, error=True)
-        return await self.api.enroll(llm_context)
+        return self.api.model_offer(llm_context)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry[DiscoveryAPI]) -> bool:
     api = DiscoveryAPI(hass=hass, id=DOMAIN, name="Agentic Home Discovery (Preview)", requires_admin=True, entry=entry)
     entry.runtime_data = api
     entry.async_on_unload(api.stopped.set)
+    entry.async_on_unload(api.offers.clear)
+    entry.async_on_unload(api.reviews.clear)
+    entry.async_on_unload(api.saves.clear)
     entry.async_on_unload(llm.async_register_api(hass, api))
+    if "frontend" in hass.config.components:
+        from .panel import register
+
+        await register(api)
     await hass.config_entries.async_forward_entry_setups(entry, [Platform.CONVERSATION])
     return True
 

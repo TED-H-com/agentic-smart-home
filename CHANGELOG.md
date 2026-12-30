@@ -4,6 +4,24 @@
 
 Version numbers follow the discovery integration's `manifest.json` and the GitHub Release. The sidebar App is a separate Preview with its own version.
 
+## 0.13.0 — 2026-12-30
+
+### 選一台裝置，完成第一條燈光規則
+
+- 新增 HAOS 手動安裝工具，支援逐檔核對、重複安裝略過及還原前版。請先完整備份 HA。原有 ZIP 與終端機安裝方式仍可用。
+- 管理員可在 Agentic Home 側邊欄或本機 Assist 只選一台，90 秒內確認。核對載入、裝置狀態與房間，無須長期授權整個類別。
+- 在側邊欄試算日落、指定時間、單日或同房間感測器開燈，核對相關規則後再儲存。可選擇本機 24 小時回測與七天時段分析，支援暫停、繼續、修改、還原上一版和移除。可從側邊欄或 Assist 查看最近的執行證據。
+- **Preview 行為變更**　即使早已開啟外部工具，`connect_home` 也只會提議。原管理員必須在側邊欄核對並批准。舊自動呼叫流程請改讀取 `pending_approval`。
+- 512 筆模擬探索，同一次本機測試在 Core 2026.12.4 各取 21 次中位數。送出前核對單筆由 3.561 ms 降至 0.364 ms。數據不含裝置連線或網路時間。
+
+### Choose a device and create a native light rule
+
+The manual HAOS installer verifies files and can undo its last installation. Back up HA first. Choose a single device in Assist or the admin sidebar without a lasting grant. Check its room and reported state. Preview a light rule, optionally replay 24 hours or review seven days of recorded patterns, then save explicitly. Pause, resume, edit, restore one revision or remove. Ask Assist about the latest trace evidence.
+
+**Preview migration** — `connect_home` now returns a proposal even for existing opt-ins. Read `pending_approval` and have the requesting administrator confirm in the sidebar within 90 seconds. Models cannot approve. Median pre-submit recheck for one identity among 512 simulated flows fell from 3.561 to 0.364 ms across 21 local samples on Core 2026.12.4. Device and network time are excluded.
+
+Test scope includes isolated Core 2026.12.2, 2026.12.3 and 2026.12.4, Chromium, native IPP with an emulator, demo lights, simulated model calls and amd64 app containers. Physical pairing and the separate read-only status app remain Preview. This release does not claim Marketplace listing or hardware certification.
+
 ## 0.12.5 — 2026-12-29
 
 ### 新增 Core 2026.12.4 支援 / Core 2026.12.4 support

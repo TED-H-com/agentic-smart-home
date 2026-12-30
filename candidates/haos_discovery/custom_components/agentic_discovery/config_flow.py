@@ -1,5 +1,6 @@
 """Choose which native discovery confirmations the administrator delegates."""
 
+from time import monotonic
 from typing import Any
 
 import probatio
@@ -23,7 +24,15 @@ from homeassistant.helpers.selector import (
     SelectSelectorMode,
 )
 
-from . import BATCH_LIMIT, DOMAIN, RULES, Candidate, DiscoveryAPI, unsupported
+from . import (
+    BATCH_LIMIT,
+    DOMAIN,
+    RULES,
+    Candidate,
+    DiscoveryAPI,
+    session_id,
+    unsupported,
+)
 
 
 class _Switch(BooleanSelector):
@@ -78,7 +87,9 @@ def _requester() -> llm.LLMContext | None:
 
 
 class DiscoveryOptions(OptionsFlow):
-    _targets: dict[str, Candidate] | None = None
+    _targets: dict[str, tuple[Candidate, str]] | None = None
+    _owner: tuple[str | None, str | None] | None = None
+    _expires = 0.0
     _api: DiscoveryAPI | None = None
     _policy: object = None
     _closed = False
@@ -98,6 +109,9 @@ class DiscoveryOptions(OptionsFlow):
         # Core admits only administrators here. Keep that identity so a
         # refresh or a batch is checked again when it runs.
         requester = _requester()
+        owner = (requester.context.user_id if requester and requester.context else None, session_id())
+        if self._owner is not None and self._owner != owner:
+            return self.async_abort(reason="stale")
         if self._api is not None and self._api is not api:
             return self.async_abort(reason="unavailable")
         # Core replaces this immutable mapping on each saved policy change.
@@ -128,17 +142,16 @@ class DiscoveryOptions(OptionsFlow):
             self._api = api
             self._policy = entry.options
             inventory = api.snapshot()
-            eligible = inventory.ready
+            eligible = inventory.distinguishable()
             if self._targets is None:
-                self._targets = {c.flow_id: c for c in eligible}
+                self._targets = {c.flow_id: (c, c.label(info)) for c, info in eligible.items()}
+                self._owner = owner
+                self._expires = monotonic() + 90
             choices: list[SelectOptionDict] = []
             for target, info in eligible.items():
-                if self._targets.get(target.flow_id) != target:
+                if self._targets.get(target.flow_id) != (target, target.label(info)):
                     continue
-                names = info["context"].get("title_placeholders") or {}
-                name = names.get("name") or names.get("model") or target.domain
-                label = f"{target.domain} · {str(name)[:60]} · {target.unique_id[-6:]}"
-                choices.append({"label": label, "value": target.flow_id})
+                choices.append({"label": target.label(info), "value": target.flow_id})
             counts = api.counts(inventory) | api.verification()
             # The frontend shows the warning in the viewer's language. A
             # refresh error takes its place until the form is shown again.
@@ -159,15 +172,18 @@ class DiscoveryOptions(OptionsFlow):
             )
         if (
             not self._targets or not set(selected).issubset(self._targets)
+            or len(selected) != len(set(selected)) or monotonic() >= self._expires
             or len(selected) > BATCH_LIMIT or set(user_input["domains"]) != set(saved)
             or allowed != external
         ):
             return self.async_abort(reason="review")
         if requester is None:
             return self.async_abort(reason="unavailable")
-        targets = tuple(self._targets[key] for key in selected)
+        targets = tuple(self._targets[key][0] for key in selected)
+        labels = tuple(self._targets[key][1] for key in selected)
         self._targets = {}
-        result = await api.enroll(requester, targets, lambda: self._closed)
+        result = await api.enroll(requester, targets, lambda: self._closed or monotonic() >= self._expires,
+                                  labels=labels)
         if result.error:
             return self.async_abort(reason="busy")
         loaded = result.data["loaded"]

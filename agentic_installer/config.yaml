@@ -1,0 +1,16 @@
+name: Agentic Home Installer
+slug: agentic_home_installer
+version: "0.13.0"
+description: Manual install or restore of Discovery. Writes only its files and backups in HA config. Back up HA first.
+url: https://github.com/TED-H-com/agentic-smart-home
+arch: [amd64, aarch64]
+startup: once
+boot: manual_only
+init: false
+map:
+  - type: homeassistant_config
+    read_only: false
+options:
+  action: check
+schema:
+  action: list(check|install|restore)

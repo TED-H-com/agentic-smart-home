@@ -110,6 +110,14 @@ def run():
         def call(message):
             return page.evaluate("(message) => document.querySelector('home-assistant').hass.callWS(message)", message)
 
+        def open_guide():
+            page.keyboard.press("Escape")
+            page.locator("dialog-data-entry-flow").wait_for(state="hidden")
+            page.locator('a[href="/agentic-home"]').first.click()
+            panel = page.locator("agentic-home-guide")
+            panel.get_by_role("heading", name="Choose one device").wait_for(timeout=40000)
+            return panel
+
         agents = call({"type": "conversation/agent/list", "language": "en"})["agents"]
         [agent] = [item for item in agents if item["name"] == "Agentic Home"]
         # Like HA's text chat, subscribe and use the unsubscribe callback on
@@ -175,15 +183,24 @@ def run():
         assert discovery["discovered"] > 0 and discovery["ready"] == 0, discovery
         print("PASS: real multicast found the IPP endpoint, no authorization by default")
         row = page.locator(f'ha-config-entry-row[data-entry-id="{entry_id}"]')
-        button = row.locator('ha-icon-button[slot="end"] button')
+        button = row.get_by_role("button", name="Configure", exact=True)
         button.press("Enter")
         dialog = page.locator("dialog-data-entry-flow")
         dialog.get_by_text("0 linked enabled devices", exact=False).first.wait_for()
         dialog.get_by_text("IPP × 1", exact=False).first.wait_for()
         # The Preview switch is labelled as such and starts off.
-        dialog.get_by_text("Preview: let external AI models add devices", exact=False).first.wait_for()
+        dialog.get_by_text("Preview: let external AI models propose devices", exact=False).first.wait_for()
         print("PASS: admin diagnostics download, anonymous denial and native options rendered")
         print("PASS: fresh owner, Chromium integration page, Assist listing, bilingual chat and options refresh")
+        errors: list[str] = []
+        page.on("pageerror", lambda error: errors.append(str(error)[:120]))
+        guide = open_guide()
+        guide.get_by_role("button", name="ipp ·", exact=False).click()
+        guide.get_by_role("button", name="Confirm add").wait_for()
+        guide.get_by_role("button", name="Cancel").click()
+        guide.get_by_text("Cancelled.", exact=True).wait_for()
+        assert call({"type": "agentic_discovery/guide", "action": "confirm", "ticket": "missing"})["status"] == "stale"
+        print("PASS: native sidebar, single-device review, cancellation and stale ticket")
         saved = post(options + "/" + form["flow_id"], {"domains": ["ipp"]})
         assert saved["type"] == "create_entry"
         eligible = http.get(url, headers=headers).json()["data"]["discovery"]
@@ -215,6 +232,98 @@ def run():
         state_url = base + "/api/states/" + sensor
         assert http.get(state_url, headers=headers).json()["state"] == "idle"
         print("PASS: Assist confirmed one native IPP setup, refused replay and read the real driver state")
+        guide.get_by_role("button", name="Check status").click()
+        guide.locator("main").wait_for()
+        page.locator("agentic-home-guide[aria-busy=false]").wait_for()
+        guide.locator("summary").first.click()
+        guide.get_by_text(" · idle · ", exact=False).first.wait_for()
+        area = call({"type": "config/area_registry/create", "name": "Printer lab"})
+        page.wait_for_function("id => document.querySelector('home-assistant').hass.areas[id]", arg=area["area_id"])
+        guide.get_by_role("button", name="Check status").click()
+        guide.locator("main").wait_for()
+        page.locator("agentic-home-guide[aria-busy=false]").wait_for()
+        guide.locator("summary").first.click()
+        guide.get_by_role("combobox", name="Room", exact=True).select_option(area["area_id"])
+        page.once("dialog", lambda dialog: dialog.accept())
+        guide.get_by_role("button", name="Save room").click()
+        guide.get_by_text("Room verified.", exact=True).wait_for()
+        assert not errors, errors
+        print("PASS: admin verified IPP state and room assignment in the sidebar")
+        # Only simulated HA demo lights on the isolated bridge.
+        def rules():
+            return [s for s in page.evaluate("Object.values(document.querySelector('home-assistant').hass.states)"
+                                              ".filter(s=>s.entity_id.startsWith('automation.'))")
+                    if str(s["attributes"].get("id", "")).startswith("agentic_")]
+
+        guide.get_by_role("button", name="Check 7 days", exact=False).click()
+        guide.get_by_text("Days with recorded", exact=False).wait_for()
+        guide.get_by_role("combobox", name="Turn on", exact=True).select_option("clock")
+        guide.get_by_label("Local time").fill("18:05")
+        guide.get_by_role("button", name="Preview only").click()
+        guide.get_by_text("Simulation · no device calls", exact=True).wait_for()
+        guide.get_by_role("button", name="Replay 24 hours", exact=False).click()
+        guide.get_by_text("Estimated against recorded states", exact=False).wait_for()
+        assert not rules()
+        guide.get_by_role("button", name="Save and enable in HA").click()
+        page.locator("agentic-home-guide[aria-busy=false]").wait_for()
+        note = guide.locator("#message").inner_text()
+        assert note == "Saved and enabled.", (note, errors)
+        [rule] = rules()
+        assert rule["state"] == "on"
+        print("PASS: preview made no changes, confirmed light rule loaded into native HA")
+        light = rule["attributes"]["friendly_name"].split(" · ")[1]
+        def request(action, **args):
+            return call({"type": "agentic_discovery/guide", "action": action, "light": light, **args})
+
+        assert request("preview", when="18:05").get("status") == "duplicate"
+        assert request("reserve", when="18:06", on_date="2020-01-01")["status"] == "expired"
+        lease = request("reserve", when="19:07")["ticket"]
+        request("release", ticket="stale")
+        assert request("reserve", when="19:07")["status"] == "busy"
+        request("release", ticket=lease)
+        print("PASS: duplicate rule and overlapping sidebar saves refused")
+        post("services/light/turn_on", {"entity_id": light})
+        post("services/automation/trigger", {"entity_id": rule["entity_id"], "skip_condition": False})
+        guide.get_by_role("combobox", name="Rule", exact=True).select_option(rule["entity_id"])
+        guide.get_by_role("button", name="Explain runs").click()
+        guide.get_by_text("a condition blocked", exact=False).wait_for()
+        _, evidence = ask("explain " + rule["entity_id"])
+        assert "a condition blocked" in evidence, evidence
+        _, detail = ask(f"why didn't {light} turn on?")
+        assert rule["entity_id"] in detail and "a condition blocked" in detail, detail
+        print("PASS: real condition trace on simulated light explained in panel and Assist")
+
+        def click_rule():
+            guide.get_by_role("button", name="Agentic Home · light.", exact=False).first.click()
+            guide.get_by_role("button", name="Remove rule").wait_for()
+
+        def save():
+            guide.get_by_role("button", name="Save and enable in HA").click()
+            page.locator("agentic-home-guide[aria-busy=false]").wait_for()
+            assert guide.locator("#message").inner_text() == "Saved and enabled."
+
+        click_rule()
+        assert guide.get_by_label("Local time").input_value() == "18:05"
+        guide.get_by_role("combobox", name="Turn on", exact=True).select_option("clock")
+        guide.get_by_label("Local time").fill("20:10")
+        guide.get_by_role("button", name="Preview only").click()
+        save()
+        assert "20:10" in rules()[0]["attributes"]["friendly_name"]
+        click_rule()
+        guide.get_by_role("button", name="Preview previous version").click()
+        save()
+        assert "18:05" in rules()[0]["attributes"]["friendly_name"]
+        for label, expected in (("Pause", "off"), ("Resume", "on")):
+            click_rule()
+            guide.get_by_role("button", name=label, exact=True).click()
+            guide.get_by_text("Change verified.", exact=True).wait_for()
+            assert rules()[0]["state"] == expected
+        click_rule()
+        page.once("dialog", lambda dialog: dialog.accept())
+        guide.get_by_role("button", name="Remove rule").click()
+        guide.get_by_text("Change verified.", exact=True).wait_for()
+        assert not rules() and not errors, errors
+        print("PASS: edited, restored, paused, resumed and removed the native rule")
         # Onboarding also installs an internet radio catalog. Finish its
         # pending setup on this offline bridge before restarting the lab.
         radio_url = base + "/api/config/config_entries/entry?domain=radio_browser"

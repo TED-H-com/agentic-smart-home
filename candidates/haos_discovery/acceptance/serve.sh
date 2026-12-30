@@ -26,6 +26,10 @@ unzip -q "$work/discovery.zip" -d "$work/config"
 printf '%s\n' "$version" > "$work/config/.HA_VERSION"
 cat > "$work/config/configuration.yaml" <<'YAML'
 homeassistant: {}
+automation: !include automations.yaml
+demo:
+history:
+recorder:
 frontend:
 diagnostics:
 config:
@@ -36,6 +40,7 @@ assist_pipeline:
 zeroconf:
 backup:
 YAML
+echo "[]" > "$work/config/automations.yaml"
 bridge=$(docker network create --internal "discovery-test-${work##*/}")
 printer=$(docker run -d --network "$bridge" --cap-drop ALL --security-opt no-new-privileges \
   --user "$(id -u):$(id -g)" -e DISCOVERY_PRINTER_LAB=1 \
