@@ -255,6 +255,8 @@ def run():
                                               ".filter(s=>s.entity_id.startsWith('automation.'))")
                     if str(s["attributes"].get("id", "")).startswith("agentic_")]
 
+        guide.get_by_role("button", name="Check 7 days", exact=False).click()
+        guide.get_by_text("Days with recorded", exact=False).wait_for()
         guide.get_by_role("combobox", name="Turn on", exact=True).select_option("clock")
         guide.get_by_label("Local time").fill("18:05")
         guide.get_by_role("button", name="Preview only").click()

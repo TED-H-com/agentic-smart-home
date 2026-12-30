@@ -20,6 +20,20 @@ class Recipes(unittest.TestCase):
         for key in ("alias", "conditions", "actions", "description", "mode"):
             self.assertIsNone(decode_rule({**cfg, key: "changed"}))
 
+    def test_timeslot_requires_distinct_days_and_unique_winner(self):
+        from datetime import UTC, datetime
+
+        def sample(day, hour=18):
+            stamp = datetime(2026, 1, day, hour, 22, tzinfo=UTC)
+            return [(stamp, "off"), (stamp, "on")]
+
+        pattern = namespace["pattern"]
+        self.assertEqual(pattern(sample(1) * 5)["when"], "")
+        regular = sample(1) + sample(2) + sample(3)
+        self.assertEqual(pattern(regular), {"when": "18:15", "matches": 3, "days": 3})
+        self.assertEqual(pattern(regular + sample(4, 20) + sample(5, 20) + sample(6, 20))["when"], "")
+        self.assertEqual(pattern([(sample(1)[0][0], "on")])["days"], 0)
+
     def test_scope(self):
         for bad in ("all", "switch.tv", "light.a,light.b", "light.{{states}}"):
             with self.assertRaises(ValueError):

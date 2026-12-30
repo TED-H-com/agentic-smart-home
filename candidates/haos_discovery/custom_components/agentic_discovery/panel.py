@@ -85,6 +85,28 @@ def preview(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     return {"config": config, "references": references}
 
 
+async def suggest(hass: HomeAssistant, light: str) -> dict[str, Any]:
+    """Read only the selected light, on demand. Aggregate off the event loop."""
+    from datetime import timedelta
+
+    from homeassistant.components.recorder import get_instance, history
+    from homeassistant.util import dt as dt_util
+
+    from .recipes import ENTITY, pattern
+
+    if ("recorder" not in hass.config.components or not ENTITY.fullmatch(light)
+            or not hass.states.get(light)):
+        return {"status": "empty"}
+
+    def read() -> dict[str, Any]:
+        end = dt_util.utcnow()
+        data = history.get_significant_states(hass, end - timedelta(days=7), end, [light], no_attributes=True)
+        return pattern((dt_util.as_local(s.last_changed), s.state)
+                       for s in data.get(light, ()) if not isinstance(s, dict))
+
+    return await get_instance(hass).async_add_executor_job(read)
+
+
 async def backtest(hass: HomeAssistant, light: str, when: str, on_date: str) -> dict[str, Any]:
     """Opt-in. Read only the selected light and optional sensor for one day."""
     from datetime import datetime, timedelta
@@ -184,6 +206,9 @@ async def guide(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
 
         decoded = decode_rule(msg.get("before", {}))
         result = {"plan": decoded[0], "previous": decoded[1]} if decoded else {"status": "changed"}
+    elif action == "suggest":
+        result = await suggest(hass, msg.get("light", ""))
+        await api.check_access(context)
     elif action == "replay":
         if "recorder" not in hass.config.components or "config" not in preview(hass, msg):
             result = {"status": "empty"}

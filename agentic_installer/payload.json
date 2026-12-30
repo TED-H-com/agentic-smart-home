@@ -6,11 +6,11 @@
     "conversation.py": "8f74c5de5c14c012f79c4b4e7bd2dad3defe9627149181fa3024943bded84d2b",
     "diagnostics.py": "b4e06a9a1ee1dc05f5a8d534b094ad192e0460081869085023232da331413bcd",
     "explain.py": "f8d433f1988ad64057827a70669c42e39164660312e4d6ed4bde4066c0355abf",
-    "guide.js": "f49ccd841de7aa71caf8d23ad9060764a99dc527926b246321a2b9578b6a4805",
+    "guide.js": "070339440219b10a43a950611ba8d3225947a3a91c7fe6c7f4e8329700572ff3",
     "intents.py": "cc70872acf462f8c5ef9551e2df6626dab4ec24a1dfbee7448281b5e635ebf2e",
     "manifest.json": "b6d717b45c2d77f9fbeb886fbe08eadfe3e232aa83c1bd20183e95481b36ce1a",
-    "panel.py": "51c2bbcf91cf976c364487b2cdee2b655faafbb20843b59809e33110af79e180",
-    "recipes.py": "8de752e3324266ac0b7b33b88c7e8d90ecaae3a9fd86850a4eb944ade50279ac",
+    "panel.py": "1832e574b1bd7e7d2a1ce6424bfd2405bfa8a29c35e3ad454bfa52af093b4b09",
+    "recipes.py": "df8b7519d7ac38e9b0339add5058a2004a3faca490a99946d3aa4d5f2f246dac",
     "translations/en.json": "f98f6d481c2b20e6edab629b3662a27c448ac21238fcaaa5119e139c9d584081",
     "translations/zh-Hant.json": "788efe90f0d8170aaa12e50f51f71844d0e2a4734268fe36a8a816d5b56b6b2e"
   }

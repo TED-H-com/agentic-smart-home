@@ -284,6 +284,23 @@ class AgenticGuide extends HTMLElement {
       day.hidden = trigger.value !== 'once';
     };
     trigger.onchange();
+    const pattern = this.el(box,'p');
+    this.button(box,t('Check 7 days of this light locally','本機分析這盞燈過去 7 天'), async () => {
+      const r = await this.call('suggest',{light});
+      if (!box.isConnected) return;
+      pattern.replaceChildren();
+      if (r.status === 'empty') {
+        pattern.textContent = t('No recorder or light. Use a preset.', '沒有紀錄器或燈具，仍可使用範本。');
+        return;
+      }
+      pattern.textContent = t(
+        'Days with recorded off-to-on changes: ' + r.days + '. The busiest 15-minute interval appeared on ' + r.matches +
+        ' days. May include automations. A unique interval on 3 or more days is needed.',
+        '有開燈紀錄的天數為 ' + r.days + ' 天。最常出現的 15 分鐘時段有 ' + r.matches +
+        ' 天，可能包含自動化。需至少 3 天且無並列才建議時段。');
+      if (r.when) this.button(pattern,t('Preview daily at ','試算每天 ') + r.when, () =>
+        this.preview({light,when:r.when,on_date:''},prior));
+    });
     this.button(box, t('Preview only','先試算'), () => {
       if ((!clock.hidden && !clock.value) || (!day.hidden && !day.value)) return t('Pick a date and time.', '請選擇日期與時間。');
       return this.preview({light, when: clock.hidden ? trigger.value : clock.value, on_date: day.hidden ? '' : day.value}, prior);

@@ -1,7 +1,8 @@
 """Small, deterministic light recipes. No services, templates or YAML from users."""
 import json
 import re
-from datetime import date
+from collections.abc import Iterable
+from datetime import date, datetime
 from typing import Any
 
 HEADER = "Agentic Home v1 · "
@@ -84,3 +85,20 @@ def replay(states: list[tuple[float, str]], times: list[float]) -> dict[str, int
         else:
             counts["skipped"] += 1
     return counts
+
+
+def pattern(rows: Iterable[tuple[datetime, str]]) -> dict[str, int | str]:
+    """Count one vote per local day per quarter hour. Source is deliberately unknown."""
+    buckets: dict[str, set[date]] = {}
+    active: set[date] = set()
+    previous = ""
+    for stamp, state in rows:
+        if state == "on" and previous == "off":
+            active.add(stamp.date())
+            key = f"{stamp.hour:02}:{stamp.minute // 15 * 15:02}"
+            buckets.setdefault(key, set()).add(stamp.date())
+        previous = state
+    best = max((len(days) for days in buckets.values()), default=0)
+    winners = [time for time, days in buckets.items() if len(days) == best]
+    return {"days": len(active), "matches": best,
+            "when": winners[0] if len(winners) == 1 and best >= 3 else ""}
