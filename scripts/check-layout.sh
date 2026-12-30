@@ -17,6 +17,12 @@ required=(
   docs/HAOS-DISCOVERY.md
   # Supervisor reads these from the default branch to list and build the App
   repository.yaml
+  agentic_installer/config.yaml
+  agentic_installer/Dockerfile
+  agentic_installer/build.yaml
+  agentic_installer/install.py
+  agentic_installer/payload.json
+  agentic_installer/DOCS.md
   agentic_smart_home/config.yaml
   agentic_smart_home/build.yaml
   agentic_smart_home/Dockerfile

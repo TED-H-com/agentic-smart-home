@@ -11,4 +11,4 @@ pin = {
     "version": json.loads((base / "manifest.json").read_bytes())["version"],
     "files": {path: hashlib.sha256((base / path).read_bytes()).hexdigest() for path in paths},
 }
-(root / "installer/payload.json").write_text(json.dumps(pin, indent=2) + "\n")
+(root / "agentic_installer/payload.json").write_text(json.dumps(pin, indent=2) + "\n")
