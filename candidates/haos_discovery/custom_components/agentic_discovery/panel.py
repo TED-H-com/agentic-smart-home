@@ -106,21 +106,11 @@ def preview(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     """No write capability. Validate concrete targets rather than accepting YAML."""
     from homeassistant.components import automation
     from homeassistant.components.automation.const import DATA_COMPONENT
-    from homeassistant.helpers import device_registry as dr
     from homeassistant.helpers import entity_registry as er
     from homeassistant.helpers.sun import get_astral_event_date
 
+    from .health import target_status
     from .recipes import SENSOR, compile_rule, decode_rule, recipe
-
-    def area(entity_id: str) -> str | None:
-        registered = er.async_get(hass).async_get(entity_id)
-        if not registered:
-            return None
-        if registered.area_id:
-            return registered.area_id
-        if registered.device_id and (device := dr.async_get(hass).async_get(registered.device_id)):
-            return device.area_id
-        return None
 
     try:
         light = msg["light"]
@@ -138,13 +128,7 @@ def preview(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
                 return {"status": "expired"}
         if not supported() or "automation" not in hass.config.components:
             return {"status": "unsupported"}
-        if not (state := hass.states.get(light)) or state.state not in {"off", "on"}:
-            return {"status": "missing"}
-        if SENSOR.fullmatch(when) and (
-            not area(light) or area(light) != area(when)
-            or not (sensor := hass.states.get(when)) or sensor.state not in {"off", "on"}
-            or sensor.attributes.get("device_class") not in {"motion", "occupancy"}
-        ):
+        if target_status(hass, plan) != "ok":
             return {"status": "missing"}
         previous = None
         if "before" in msg:
@@ -289,6 +273,10 @@ async def guide(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
             result = {"status": "cancelled"}
         else:
             result = {"status": "stale"}
+    elif action == "health":
+        from .health import review_rules
+
+        result = {"rules": review_rules(hass, msg.get("language", "").startswith("zh"))}
     elif action == "explain":
         result = await api.explain(msg.get("rule", ""), msg.get("language", "").startswith("zh"),
                                    msg.get("period", "recent"))

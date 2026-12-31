@@ -184,6 +184,10 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
             if self._turns.get(key) is turn:
                 del self._turns[key]
         text = request.text.strip().casefold()
+        if text.rstrip("?？。.") in {"check light rules", "check my light rules", "檢查燈光規則", "燈光規則健檢"}:
+            from .health import summary
+
+            return summary(self.hass, zh)
         if light := re.fullmatch(
             r"(?:why (?:didn['’]t |did not )?(.{1,180}?) (?:turn on|light up)(?: (last night|today|yesterday))?"
             r"|(昨晚|昨天|今天)?(.{1,180}?)(昨晚|昨天|今天)?(?:怎麼沒亮|為什麼沒亮))[?？]?", text
