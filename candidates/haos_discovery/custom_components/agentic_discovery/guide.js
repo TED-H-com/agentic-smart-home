@@ -30,6 +30,9 @@ class AgenticGuide extends HTMLElement {
         padding:10px 14px;margin:4px;text-decoration:none;overflow-wrap:anywhere}
       button:hover,a:hover{border-color:var(--primary-color)}.primary{background:#126356;color:white}
       [aria-busy=true] button{opacity:.65}#message{font-weight:600;white-space:pre-line}
+      fieldset{border:1px solid var(--divider-color);border-radius:12px;margin:12px 0;min-width:0}
+      fieldset label{display:inline-flex;align-items:center;min-height:42px;gap:5px;margin:0 12px 0 0}
+      fieldset input{width:19px;height:19px;accent-color:#126356}
       label{display:block;margin:8px 0}select,input{padding:9px;max-width:100%;font:inherit;box-sizing:border-box}
     </style><main><ha-menu-button></ha-menu-button><h1>Agentic Home</h1>
     <div id="message" role="status" tabindex="-1"></div><div id="body"></div></main>`;
@@ -192,6 +195,10 @@ class AgenticGuide extends HTMLElement {
       while (history.children.length > 12) history.firstChild.remove();
       ticket = response.ticket;
       if (!ticket) {
+        for (const plan of response.plans || []) {
+          const label = t('Preview ', '試算 ') + this.label(plan.light) + ' · ' + this.scheduleLabel(plan);
+          this.button(next,label,() => this.preview(plan),true);
+        }
         shortcuts();
       } else {
         if (response.stage === 'choose') {
@@ -205,6 +212,24 @@ class AgenticGuide extends HTMLElement {
       next.scrollIntoView({block:'nearest'});
     };
     const shortcuts = () => {
+      this.button(next,t('Plan a light rule','安排開燈'),() => {
+        next.replaceChildren();
+        const lights = this.lights();
+        if (!lights.length) return t('No registered light is online.', '目前沒有已登錄且在線的燈具。');
+        const light = this.select(next,t('Light','燈具'),lights.map(id => [id,this.label(id)]));
+        const examples = this.el(next,'div');
+        const fill = () => {
+          examples.replaceChildren();
+          for (const text of [
+            t('Turn on ' + light.value + ' at sunset daily','每天日落開' + light.value),
+            t('Turn on ' + light.value + ' at 18:30 on weekdays','平日 18:30 開' + light.value),
+            t('Turn on ' + light.value + ' at 09:00 tomorrow','明天 09:00 開' + light.value)
+          ]) this.button(examples,text,() => { input.value = text; input.focus(); });
+        };
+        light.onchange = fill;
+        fill();
+        return t('Pick an example, adjust it and send to preview.', '選一個例句，修改後送出就能試算。');
+      });
       for (const text of [t('List devices','列出裝置'),t('Scan home','掃描家裡的設備'),
         t('Refresh discovery','重新探索'),t('Verify setup','驗證設定')]) {
         this.button(next,text,() => ask(text));
@@ -262,7 +287,7 @@ class AgenticGuide extends HTMLElement {
     if (!plan || config.id !== id) return t('Edited outside Agentic Home. Use the native editor.', '這條規則已由外部修改，請用原生編輯器。');
     const prior = {config, plan, entity:state.entity_id};
     this.body.replaceChildren();
-    const box = this.card(this.label(plan.light), [plan.on_date, plan.when, state.state].filter(Boolean).join(' · '));
+    const box = this.card(this.label(plan.light), this.scheduleLabel(plan) + ' · ' + state.state);
     this.el(box, 'a', t('Open HA editor','開啟 HA 編輯器')).href = '/config/automation/edit/' + id;
     this.back(box);
     const enabled = state.state === 'on';
@@ -307,10 +332,14 @@ class AgenticGuide extends HTMLElement {
     return entity?.area_id || this.ha.devices[entity?.device_id]?.area_id;
   }
 
+  lights() {
+    return Object.keys(this.ha.states).filter(id => id.startsWith('light.') &&
+      this.ha.entities[id]?.device_id && ['on','off'].includes(this.ha.states[id].state));
+  }
+
   lighting(data) {
     const t = this.t;
-    const lights = Object.keys(this.ha.states).filter(id => id.startsWith('light.') &&
-      this.ha.entities[id]?.device_id && ['on','off'].includes(this.ha.states[id].state));
+    const lights = this.lights();
     const card = this.card(t('First automation', '第一條自動化'));
     if (!data.supported || !this.ha.services.automation) {
       this.el(card, 'p', t('Requires a supported Core and enabled Automations.', '需要已驗證的 Core 與啟用的自動化整合。'));
@@ -330,13 +359,24 @@ class AgenticGuide extends HTMLElement {
     update();
   }
 
+  weekNames() {
+    return this.t(['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],['週一','週二','週三','週四','週五','週六','週日']);
+  }
+
+  scheduleLabel(plan) {
+    const t = this.t;
+    const days = plan.on_date || (!plan.week ? t('Daily','每天') :
+      [...plan.week].map(n => this.weekNames()[Number(n)-1]).join(' '));
+    return days + ' · ' + (plan.when === 'sunset' ? t('Sunset','日落') : this.label(plan.when));
+  }
+
   edit(box, light, prior = null) {
     const t = this.t;
     const area = this.area(light);
     const sensors = area ? Object.entries(this.ha.states).filter(([id, s]) =>
       id.startsWith('binary_sensor.') && area === this.area(id) &&
       ['motion','occupancy'].includes(s.attributes.device_class) && ['off','on'].includes(s.state)) : [];
-    const options = [['sunset', t('At sunset','日落')], ['clock', t('At a time','每天定時')],
+    const options = [['sunset', t('At sunset','日落')], ['clock', t('At a time','指定時間')],
       ['once', t('On one date','只做一次')], ...sensors.map(([id]) => [id, this.label(id)])];
     if (sensors.length) options.unshift(options.pop());
     const trigger = this.select(box, t('Turn on','開燈時機'), options);
@@ -360,7 +400,24 @@ class AgenticGuide extends HTMLElement {
         trigger.selectedIndex = -1;
       }
     }
+    const days = this.el(box,'fieldset');
+    this.el(days,'legend',t('Repeat on','每週重複'));
+    const weekdayInputs = this.weekNames().map((name,i) => {
+      const label = this.el(days,'label');
+      const checkbox = this.el(label,'input');
+      checkbox.type = 'checkbox';
+      checkbox.value = String(i+1);
+      checkbox.checked = !prior?.plan.week || prior.plan.week.includes(checkbox.value);
+      this.el(label,'span',name);
+      return checkbox;
+    });
+    const presets = this.el(days,'div');
+    for (const [key,name] of [['1234567',t('Every day','每天')],['12345',t('Mon to Fri','週一到五')],['67',t('Weekend','週末')]]) {
+      this.button(presets,name,() => { for (const c of weekdayInputs) c.checked = key.includes(c.value); });
+    }
+    const selected = () => weekdayInputs.filter(c=>c.checked).map(c=>c.value).join('');
     trigger.onchange = () => {
+      days.hidden = trigger.value === 'once';
       clock.hidden = !['clock','once'].includes(trigger.value);
       day.hidden = trigger.value !== 'once';
     };
@@ -384,21 +441,38 @@ class AgenticGuide extends HTMLElement {
     });
     this.button(box, t('Preview only','先試算'), () => {
       if (!trigger.value || (!clock.hidden && !clock.value) || (!day.hidden && !day.value)) return t('Pick a date and time.', '請選擇日期與時間。');
-      return this.preview({light, when: clock.hidden ? trigger.value : clock.value, on_date: day.hidden ? '' : day.value}, prior);
+      const selection = days.hidden ? '1234567' : selected();
+      if (!selection) return t('Choose at least one day.', '請至少選一天。');
+      return this.preview({light, week:selection === '1234567' ? '' : selection, when: clock.hidden ? trigger.value : clock.value, on_date: day.hidden ? '' : day.value}, prior);
     }, true);
   }
 
   async preview(plan, prior = null) {
     const t = this.t;
-    const args = {light:plan.light, when:plan.when, on_date:plan.on_date};
+    const args = {light:plan.light, when:plan.when, on_date:plan.on_date, week:plan.week || ''};
+    if (plan.device) args.device = plan.device;
     if (prior) args.before = prior.config;
     const draft = await this.call('preview', args);
     if (draft.status === 'duplicate') return t('Already saved. Open My light rules.', '規則已存在，請查看我的燈光規則。');
     if (!draft.config) return t('Not eligible. Verify the light, date and automation setup.', '無法試算，請檢查燈具、日期與自動化設定。');
-    const when = plan.when === 'sunset' ? t('Sunset','日落') : this.label(plan.when);
+    const source = Array.from(this.body.childNodes);
     this.body.replaceChildren();
     const box = this.card(t('Simulation · no device calls','試算 · 未操作任何裝置'),
-      [plan.on_date, when, '→', this.label(plan.light)].filter(Boolean).join(' '));
+      this.scheduleLabel(plan) + ' → ' + this.label(plan.light));
+    if (draft.upcoming) {
+      this.el(box,'strong',t('Upcoming in HA local time','接下來的時間（HA 當地時間）'));
+      const list = this.el(box,'ol');
+      for (const instant of draft.upcoming) this.el(list,'li',instant.replace('T',' '));
+      if (!draft.upcoming.length) this.el(box,'p',plan.on_date ?
+        t('No upcoming time on that date.', '該日期已無可用時段。') :
+        t('No predictable event in the next 22 days.', '接下來 22 天內沒有可預測的事件。'));
+      if (draft.ambiguous) this.el(box,'p',t('A clock change prevents an exact forecast for some days.',
+        '部分日期受時鐘調整影響，無法準確預測。'));
+    }
+    this.button(box,t('Back without saving','返回，不儲存'),() => {
+      this.body.replaceChildren(...source);
+      return t('Draft discarded.', '已捨棄這次試算。');
+    });
     this.el(box,'p',t('Example: if the light has been off for at least 60 seconds, turn it on. Otherwise skip. This never turns it off.',
       '示例事件發生時，燈已關閉至少 60 秒才開燈。已開啟或剛關燈則略過。這條規則不會關燈。'));
     const others = draft.references.filter(id => id !== prior?.entity);
@@ -423,6 +497,7 @@ class AgenticGuide extends HTMLElement {
     this.el(details,'summary',t('Native configuration','原生設定'));
     this.el(details,'pre',JSON.stringify(draft.config, null, 2)).style.whiteSpace = 'pre-wrap';
     this.back(box);
+    if (plan.on_date && !draft.upcoming?.length) return;
     const expires = Date.now() + 90000;
     this.button(box, t('Save and enable in HA','儲存並在 HA 啟用'), async () => {
       if (Date.now() > expires) { await this.home(); return t('Preview expired.', '試算已逾時。'); }
