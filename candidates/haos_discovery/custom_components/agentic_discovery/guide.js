@@ -484,6 +484,8 @@ class AgenticGuide extends HTMLElement {
       const r = await this.call('suggest',{light});
       if (!box.isConnected) return;
       pattern.replaceChildren();
+      if (r.status === 'busy') return this.historyBusy();
+      if (r.status === 'unavailable') return t('History unavailable. Try again later.', '目前無法讀取紀錄，請稍後再試。');
       if (r.status === 'empty') {
         pattern.textContent = t('No recorder or light. Use a preset.', '沒有紀錄器或燈具，仍可使用範本。');
         return;
@@ -509,6 +511,11 @@ class AgenticGuide extends HTMLElement {
     }, true);
   }
 
+  historyBusy() {
+    return this.t('A history check is running. Try again when it finishes.',
+      '本機紀錄正在查詢中，請等候完成再試。');
+  }
+
   replay(box, args) {
     const t = this.t;
     const reason = {
@@ -518,6 +525,7 @@ class AgenticGuide extends HTMLElement {
       unknown:t('Unknown · no reliable light state','未知 · 缺少可信燈具狀態')
     };
     const messages = {
+      busy:this.historyBusy(),
       empty:t('Recorder or history unavailable.', '記錄器或歷史資料無法使用。'),
       changed:t('Rule or devices changed. Review again.', '規則或裝置有變動，請重新核對。'),
       no_events:t('No matching event in this period.', '此時段沒有符合排程的事件。'),

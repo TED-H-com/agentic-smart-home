@@ -1,4 +1,5 @@
 """Authenticated native sidebar. Static assets contain no household data."""
+import asyncio
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
@@ -194,6 +195,28 @@ async def suggest(hass: HomeAssistant, light: str) -> dict[str, Any]:
     return await get_instance(hass).async_add_executor_job(read)
 
 
+async def history_request(api: DiscoveryAPI, msg: dict[str, Any]) -> dict[str, Any]:
+    """Bound recorder load across tabs, even when the original connection is lost."""
+    from homeassistant.exceptions import HomeAssistantError
+    from sqlalchemy.exc import SQLAlchemyError
+
+    if api.reading_history:
+        return {"status": "busy"}
+
+    async def run() -> dict[str, Any]:
+        try:
+            if msg["action"] == "suggest":
+                return await suggest(api.hass, msg.get("light", ""))
+            return await backtest(api.hass, msg)
+        except (SQLAlchemyError, HomeAssistantError, TimeoutError):
+            return {"status": "unavailable"}
+        finally:
+            api.reading_history = False
+
+    api.reading_history = True
+    return await asyncio.shield(api.hass.async_create_task(run()))
+
+
 def saved_plan(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, str] | None:
     """Replay only the unmodified rule the admin opened. Do not accept a replacement target."""
     from homeassistant.components.automation.const import DATA_COMPONENT
@@ -345,11 +368,8 @@ async def guide(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
 
         decoded = decode_rule(msg.get("before", {}))
         result = {"plan": decoded[0], "previous": decoded[1]} if decoded else {"status": "changed"}
-    elif action == "suggest":
-        result = await suggest(hass, msg.get("light", ""))
-        await api.check_access(context)
-    elif action == "replay":
-        result = await backtest(hass, msg)
+    elif action in {"suggest", "replay"}:
+        result = await history_request(api, msg)
         await api.check_access(context)
     elif action in {"preview", "reserve"}:
         result = preview(hass, msg)

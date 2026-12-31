@@ -134,9 +134,35 @@ async def verify(directory):
             raise AssertionError("non-admin gained access")
 
         panel = import_module("custom_components.agentic_discovery.panel")
+        reading, unlock, finished = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+        async def slow_read(*args):
+            reading.set()
+            await unlock.wait()
+            finished.set()
+            return {"status": "empty"}
+
+        with patch.object(panel, "backtest", side_effect=slow_read) as fake_read:
+            data = entry.runtime_data
+            task = asyncio.create_task(panel.history_request(data, {"action": "replay"}))
+            try:
+                await asyncio.wait_for(reading.wait(), 5)
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+                assert await panel.history_request(data, {"action": "suggest"}) == {"status": "busy"}
+                assert fake_read.await_count == 1
+            finally:
+                unlock.set()
+            await asyncio.wait_for(finished.wait(), 5)
+            assert not data.reading_history
+        with patch.object(panel, "suggest", side_effect=TimeoutError):
+            assert await panel.history_request(data, {"action": "suggest"}) == {"status": "unavailable"}
+            assert not data.reading_history
+        print("PASS: history worker survives cancellation, refuses concurrent read and recovers from timeout")
+
         basic = await hass.auth.async_create_user("Resident", group_ids=[GROUP_ID_USER])
         for actor in (None, basic):
-            for action in ("list", "chat", "approve", "suggest", "explain", "reserve", "confirm"):
+            for action in ("list", "chat", "approve", "suggest", "explain", "replay", "health", "reserve", "confirm"):
                 try:
                     panel.guide(hass, SimpleNamespace(user=actor), {"action": action, "id": 1})
                 except Unauthorized:
