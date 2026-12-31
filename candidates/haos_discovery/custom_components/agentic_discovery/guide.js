@@ -511,6 +511,34 @@ class AgenticGuide extends HTMLElement {
     }, true);
   }
 
+  async stored(config) {
+    const path = 'config/automation/config/' + config.id;
+    return this.same(await this.native('callApi','GET',path),config);
+  }
+
+  async loaded(state, config) {
+    if (state?.attributes.id !== config.id) return false;
+    try {
+      const active = await this.native('callWS',{type:'automation/config',entity_id:state.entity_id});
+      return this.same(active.config,config);
+    } catch (error) {
+      if (error?.code === 'not_found') return false;
+      throw error;
+    }
+  }
+
+  async verifySave(config) {
+    // The native editor acknowledges persistence before HA reloads the automation.
+    // An existing entity may still point at the previous configuration.
+    if (!await this.stored(config)) return false;
+    for (let i=0; i<25; i++) {
+      const state = this.findRule(config.id);
+      if (state?.state === 'on' && await this.loaded(state,config)) return this.stored(config);
+      if (i<24) await this.wait();
+    }
+    return false;
+  }
+
   historyBusy() {
     return this.t('A history check is running. Try again when it finishes.',
       '本機紀錄正在查詢中，請等候完成再試。');
@@ -538,7 +566,9 @@ class AgenticGuide extends HTMLElement {
     result.setAttribute('role','status');
     for (const [period,label] of [['day',t('Replay 24 hours','回測 24 小時')],['week',t('Replay 7 days','回測 7 天')]]) {
       this.button(controls,label,async () => {
-        const r = await this.call('replay',{...args,period});
+        const current = async () => !args.rule || await this.stored(args.before);
+        const r = await current() ? await this.call('replay',{...args,period}) : {status:'changed'};
+        if (r.status !== 'changed' && !await current()) r.status = 'changed';
         result.replaceChildren();
         this.el(result,'strong',label);
         if (r.status !== 'estimate') {
@@ -654,13 +684,10 @@ class AgenticGuide extends HTMLElement {
       }
       this.body.replaceChildren();
       await this.native('callApi', 'POST', path, draft.config);
-      const saved = await this.native('callApi', 'GET', path);
-      const verified = this.same(saved, {id, ...draft.config});
-      for (let i = 0; i < 24 && !this.findRule(id); i++) await this.wait();
-      const loaded = this.findRule(id);
-      if (verified && loaded) await release();
+      const verified = await this.verifySave({id,...draft.config});
+      if (verified) await release();
       await this.home();
-      return verified && loaded?.state === 'on' ? t('Saved and enabled.', '已儲存並啟用。') :
+      return verified ? t('Saved and enabled.', '已儲存並啟用。') :
         t('Check the saved rule under Automations before retrying.', '請先在自動化中核對儲存與啟用狀態，切勿重送。');
     }, true);
   }
