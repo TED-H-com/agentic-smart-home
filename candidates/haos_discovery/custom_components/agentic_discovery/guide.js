@@ -337,14 +337,12 @@ class AgenticGuide extends HTMLElement {
         '依已存排程試算，包含暫停的規則。實際執行請查閱執行紀錄。')), {rule:state.entity_id,before:config});
     const enabled = state.state === 'on';
     const change = async operation => {
-      const current = this.findRule(id);
-      if (!current || current.entity_id !== state.entity_id || current.state !== state.state ||
-          !this.same(await this.native('callApi', 'GET', path), config) || !(await this.call('list')).supported) {
+      if (operation === 'delete' && !window.confirm(t('Remove only this automation?','只移除這條自動化？'))) return;
+      if (!(await this.call('list')).supported || !await this.currentRule(prior,state.state)) {
         await this.home();
         return t('Changed elsewhere. Review again.', '狀態已變更，請重新核對。');
       }
       if (operation === 'delete') {
-        if (!window.confirm(t('Remove only this automation?','只移除這條自動化？'))) return;
         await this.native('callApi', 'DELETE',path);
       } else {
         await this.native('callService', 'automation', operation, {entity_id:state.entity_id});
@@ -527,6 +525,13 @@ class AgenticGuide extends HTMLElement {
     }
   }
 
+  async currentRule(prior, expected) {
+    const current = this.findRule(prior.config.id);
+    const matches = state => state?.entity_id === prior.entity && state.state === expected;
+    return matches(current) && await this.loaded(current,prior.config) &&
+      await this.stored(prior.config) && matches(this.findRule(prior.config.id));
+  }
+
   async verifySave(config) {
     // The native editor acknowledges persistence before HA reloads the automation.
     // An existing entity may still point at the previous configuration.
@@ -673,14 +678,17 @@ class AgenticGuide extends HTMLElement {
       }
       const id = prior?.config.id || 'agentic_' + Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
       const path = 'config/automation/config/' + id;
-      if (prior && (!this.same(await this.native('callApi', 'GET',path), prior.config) || this.findRule(id)?.state !== 'on')) {
-        await this.home();
-        await release();
-        return t('Edited elsewhere. Nothing saved.', '設定已被修改，沒有儲存。');
-      }
-      if (Date.now() >= expires) {
-        await release();
-        return expired();
+      let ready = false;
+      try {
+        const current = !prior || await this.currentRule(prior,'on');
+        if (!current) {
+          await this.home();
+          return t('Edited elsewhere. Nothing saved.', '設定已被修改，沒有儲存。');
+        }
+        if (Date.now() >= expires) return expired();
+        ready = true;
+      } finally {
+        if (!ready) await release();
       }
       this.body.replaceChildren();
       await this.native('callApi', 'POST', path, draft.config);
