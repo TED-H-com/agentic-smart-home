@@ -287,9 +287,23 @@ def run():
 
         guide.get_by_role("button", name="Check 7 days", exact=False).click()
         guide.get_by_text("Days with recorded", exact=False).wait_for()
-        guide.get_by_role("combobox", name="Turn on", exact=True).select_option("clock")
-        guide.get_by_label("Local time").fill("18:05")
-        guide.get_by_role("button", name="Preview only").click()
+        light = guide.get_by_role("combobox", name="Light", exact=True).input_value()
+        _, suggestion = ask(f"Turn on {light} at 18:30 on weekdays")
+        assert "Nothing saved" in suggestion, suggestion
+        guide.get_by_role("button", name="Start local chat").click()
+        guide.get_by_role("button", name="Plan a light rule").click()
+        guide.get_by_role("button", name="at 18:30 on weekdays", exact=False).click()
+        assert light in field.input_value()
+        field.press("Enter")
+        guide.get_by_role("button", name="Mon Tue Wed Thu Fri", exact=False).click()
+        guide.get_by_text("Upcoming in HA local time").wait_for()
+        assert guide.locator("ol li").count() == 3
+        assert not rules()
+        guide.get_by_role("button", name="Back without saving").click()
+        field.fill("每天 18:05 開" + light)
+        field.press("Enter")
+        guide.get_by_role("button", name="Daily · 18:05", exact=False).click()
+        print("PASS: native agent draft, English weekday preview, return and Chinese daily request")
         guide.get_by_text("Simulation · no device calls", exact=True).wait_for()
         guide.get_by_role("button", name="Replay 24 hours", exact=False).click()
         guide.get_by_text("Estimated against recorded states", exact=False).wait_for()
@@ -318,7 +332,17 @@ def run():
         guide.get_by_role("button", name="Explain runs").click()
         guide.get_by_text("a condition blocked", exact=False).wait_for()
         _, evidence = ask("explain " + rule["entity_id"])
-        assert "a condition blocked" in evidence, evidence
+        assert "a condition blocked" in evidence and "60 seconds" in evidence, evidence
+        guide.get_by_role("combobox", name="Time range").select_option("last_night")
+        guide.get_by_role("button", name="Explain runs").click()
+        guide.get_by_text("HA local time", exact=False).first.wait_for()
+        _, night = ask(f"why didn't {light} turn on last night?")
+        _, chinese = ask(f"昨晚{light}怎麼沒亮？")
+        assert "HA local time" in night and "HA local time" in chinese, (night, chinese)
+        assert "18:00" in night and "18:00" in chinese
+        for result in (night, chinese):
+            assert ("No saved run in this period" in result) or ("60 seconds" in result), result
+        print("PASS: saved guard identified and last-night window applied in two languages")
         _, detail = ask(f"why didn't {light} turn on?")
         assert rule["entity_id"] in detail and "a condition blocked" in detail, detail
         print("PASS: real condition trace on simulated light explained in panel and Assist")
@@ -336,13 +360,69 @@ def run():
         assert guide.get_by_label("Local time").input_value() == "18:05"
         guide.get_by_role("combobox", name="Turn on", exact=True).select_option("clock")
         guide.get_by_label("Local time").fill("20:10")
+        guide.get_by_role("button", name="Weekend", exact=True).click()
+        guide.get_by_role("button", name="Preview only").click()
+        guide.get_by_text("Simulation · no device calls", exact=True).wait_for()
+        page.evaluate("() => {window.realNow = Date.now; Date.now = () => window.realNow()+91000}")
+        try:
+            guide.get_by_role("button", name="Save and enable in HA").click()
+            guide.get_by_text("Preview expired.", exact=False).wait_for()
+        finally:
+            page.evaluate("() => {Date.now = window.realNow; delete window.realNow}")
+        assert guide.get_by_label("Local time").input_value() == "20:10"
+        assert guide.get_by_label("Sat", exact=True).is_checked()
+        assert not guide.get_by_label("Mon", exact=True).is_checked()
+        assert "18:05" in rules()[0]["attributes"]["friendly_name"]
         guide.get_by_role("button", name="Preview only").click()
         save()
-        assert "20:10" in rules()[0]["attributes"]["friendly_name"]
+        assert "20:10 · sat, sun" in rules()[0]["attributes"]["friendly_name"]
+        assert request("preview", when="20:10", week="67")["status"] == "duplicate"
+        assert request("preview", when="20:10", week="12", device="replaced")["status"] == "changed"
         click_rule()
+        assert guide.get_by_label("Sat", exact=True).is_checked()
+        assert not guide.get_by_label("Mon", exact=True).is_checked()
         guide.get_by_role("button", name="Preview previous version").click()
         save()
         assert "18:05" in rules()[0]["attributes"]["friendly_name"]
+        guide.get_by_role("combobox", name="Light", exact=True).select_option(light)
+        guide.get_by_role("combobox", name="Turn on", exact=True).select_option("clock")
+        guide.get_by_label("Local time").fill("18:05")
+        guide.get_by_role("button", name="Preview only").click()
+        guide.get_by_text("Already saved. No duplicate created.", exact=True).wait_for()
+        assert len(rules()) == 1
+        guide.get_by_role("button", name="Check status").click()
+        page.locator("agentic-home-guide[aria-busy=false]").wait_for()
+        [healthy] = request("health")["rules"]
+        assert healthy["status"] == "ok" and set(healthy) == {"entity", "id", "status", "detail"}, healthy
+        assert "檢查通過" in request("health", language="zh-Hant")["rules"][0]["detail"]
+        guide.get_by_role("combobox", name="Light", exact=True).select_option(light)
+        guide.get_by_role("combobox", name="Turn on", exact=True).select_option("clock")
+        guide.get_by_label("Local time").fill("18:05")
+        guide.get_by_role("button", name="Weekend", exact=True).click()
+        guide.get_by_role("button", name="Preview only").click()
+        guide.get_by_text("Overlapping schedule.", exact=False).wait_for()
+        assert request("preview", when="18:05", week="67")["shared"] == [rule["entity_id"]]
+        assert request("preview", when="18:06", week="67")["shared"] == []
+        assert len(rules()) == 1
+        save()
+        assert len(rules()) == 2
+        guide.get_by_role("button", name="Check light rules").click()
+        guide.get_by_text("Review 2 · Paused 0 · Passed 0").wait_for()
+        assert len(guide.get_by_role("link", name="Open HA editor").all()) == 2
+        for phrase in ("check light rules", "檢查燈光規則"):
+            _, report = ask(phrase)
+            assert "Review 2." in report and "Same trigger" in report, report
+        guide.get_by_role("button", name="Inspect rule").first.click()
+        guide.get_by_role("button", name="Pause", exact=True).click()
+        guide.get_by_text("Change verified.", exact=True).wait_for()
+        guide.get_by_role("button", name="Check light rules").click()
+        guide.get_by_text("Review 0 · Paused 1 · Passed 1").wait_for()
+        guide.get_by_role("button", name="Inspect rule").first.click()
+        page.once("dialog", lambda dialog: dialog.accept())
+        guide.get_by_role("button", name="Remove rule").click()
+        guide.get_by_text("Change verified.", exact=True).wait_for()
+        assert len(rules()) == 1 and rules()[0]["state"] == "on"
+        print("PASS: native rule overlap found in panel and Assist and cleared by pausing one")
         for label, expected in (("Pause", "off"), ("Resume", "on")):
             click_rule()
             guide.get_by_role("button", name=label, exact=True).click()
@@ -353,7 +433,18 @@ def run():
         guide.get_by_role("button", name="Remove rule").click()
         guide.get_by_text("Change verified.", exact=True).wait_for()
         assert not rules() and not errors, errors
+        assert request("health")["rules"] == []
         print("PASS: edited, restored, paused, resumed and removed the native rule")
+        test_id = "agentic_" + "7" * 32
+        path = "config/automation/config/" + test_id
+        past = request("preview", when="12:00", on_date="2020-01-01")["config"]
+        post(path, past)
+        assert [row["status"] for row in request("health")["rules"]] == ["expired"]
+        post(path, {**past, "alias": "Changed in HA"})
+        assert [row["status"] for row in request("health")["rules"]] == ["external"]
+        assert http.delete(base + "/api/" + path, headers=headers).ok
+        assert request("health")["rules"] == []
+        print("PASS: one-time and externally edited native rules distinguished")
         # Onboarding also installs an internet radio catalog. Finish its
         # pending setup on this offline bridge before restarting the lab.
         radio_url = base + "/api/config/config_entries/entry?domain=radio_browser"

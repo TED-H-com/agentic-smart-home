@@ -1,29 +1,41 @@
 """Small, deterministic light recipes. No services, templates or YAML from users."""
 import json
 import re
-from collections.abc import Iterable
-from datetime import UTC, date, datetime, tzinfo
+from collections.abc import Callable, Iterable
+from datetime import UTC, date, datetime, timedelta, tzinfo
 from typing import Any
 
+DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 HEADER = "Agentic Home v1 · "
 TIME = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
 ENTITY = re.compile(r"light\.[a-z0-9_]+")
 SENSOR = re.compile(r"binary_sensor\.[a-z0-9_]+")
 
 
-def recipe(light: str, when: str, on_date: str = "", device: str = "") -> dict[str, str]:
+def recipe(light: str, when: str, on_date: str = "", device: str = "", week: str = "") -> dict[str, str]:
     """The only supported action turns one specific light on."""
-    if not all(isinstance(x, str) and len(x) <= 255 for x in (light, when, on_date, device)):
+    if not all(isinstance(x, str) and len(x) <= 255 for x in (light, when, on_date, device, week)):
         raise ValueError("fields")
     if device and not re.fullmatch(r"[a-zA-Z0-9_-]+", device):
         raise ValueError("device")
     if not ENTITY.fullmatch(light):
         raise ValueError("light")
-    if on_date and (not TIME.fullmatch(when) or date.fromisoformat(on_date).isoformat() != on_date):
+    if on_date and (not 1900 <= date.fromisoformat(on_date).year <= 9998 or not TIME.fullmatch(when) or date.fromisoformat(on_date).isoformat() != on_date):
         raise ValueError("date")
     if not (when == "sunset" or TIME.fullmatch(when) or SENSOR.fullmatch(when)):
         raise ValueError("trigger")
-    return {"light": light, "when": when, "on_date": on_date, "device": device}
+    if week and (on_date or not re.fullmatch(r"[1-7]{1,6}", week) or week != "".join(sorted(set(week)))):
+        raise ValueError("week")
+    # Daily rules keep the precise 0.13/0.14 representation for undo and equality.
+    plan = {"light": light, "when": when, "on_date": on_date, "device": device}
+    if week:
+        plan["week"] = week
+    return plan
+
+
+def applies(day: date, on_date: str = "", week: str = "") -> bool:
+    """Local date as evaluated by the native HA time condition."""
+    return (not week or str(day.isoweekday()) in week) and (not on_date or day.isoformat() == on_date)
 
 
 def compile_rule(plan: dict[str, str], previous: dict[str, str] | None = None) -> dict[str, Any]:
@@ -40,7 +52,7 @@ def compile_rule(plan: dict[str, str], previous: dict[str, str] | None = None) -
         trigger = {"trigger": "state", "entity_id": when, "from": "off", "to": "on"}
     else:
         trigger = {"trigger": "time", "at": when + ":00"}
-    conditions: list[dict[str, str]] = [
+    conditions: list[dict[str, Any]] = [
         {"condition": "state", "entity_id": light, "state": "off", "for": "00:01:00"}
     ]
     if device := plan["device"]:
@@ -49,8 +61,13 @@ def compile_rule(plan: dict[str, str], previous: dict[str, str] | None = None) -
     if day := plan["on_date"]:
         conditions.append({"condition": "template", "value_template":
                            "{{ now().date().isoformat() == '" + day + "' and (not this.attributes.get('last_triggered') or as_local(this.attributes.last_triggered).date() != now().date()) }}"})
+    alias = f"Agentic Home · {light} · {when}"
+    if week := plan.get("week"):
+        weekdays = [DAYS[int(n) - 1] for n in week]
+        conditions.append({"condition": "time", "weekday": weekdays})
+        alias += " · " + ", ".join(weekdays)
     return {
-        "alias": f"Agentic Home · {light} · {when}",
+        "alias": alias,
         "description": HEADER + json.dumps([plan, previous], separators=(",", ":")),
         "triggers": [trigger], "conditions": conditions, "mode": "single",
         "actions": [{"action": "light.turn_on", "target": {"entity_id": light}}],
@@ -114,3 +131,102 @@ def utc_instant(day: date, clock: str, zone: tzinfo | None) -> datetime | None:
     if local.utcoffset() != local.replace(fold=1).utcoffset() or tick.astimezone(zone) != local:
         return None
     return tick
+
+
+def schedule(text: str, today: date) -> dict[str, str] | None:
+    """Match a single explicit request. A result is never authority to save or operate a light."""
+    if len(text) > 512:
+        return None
+    value = " ".join(text.casefold().strip(" 。.").replace("：", ":").split())
+    if zh := re.fullmatch(
+        r"(?:請|幫我|試算)?\s*(每天|每日|週末|周末|平日|工作日|今天|今晚|明天|明晚)\s*"
+        r"(?:在)?(日落(?:時)?|[0-9]{1,2}:[0-9]{2})\s*(?:打開|開啟|開)\s*(.{1,180})", value
+    ):
+        repeat, at, name = zh.groups()
+    elif en := re.fullmatch(
+        r"(?:please |preview )?(?:turn on|switch on) (.{1,180}?) at "
+        r"(sunset|[0-9]{1,2}:[0-9]{2})(?: (?:on )?(weekdays|weekends|daily|every day|today|tomorrow))?", value
+    ):
+        name, at, repeat = en.groups()
+        if not repeat:
+            return None
+    else:
+        return None
+    week = ""
+    on_date = ""
+    if repeat in {"平日", "工作日", "weekdays"}:
+        week = "12345"
+    elif repeat in {"週末", "周末", "weekends"}:
+        week = "67"
+    elif repeat in {"今天", "今晚", "today", "明天", "明晚", "tomorrow"}:
+        on_date = (today + timedelta(days=int(repeat in {"明天", "明晚", "tomorrow"}))).isoformat()
+    if at in {"日落", "日落時", "sunset"}:
+        if on_date:
+            return None
+        at = "sunset"
+    else:
+        at = at.zfill(5)
+        if not TIME.fullmatch(at) or (repeat in {"今晚", "明晚"} and int(at[:2]) < 12):
+            return None
+    return {"query": name, "when": at, "week": week, "on_date": on_date}
+
+
+def occurrences(start: datetime, end: datetime, zone: tzinfo, when: str, on_date: str,
+                week: str, sunset: Callable[[date], datetime | None],
+                limit: int = 3) -> tuple[list[datetime], bool]:
+    """Enumerate instants in [start, end), applying days in HA time, including near the date line."""
+    instants: set[datetime] = set()
+    ambiguous = False
+    first, last = start.astimezone(zone).date(), end.astimezone(zone).date()
+    if on_date:
+        first = last = date.fromisoformat(on_date)
+    if when == "sunset":
+        # Astral uses UTC days. A local evening may be tomorrow in UTC.
+        first -= timedelta(days=1)
+        last += timedelta(days=1)
+    day = first
+    while day <= last and len(instants) < limit:
+        if when == "sunset":
+            instant = sunset(day)
+            if instant and not applies(instant.astimezone(zone).date(), on_date, week):
+                instant = None
+        elif applies(day, on_date, week):
+            instant = utc_instant(day, when, zone)
+            if instant is None:
+                ambiguous = True
+        else:
+            instant = None
+        if instant and start <= instant < end:
+            instants.add(instant)
+        if day == last:
+            break
+        day += timedelta(days=1)
+    return sorted(instants), ambiguous
+
+
+def overlaps(active: dict[str, dict[str, str]]) -> set[str]:
+    """Find exact shared triggers without comparing every pair of automations.
+
+    Only pass enabled, usable plans with future dates. A weekday index matches
+    repeating plans to one-offs without equating two different Mondays.
+    """
+    weekly: dict[tuple[str, str, int], str] = {}
+    once: dict[tuple[str, str, str], str] = {}
+    matches: set[str] = set()
+    for key, plan in active.items():
+        if plan["on_date"]:
+            continue
+        for weekday in plan.get("week") or "1234567":
+            other = weekly.setdefault((plan["light"], plan["when"], int(weekday)), key)
+            if other != key:
+                matches.update((key, other))
+    for key, plan in active.items():
+        if not (day := plan["on_date"]):
+            continue
+        light, when = plan["light"], plan["when"]
+        other = once.setdefault((light, when, day), key)
+        if other != key:
+            matches.update((key, other))
+        if weekly_id := weekly.get((light, when, date.fromisoformat(day).isoweekday())):
+            matches.update((key, weekly_id))
+    return matches

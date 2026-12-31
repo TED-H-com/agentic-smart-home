@@ -4,6 +4,20 @@
 
 Version numbers follow the discovery integration's `manifest.json` and the GitHub Release. The sidebar App is a separate Preview with its own version.
 
+## 0.15.0 — 2026-12-31
+
+### 平日開燈，週末換個時間
+
+- 透過側邊欄本機對話安排開燈，或在表單自選星期。儲存前可檢查未來三次時刻、回測和重疊規則。逾時保留表單，同名燈需依 ID 選擇。原有每日規則和上一版還原格式沿用。
+- 「昨晚玄關燈怎麼沒亮？」只查 HA 當地昨晚的紀錄。依當時儲存的設定與步驟說明哪個條件未成立。
+- 「檢查燈光規則」列出需核對的規則，包括重疊、感測器和燈具異常、過期日期及外部變動。健檢本身不會操作裝置或修改排程。
+
+### Choose when lights turn on
+
+- Draft a rule in local chat, select days in the form, preview upcoming times and compare overlapping schedules before saving. Expiry preserves edits. Existing daily rules and the previous version remain readable.
+- Filter by last night, yesterday or today in HA local time. Explain a failed condition from the saved run configuration when available.
+- Check loaded light rules for shared triggers, device or sensor problems, elapsed dates and external edits. Review paused rules separately. All checks are read-only.
+
 ## 0.14.0 — 2026-12-30
 
 ### 在側邊欄直接問管家

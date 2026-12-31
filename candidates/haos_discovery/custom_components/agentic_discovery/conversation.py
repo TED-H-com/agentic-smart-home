@@ -112,6 +112,34 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
             response, chat_log.conversation_id, continue_conversation=key in self.pending,
         )
 
+    def light_proposal(self, text: str, zh: bool) -> tuple[str, list[dict[str, str]]] | None:
+        """Require a registered target, including when two lights have the same name."""
+        from homeassistant.helpers import entity_registry as er
+        from homeassistant.util import dt as dt_util
+
+        from .recipes import schedule
+
+        request = schedule(text, dt_util.now().date())
+        if not request:
+            return None
+        query = request.pop("query")
+        registry = er.async_get(self.hass)
+        plans = []
+        for state in self.hass.states.async_all("light"):
+            if query not in (state.entity_id.casefold(), state.name.casefold()):
+                continue
+            entity = registry.async_get(state.entity_id)
+            if entity and entity.device_id and state.state in {"off", "on"}:
+                plans.append(dict(request, light=state.entity_id, device=entity.device_id))
+        if not plans:
+            return ("找不到已登錄且在線的燈，請核對名稱或 light. 開頭的 ID。" if zh else
+                    "No online registered light matched. Check its name or light. ID."), []
+        if len(plans) > 1:
+            return ("找到多盞同名燈，請核對設備 ID 再選擇。尚未儲存。" if zh else
+                    "Several lights match. Check the device ID and choose one. Nothing saved."), plans
+        return ("請在 Agentic Home 側邊欄試算並確認。尚未儲存或開燈。" if zh else
+                "Preview and confirm in the Agentic Home sidebar. Nothing saved or switched on."), plans
+
     async def answer(self, request: conversation.ConversationInput, thread: str, zh: bool) -> str:
         context = request.as_llm_context(DOMAIN)
         key = (request.context.user_id, thread)
@@ -133,6 +161,8 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
             await api.check_access(context)
             if self._turns.get(key) is not turn:
                 return superseded
+            if proposal := self.light_proposal(request.text, zh):
+                return proposal[0]
             action = classify(request.text)
             now = monotonic()
             if action in {"connect", "discover_add"} and (off := adding_off(zh)):
@@ -154,8 +184,20 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
             if self._turns.get(key) is turn:
                 del self._turns[key]
         text = request.text.strip().casefold()
-        if light := re.fullmatch(r"(?:why (?:didn't |did not )?(.{1,180}?) (?:turn on|light up)|(?:昨晚)?(.{1,180}?)(?:怎麼沒亮|為什麼沒亮))[?？]?", text):
-            light_report = await api.explain_light((light[1] or light[2]).strip(), zh)
+        if text.rstrip("?？。.") in {"check light rules", "check my light rules", "檢查燈光規則", "燈光規則健檢"}:
+            from .health import summary
+
+            return summary(self.hass, zh)
+        if light := re.fullmatch(
+            r"(?:why (?:didn['’]t |did not )?(.{1,180}?) (?:turn on|light up)(?: (last night|today|yesterday))?"
+            r"|(昨晚|昨天|今天)?(.{1,180}?)(昨晚|昨天|今天)?(?:怎麼沒亮|為什麼沒亮))[?？]?", text
+        ):
+            period = light[2] or light[3] or light[5]
+            if light[3] and light[5] and light[3] != light[5]:
+                return "請一次查一個時段。" if zh else "Choose one time range."
+            ranges = {"昨晚": "last_night", "last night": "last_night", "昨天": "yesterday", "今天": "today"}
+            light_report = await api.explain_light((light[1] or light[4]).strip(), zh,
+                                                   ranges.get(period, period or "recent"))
             await api.check_access(context)
             return light_report
         if why := re.fullmatch(r"(?:explain |檢查規則\s*|解釋規則\s*)(.{1,255})", text):

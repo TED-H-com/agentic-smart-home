@@ -483,7 +483,7 @@ class DiscoveryAPI(llm.API):
                 )
         return {"loaded": loaded, "unloaded": unloaded, "linked": len(linked)}
 
-    async def explain_light(self, query: str, zh: bool) -> str:
+    async def explain_light(self, query: str, zh: bool, period: str = "recent") -> str:
         """Resolve an exact light. Direct references are clues, never proof of cause."""
         from homeassistant.components.automation import automations_with_entity
 
@@ -499,15 +499,20 @@ class DiscoveryAPI(llm.API):
                   "Dynamic targets may be missed. Compare times with the light history.")
         messages = [header]
         for rule in references[:3]:
-            info = await self.explain(rule, zh)
+            info = await self.explain(rule, zh, period)
             messages.append(rule + " · " + info["message"])
         return "\n".join(messages)
 
-    async def explain(self, query: str, zh: bool) -> dict[str, str]:
+    async def explain(self, query: str, zh: bool, period: str = "recent") -> dict[str, str]:
         """Return recent outcomes, never raw trace variables or driver errors."""
-        from homeassistant.components.trace.util import async_list_traces
+        from homeassistant.components.trace.util import (
+            async_get_trace,
+            async_list_traces,
+        )
+        from homeassistant.util import dt as dt_util
 
-        from .explain import MESSAGES, outcome
+        from .explain import MESSAGES, blocked_step, outcome, recent_runs, time_range
+        from .recipes import decode_rule
 
         choices = [s for s in self.hass.states.async_all("automation")
                    if query.casefold() in {s.entity_id.casefold(), s.name.casefold()}]
@@ -516,25 +521,50 @@ class DiscoveryAPI(llm.API):
         state = choices[0]
         key = state.attributes.get("id")
         messages = []
+        now = dt_util.now()
+        try:
+            window = time_range(period, now)
+        except ValueError:
+            return {"message": "請重新選擇時段。" if zh else "Choose a time range again."}
+        if window:
+            left, right = window
+            span = f"{left:%Y-%m-%d %H:%M} – {min(right, now):%Y-%m-%d %H:%M}"
+            messages.append(("HA 當地時間 " if zh else "HA local time ") + span)
         if state.state != "on":
             messages.append(MESSAGES["disabled" if state.state == "off" else "unavailable"][int(zh)])
         traces = []
         if key and "trace" in self.hass.config.components:
             traces = await async_list_traces(self.hass, "automation", f"automation.{key}")
-        if not traces:
-            messages.append(MESSAGES["missing"][int(zh)])
+        records = recent_runs(traces, now, window)
+        if not records:
+            messages.append(("此時段沒有保存的執行紀錄，請核對觸發條件與保留筆數。" if zh else
+                             "No saved run in this period. Check the trigger and trace retention.")
+                            if window else MESSAGES["missing"][int(zh)])
         # Keep separate recent events for different sources. Never substitute
         # a successful remote-control branch for a broken motion trigger.
         sources: dict[str, int] = {}
-        for trace in sorted(traces, key=lambda x: str(x["timestamp"]["start"]), reverse=True)[:5]:
-            start = trace["timestamp"]["start"]
+        for stamp, trace in records:
+            start = stamp.isoformat(sep=" ", timespec="seconds")
             source = str(trace.get("trigger") or "")
             number = sources.setdefault(source, len(sources) + 1)
             tag = (f"來源 {number}" if zh else f"Source {number}") if source else "—"
             step = str(trace.get("last_step") or "").split("/")[0]
             if step not in {"condition", "trigger", "action"}:
                 step = "—"
-            messages.append(f"{start} · {tag} · {step} · {MESSAGES[outcome(trace)][int(zh)]}")
+            reason = outcome(trace)
+            message = f"{start} · {tag} · {step} · {MESSAGES[reason][int(zh)]}"
+            if reason == "condition" and isinstance(run_id := trace.get("run_id"), str):
+                # Match the configuration captured at run time, never today's edited rule.
+                try:
+                    detail = await async_get_trace(self.hass, f"automation.{key}", run_id)
+                except KeyError:  # Evicted since the summary was read.
+                    detail = {}
+                raw = detail.get("config")
+                if isinstance(raw, dict) and (decoded := decode_rule(raw)):
+                    guard = blocked_step(str(trace.get("last_step")), decoded[0], zh)
+                    if guard:
+                        message += " " + guard
+            messages.append(message)
         return {"message": "\n".join(messages), "id": str(key or "")}
 
     def protocols(self) -> JsonObjectType:

@@ -44,6 +44,59 @@ class Recipes(unittest.TestCase):
         self.assertIsNone(tick(date(2026, 11, 1), "01:30", zone))
         self.assertEqual(tick(date(2026, 3, 8), "03:30", zone), datetime(2026, 3, 8, 7, 30, tzinfo=UTC))
 
+    def test_week_matches_ha_days_and_old_descriptions_round_trip(self):
+        from datetime import date
+
+        old = recipe("light.desk", "18:30", device="desk")
+        self.assertNotIn("week", old)
+        new = recipe(**old, week="1357")
+        updated = compile_rule(new, old)
+        self.assertEqual(updated["conditions"][-1],
+                         {"condition": "time", "weekday": ["mon", "wed", "fri", "sun"]})
+        self.assertEqual(decode_rule(updated), (new, old))
+        self.assertEqual(decode_rule(compile_rule(old, new)), (old, new))
+        for day in range(1, 8):
+            self.assertEqual(namespace["applies"](date(2026, 6, day), week="1357"), day % 2 == 1)
+        for invalid in ("11", "8", "0", "1234567", "51", "15 ", None, [1]):
+            with self.assertRaises(ValueError):
+                recipe("light.a", "sunset", week=invalid)
+        with self.assertRaises(ValueError):
+            recipe("light.a", "05:00", on_date="2027-01-01", week="12")
+
+    def test_chat_drafts_have_no_implicit_write_or_assumed_time(self):
+        from datetime import date
+
+        today = date(2026, 12, 31)
+        parse = namespace["schedule"]
+        self.assertEqual(parse("平日 18：30 開玄關燈", today),
+                         {"query": "玄關燈", "week": "12345", "when": "18:30", "on_date": ""})
+        self.assertEqual(parse("Turn on Hall Light at sunset on weekends", today),
+                         {"query": "hall light", "week": "67", "when": "sunset", "on_date": ""})
+        self.assertEqual(parse("明天 7:05 打開 light.entry", today)["on_date"], "2027-01-01")
+        for phrase in ("turn on entry", "turn on lamp at 08:30", "不要每天 19:00 開燈", "明晚 6:30 開燈",
+                       "turn on entry at 24:00 daily", "今天日落開玄關燈", "明天 20:70 開燈"):
+            self.assertIsNone(parse(phrase, today))
+
+    def test_forecasts_filter_in_local_time_and_bound_replay(self):
+        from datetime import UTC, datetime, timedelta
+        from zoneinfo import ZoneInfo
+
+        start = datetime(2026, 12, 31, 15, tzinfo=UTC)
+        zone = ZoneInfo("America/Los_Angeles")
+        end = start + timedelta(days=14)
+        events = namespace["occurrences"]
+
+        def sunset(day):
+            return datetime(day.year, day.month, day.day, 1, tzinfo=UTC)
+
+        found, _ = events(start, end, zone, "sunset", "", "5", sunset)
+        self.assertEqual([t.astimezone(zone).day for t in found], [1, 8])
+        found, _ = events(start, end, zone, "18:00", "", "12345", sunset)
+        self.assertEqual([t.astimezone(zone).day for t in found], [31, 1, 4])
+        found, _ = events(start, end, zone, "18:00", "2027-01-05", "", sunset)
+        self.assertEqual(len(found), 1)
+        self.assertEqual(events(start, found[0], zone, "18:00", "2027-01-05", "", sunset), ([], False))
+
     def test_scope(self):
         for bad in ("all", "switch.tv", "light.a,light.b", "light.{{states}}"):
             with self.assertRaises(ValueError):
@@ -67,3 +120,27 @@ class Recipes(unittest.TestCase):
         rows = [(100, "off"), (200, "on"), (210, "unavailable"), (225, "off")]
         self.assertEqual(namespace["replay"](rows, [10, 159, 160, 200, 220, 225, 285]),
                          {"eligible": 2, "skipped": 3, "unknown": 2})
+
+
+class Overlap(unittest.TestCase):
+    def test_weekday_intersection(self):
+        plans = {days: recipe("light.porch", "sunset", week=days) for days in ("12345", "145", "67", "4")}
+        plans["other"] = recipe("light.porch", "19:20")
+        plans["hall"] = recipe("light.hall", "sunset")
+        self.assertEqual(namespace["overlaps"](plans), {"12345", "145", "4"})
+        plans["every"] = recipe("light.porch", "sunset")
+        self.assertEqual(namespace["overlaps"](plans), {"12345", "145", "4", "67", "every"})
+
+    def test_dates_match_only_exact_day_or_weekly(self):
+        dates = {day: recipe("light.porch", "18:00", day)
+                 for day in ("2027-01-04", "2027-01-11", "2027-01-12")}
+        self.assertFalse(namespace["overlaps"](dates))
+        dates["copy"] = dates["2027-01-04"]
+        self.assertEqual(namespace["overlaps"](dates), {"copy", "2027-01-04"})
+        dates["mon"] = recipe("light.porch", "18:00", week="1")
+        self.assertEqual(namespace["overlaps"](dates), {"copy", "2027-01-04", "2027-01-11", "mon"})
+
+    def test_motion_must_share_sensor_and_day(self):
+        plans = {day: recipe("light.porch", "binary_sensor.pir", week=day) for day in ("1", "12", "3")}
+        plans["other"] = recipe("light.porch", "binary_sensor.second")
+        self.assertEqual(namespace["overlaps"](plans), {"1", "12"})

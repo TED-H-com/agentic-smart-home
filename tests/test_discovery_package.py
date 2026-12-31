@@ -13,7 +13,7 @@ SCRIPT = ROOT / "scripts/package-discovery.sh"
 SOURCE = "candidates/haos_discovery/custom_components/agentic_discovery"
 PREFIX = "custom_components/agentic_discovery/"
 FILES = (
-    "__init__.py", "config_flow.py", "conversation.py", "intents.py", "diagnostics.py", "panel.py", "recipes.py", "explain.py", "guide.js",
+    "__init__.py", "config_flow.py", "conversation.py", "intents.py", "diagnostics.py", "panel.py", "recipes.py", "explain.py", "health.py", "guide.js",
     "manifest.json", "translations/en.json", "translations/zh-Hant.json",
 )
 
