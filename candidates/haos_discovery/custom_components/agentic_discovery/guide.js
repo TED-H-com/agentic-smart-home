@@ -332,6 +332,9 @@ class AgenticGuide extends HTMLElement {
     this.el(box, 'a', t('Open HA editor','開啟 HA 編輯器')).href = '/config/automation/edit/' + id;
     this.back(box);
     this.evidence(this.card(t('Run history','執行紀錄')), {value: state.entity_id});
+    this.replay(this.card(t('Simulate saved schedule','回測已存排程'),
+      t('Uses the saved schedule even if paused. This is separate from actual runs.',
+        '依已存排程試算，包含暫停的規則。實際執行請查閱執行紀錄。')), {rule:state.entity_id,before:config});
     const enabled = state.state === 'on';
     const change = async operation => {
       const current = this.findRule(id);
@@ -506,6 +509,48 @@ class AgenticGuide extends HTMLElement {
     }, true);
   }
 
+  replay(box, args) {
+    const t = this.t;
+    const reason = {
+      eligible:t('Would turn on · off for at least 60 seconds','可能開燈 · 已關閉至少 60 秒'),
+      already_on:t('Skip · already on','略過 · 燈已亮'),
+      recent_off:t('Skip · off for less than 60 seconds','略過 · 關燈未滿 60 秒'),
+      unknown:t('Unknown · no reliable light state','未知 · 缺少可信燈具狀態')
+    };
+    const messages = {
+      empty:t('Recorder or history unavailable.', '記錄器或歷史資料無法使用。'),
+      changed:t('Rule or devices changed. Review again.', '規則或裝置有變動，請重新核對。'),
+      no_events:t('No matching event in this period.', '此時段沒有符合排程的事件。'),
+      ambiguous:t('A clock change makes this period uncertain.', '此時段有時鐘調整，無法可靠試算。')
+    };
+    this.el(box,'p',t('Compare the selected light and trigger with local history. No actions will run.',
+      '用選定的燈具與觸發條件比對本機紀錄。回測不執行動作。'));
+    const controls = this.el(box,'div');
+    const result = this.el(box,'div');
+    result.setAttribute('role','status');
+    for (const [period,label] of [['day',t('Replay 24 hours','回測 24 小時')],['week',t('Replay 7 days','回測 7 天')]]) {
+      this.button(controls,label,async () => {
+        const r = await this.call('replay',{...args,period});
+        result.replaceChildren();
+        this.el(result,'strong',label);
+        if (r.status !== 'estimate') {
+          this.el(result,'p',messages[r.status] || messages.empty);
+          return;
+        }
+        this.el(result,'p',t('Estimated against recorded states only. Would turn on: ' + r.eligible +
+          ', skip: ' + r.skipped + ', unknown: ' + r.unknown,
+          '按記錄狀態估算，不推演後續連鎖反應。可能開燈 ' + r.eligible + ' 次、略過 ' + r.skipped + ' 次、未知 ' + r.unknown + ' 次。'));
+        this.el(result,'p',t('Latest events in HA local time, up to 12','最近 12 筆事件，依 HA 當地時間顯示'));
+        const list = this.el(result,'ol');
+        for (const event of r.events) {
+          const row = this.el(list,'li');
+          this.el(row,'time',event.time.replace('T',' ')).dateTime = event.time;
+          this.el(row,'div',reason[event.reason] || reason.unknown);
+        }
+      });
+    }
+  }
+
   async preview(plan, prior = null) {
     const t = this.t;
     const args = {light:plan.light, when:plan.when, on_date:plan.on_date, week:plan.week || ''};
@@ -565,14 +610,7 @@ class AgenticGuide extends HTMLElement {
       this.button(box,t('Review remaining days · ','核對未重疊的日期 · ') + this.scheduleLabel(alternate),
         () => this.editDraft(alternate,prior,source));
     }
-    const estimate = this.el(box, 'p');
-    this.button(box, t('Replay 24 hours of selected devices locally','本機試算所選裝置過去 24 小時'), async () => {
-      const r = await this.call('replay', args);
-      estimate.textContent = r.status !== 'estimate' ?
-        t('Not enough reliable history. No changes.', '歷史資料不足或時間不確定，沒有變更。') :
-        t('Estimated against recorded states only. Would turn on: ' + r.eligible + ', skip: ' + r.skipped + ', unknown: ' + r.unknown,
-          '按記錄狀態估算，不推演後續連鎖反應。可能開燈 ' + r.eligible + ' 次、略過 ' + r.skipped + ' 次、未知 ' + r.unknown + ' 次。');
-    });
+    this.replay(box,args);
     const details = this.el(box,'details');
     this.el(details,'summary',t('Native configuration','原生設定'));
     this.el(details,'pre',JSON.stringify(draft.config, null, 2)).style.whiteSpace = 'pre-wrap';
