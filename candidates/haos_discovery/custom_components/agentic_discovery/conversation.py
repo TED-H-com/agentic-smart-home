@@ -184,8 +184,16 @@ class HomeAgent(conversation.ConversationEntity, conversation.AbstractConversati
             if self._turns.get(key) is turn:
                 del self._turns[key]
         text = request.text.strip().casefold()
-        if light := re.fullmatch(r"(?:why (?:didn't |did not )?(.{1,180}?) (?:turn on|light up)|(?:昨晚)?(.{1,180}?)(?:怎麼沒亮|為什麼沒亮))[?？]?", text):
-            light_report = await api.explain_light((light[1] or light[2]).strip(), zh)
+        if light := re.fullmatch(
+            r"(?:why (?:didn['’]t |did not )?(.{1,180}?) (?:turn on|light up)(?: (last night|today|yesterday))?"
+            r"|(昨晚|昨天|今天)?(.{1,180}?)(昨晚|昨天|今天)?(?:怎麼沒亮|為什麼沒亮))[?？]?", text
+        ):
+            period = light[2] or light[3] or light[5]
+            if light[3] and light[5] and light[3] != light[5]:
+                return "請一次查一個時段。" if zh else "Choose one time range."
+            ranges = {"昨晚": "last_night", "last night": "last_night", "昨天": "yesterday", "今天": "today"}
+            light_report = await api.explain_light((light[1] or light[4]).strip(), zh,
+                                                   ranges.get(period, period or "recent"))
             await api.check_access(context)
             return light_report
         if why := re.fullmatch(r"(?:explain |檢查規則\s*|解釋規則\s*)(.{1,255})", text):

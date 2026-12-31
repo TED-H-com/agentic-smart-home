@@ -243,6 +243,7 @@ async def backtest(hass: HomeAssistant, light: str, when: str, on_date: str, wee
     probatio.Required("type"): "agentic_discovery/guide",
     probatio.Required("action"): str,
     probatio.Optional("rule"): str,
+    probatio.Optional("period"): str,
     probatio.Optional("text"): str,
     probatio.Optional("language"): str,
     probatio.Optional("ticket"): str,
@@ -289,7 +290,8 @@ async def guide(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
         else:
             result = {"status": "stale"}
     elif action == "explain":
-        result = await api.explain(msg.get("rule", ""), msg.get("language", "").startswith("zh"))
+        result = await api.explain(msg.get("rule", ""), msg.get("language", "").startswith("zh"),
+                                   msg.get("period", "recent"))
         await api.check_access(context)
     elif action == "decode":
         from .recipes import decode_rule
