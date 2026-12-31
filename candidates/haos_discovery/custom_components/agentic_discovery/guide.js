@@ -384,6 +384,7 @@ class AgenticGuide extends HTMLElement {
 
   edit(box, light, prior = null) {
     const t = this.t;
+    const device = prior?.plan.device || this.ha.entities[light]?.device_id;
     const area = this.area(light);
     const sensors = area ? Object.entries(this.ha.states).filter(([id, s]) =>
       id.startsWith('binary_sensor.') && area === this.area(id) &&
@@ -449,13 +450,13 @@ class AgenticGuide extends HTMLElement {
         '有開燈紀錄的天數為 ' + r.days + ' 天。最常出現的 15 分鐘時段有 ' + r.matches +
         ' 天，可能包含自動化。需至少 3 天且無並列才建議時段。');
       if (r.when) this.button(pattern,t('Preview daily at ','試算每天 ') + r.when, () =>
-        this.preview({light,when:r.when,on_date:''},prior));
+        this.preview({light,device,when:r.when,on_date:''},prior));
     });
     this.button(box, t('Preview only','先試算'), () => {
       if (!trigger.value || (!clock.hidden && !clock.value) || (!day.hidden && !day.value)) return t('Pick a date and time.', '請選擇日期與時間。');
       const selection = days.hidden ? '1234567' : selected();
       if (!selection) return t('Choose at least one day.', '請至少選一天。');
-      return this.preview({light, week:selection === '1234567' ? '' : selection, when: clock.hidden ? trigger.value : clock.value, on_date: day.hidden ? '' : day.value}, prior);
+      return this.preview({light, device, week:selection === '1234567' ? '' : selection, when: clock.hidden ? trigger.value : clock.value, on_date: day.hidden ? '' : day.value}, prior);
     }, true);
   }
 
@@ -519,8 +520,12 @@ class AgenticGuide extends HTMLElement {
     this.back(box);
     if (plan.on_date && !draft.upcoming?.length) return;
     const expires = Date.now() + 90000;
+    const expired = () => {
+      this.body.replaceChildren(...source);
+      return t('Preview expired. Review and preview again.', '試算已逾時。請核對並重新試算。');
+    };
     this.button(box, t('Save and enable in HA','儲存並在 HA 啟用'), async () => {
-      if (Date.now() > expires) { await this.home(); return t('Preview expired.', '試算已逾時。'); }
+      if (Date.now() >= expires) return expired();
       const {ticket, ...fresh} = await this.call('reserve', args);
       const release = () => this.call('release', {ticket,light:plan.light});
       if (fresh.status === 'expired') return t('Pick a future time that occurs exactly once.', '請選擇未來且不會重複或跳過的當地時間。');
@@ -538,10 +543,9 @@ class AgenticGuide extends HTMLElement {
         await release();
         return t('Edited elsewhere. Nothing saved.', '設定已被修改，沒有儲存。');
       }
-      if (Date.now() > expires) {
+      if (Date.now() >= expires) {
         await release();
-        await this.home();
-        return t('Preview expired.', '試算已逾時。');
+        return expired();
       }
       this.body.replaceChildren();
       await this.native('callApi', 'POST', path, draft.config);

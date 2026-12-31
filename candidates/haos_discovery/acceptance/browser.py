@@ -362,6 +362,18 @@ def run():
         guide.get_by_label("Local time").fill("20:10")
         guide.get_by_role("button", name="Weekend", exact=True).click()
         guide.get_by_role("button", name="Preview only").click()
+        guide.get_by_text("Simulation · no device calls", exact=True).wait_for()
+        page.evaluate("() => {window.realNow = Date.now; Date.now = () => window.realNow()+91000}")
+        try:
+            guide.get_by_role("button", name="Save and enable in HA").click()
+            guide.get_by_text("Preview expired.", exact=False).wait_for()
+        finally:
+            page.evaluate("() => {Date.now = window.realNow; delete window.realNow}")
+        assert guide.get_by_label("Local time").input_value() == "20:10"
+        assert guide.get_by_label("Sat", exact=True).is_checked()
+        assert not guide.get_by_label("Mon", exact=True).is_checked()
+        assert "18:05" in rules()[0]["attributes"]["friendly_name"]
+        guide.get_by_role("button", name="Preview only").click()
         save()
         assert "20:10 · sat, sun" in rules()[0]["attributes"]["friendly_name"]
         assert request("preview", when="20:10", week="67")["status"] == "duplicate"
