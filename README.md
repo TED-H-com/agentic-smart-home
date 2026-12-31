@@ -2,7 +2,7 @@
 
 在原版 Home Assistant OS 裡，讓內建的 AI 助理盤點家中還沒設定的裝置，經你核對後交給 Home Assistant 完成加入。不需要第二台 VM，文字操作不需要模型金鑰。
 
-**目前版本 v0.14.0** · [下載安裝檔](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.14.0/agentic-discovery.zip) · [雙語操作示範](https://ted-h-com.github.io/agentic-smart-home/) · [版本紀錄](CHANGELOG.md) · [English](#english)
+**目前版本 v0.15.0** · [下載安裝檔](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.15.0/agentic-discovery.zip) · [雙語操作示範](https://ted-h-com.github.io/agentic-smart-home/) · [版本紀錄](CHANGELOG.md) · [English](#english)
 
 ## 這個版本包含什麼
 
@@ -34,15 +34,22 @@
 4. **儲存並在 HA 啟用**後，符合條件就會真的開燈。可暫停、繼續、編輯、試算上一版後還原，或移除本工具建立的規則。遇到外部編輯請使用原生編輯器。移除規則或還原檔案不會逆轉實體動作。
 5. 在側邊欄選規則，或問「昨晚玄關燈怎麼沒亮？」「檢查規則 automation.entry」。燈名需唯一。最多列出三條直接相關規則，每條列最近五筆可用紀錄，請核對時間。沒有保存的紀錄時不推斷原因。流程結束仍要檢查燈具回報。
 
+### 從一句話到每週排程
+
+1. 在 **開始本機對話 → 安排開燈** 選燈，試說「平日 18:30 開玄關燈」「週末日落開玄關燈」或「明天 09:00 開 light.entry」。換成家中實際名稱或 ID。若有同名燈，請核對各自的 ID。單次排程需固定時刻。獨立 Assist 只提供指引，請用側邊欄試算和儲存。
+2. 想指定週二和週四，可在燈光表單勾選星期。平日固定為週一至五，不比對國定假日。試算依 HA 當地時間列出未來 22 天內最多三次預計時間，單次則顯示指定日期。感測器無法預報。試算會指出相同燈、相同觸發條件的日期重疊。超過 90 秒需重新試算，表單會保留。
+3. 點 **檢查燈光規則** 或在本機詢問同一句。健檢只讀取已載入的管家規則，將暫停項分開，標出排程重疊、燈具身分不符、感測器或房間異常與已過期的單次規則。點 **查看規則** 核對。外部修改過的規則請開啟 HA 編輯器。健檢不會自動修復或暫停規則。
+4. 在執行紀錄選「昨晚」，範圍是 HA 當地時間昨天 18:00 起到今天 06:00 前。先篩時段再取最近五筆。只有保留了當次管家設定和失敗步驟時，才會指出是哪個條件擋下動作。沒有紀錄不代表沒有執行。
+
 ### 終端機與離線安裝
 
-需要管理員帳號。在 Home Assistant 的終端機（Terminal & SSH App）貼上這一行。它會下載 v0.14.0、核對檔案完整、解壓到設定目錄、移除 `custom_components` 資料夾本身與本整合資料夾的群組與其他使用者寫入權限（其他整合的資料夾不變），並重新啟動 Core：
+需要管理員帳號。在 Home Assistant 的終端機（Terminal & SSH App）貼上這一行。它會下載 v0.15.0、核對檔案完整、解壓到設定目錄、移除 `custom_components` 資料夾本身與本整合資料夾的群組與其他使用者寫入權限（其他整合的資料夾不變），並重新啟動 Core：
 
 ```sh
-cd /tmp && curl -fsSL -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.14.0/agentic-discovery.zip -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.14.0/SHA256SUMS && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config && chmod go-w /config/custom_components && chmod -R go-w /config/custom_components/agentic_discovery && ha core restart
+cd /tmp && curl -fsSL -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.15.0/agentic-discovery.zip -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.15.0/SHA256SUMS && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config && chmod go-w /config/custom_components && chmod -R go-w /config/custom_components/agentic_discovery && ha core restart
 ```
 
-若 Home Assistant 無法從 GitHub 下載（例如網路只擋住 GitHub 的檔案下載伺服器），請在另一台電腦下載 [agentic-discovery.zip](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.14.0/agentic-discovery.zip) 與 [SHA256SUMS](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.14.0/SHA256SUMS)，用 Samba share App 放到 `/share`，再在終端機貼上這一行：
+若 Home Assistant 無法從 GitHub 下載（例如網路只擋住 GitHub 的檔案下載伺服器），請在另一台電腦下載 [agentic-discovery.zip](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.15.0/agentic-discovery.zip) 與 [SHA256SUMS](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.15.0/SHA256SUMS)，用 Samba share App 放到 `/share`，再在終端機貼上這一行：
 
 ```sh
 cd /share && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config && chmod go-w /config/custom_components && chmod -R go-w /config/custom_components/agentic_discovery && ha core restart
@@ -115,7 +122,7 @@ HA 原生探索與 mDNS → 待設定流程 → 管理員與類別授權
 
 | 本機量測 | 原始中位數 | 目前中位數 |
 | --- | ---: | ---: |
-| 512 筆模擬探索，送出前單筆重查，Core 2026.12.4 各 21 次 | 3.561 ms | 0.364 ms |
+| 512 筆模擬探索，送出前單筆重查（全量比對與指定目標），Core 2026.12.4 各 21 次 | 3.308 ms | 0.314 ms |
 | 512 筆模擬探索流程產生設定表單，31 次 | 13.946 ms | 7.035 ms |
 | 側邊欄 App（Preview）：另一條連線停滯 250 ms 時，回環介面 GET /healthz，7 次 | 253.488 ms | 1.583 ms |
 | 試演工具（Preview）：從同一份七檔投影收集 Git 內容，31 次 | 50.139 ms | 33.076 ms |
@@ -151,7 +158,7 @@ scripts/package-discovery.sh > agentic-discovery.zip    # 產生與 Release 相�
 
 Agentic Smart Home lets the built-in AI assistant of stock Home Assistant OS review devices that Home Assistant has found but not set up, and add them after you confirm. No companion VM and no model key for text.
 
-**Current release: v0.14.0** · [Download](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.14.0/agentic-discovery.zip) · [Live demo](https://ted-h-com.github.io/agentic-smart-home/?lang=en) · [Changelog](CHANGELOG.md)
+**Current release: v0.15.0** · [Download](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.15.0/agentic-discovery.zip) · [Live demo](https://ted-h-com.github.io/agentic-smart-home/?lang=en) · [Changelog](CHANGELOG.md)
 
 | Part | Status | Notes |
 | --- | --- | --- |
@@ -181,15 +188,22 @@ In **Agentic Home → Start local chat**, click List devices, select a number an
 4. **Save and enable in HA** allows real actions when conditions match. Pause, resume, edit, restore the previous version or remove a managed rule. Use the native editor for externally edited rules. Removing rules or restoring files cannot undo physical changes.
 5. Ask “why didn't light.entry turn on?” or “explain automation.entry”. An exact light name or ID returns up to three direct references and up to five recent runs per rule. Check timestamps and the device response. Missing traces cannot establish a cause.
 
+#### From a sentence to a weekly schedule
+
+1. Open **Start local chat → Plan a light rule**. Try “Turn on light.entry at 18:30 on weekdays”, “Turn on light.entry at sunset on weekends” or “Turn on light.entry at 09:00 tomorrow”. Use an actual name or ID and check IDs for namesakes. One-off dates require a fixed time. Standalone Assist gives guidance. Use the sidebar to preview and save.
+2. Pick individual days in the light form. Weekdays mean Monday through Friday, including public holidays. Preview shows up to three scheduled times over 22 days in HA local time, or the selected one-off date. Sensor activity cannot be forecast. Check warnings about shared triggers before saving. An expired 90-second preview returns to the form with edits intact.
+3. Open **Check light rules** or ask the local agent the same question. This read-only check covers loaded Agentic Home rules. It separates paused rules and flags overlapping days for the same light and trigger, changed lights, sensor or area problems and expired dates. Choose **Inspect rule** to review. Use the HA editor for external changes. The check never pauses or repairs rules.
+4. Ask “Why didn't light.entry turn on last night?” or select **Last night** in run history. HA local time covers yesterday at 18:00 up to, but excluding, 06:00 today. The newest five retained runs in that period are eligible. A specific guard is named only when the saved configuration and step support it. Missing history cannot prove that nothing ran.
+
 #### Terminal or offline installation
 
-As an administrator, paste this line into the Home Assistant terminal (Terminal & SSH App). It downloads v0.14.0, checks the file, extracts it into the configuration directory, removes group and other write permission from the `custom_components` folder itself and from this integration’s folder (other integrations’ folders stay as they are) and restarts Core:
+As an administrator, paste this line into the Home Assistant terminal (Terminal & SSH App). It downloads v0.15.0, checks the file, extracts it into the configuration directory, removes group and other write permission from the `custom_components` folder itself and from this integration’s folder (other integrations’ folders stay as they are) and restarts Core:
 
 ```sh
-cd /tmp && curl -fsSL -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.14.0/agentic-discovery.zip -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.14.0/SHA256SUMS && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config && chmod go-w /config/custom_components && chmod -R go-w /config/custom_components/agentic_discovery && ha core restart
+cd /tmp && curl -fsSL -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.15.0/agentic-discovery.zip -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.15.0/SHA256SUMS && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config && chmod go-w /config/custom_components && chmod -R go-w /config/custom_components/agentic_discovery && ha core restart
 ```
 
-If Home Assistant cannot download from GitHub (for example when only GitHub’s file download servers are blocked), download [agentic-discovery.zip](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.14.0/agentic-discovery.zip) and [SHA256SUMS](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.14.0/SHA256SUMS) on another computer, copy both to `/share` with the Samba share App and paste this line into the terminal:
+If Home Assistant cannot download from GitHub (for example when only GitHub’s file download servers are blocked), download [agentic-discovery.zip](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.15.0/agentic-discovery.zip) and [SHA256SUMS](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.15.0/SHA256SUMS) on another computer, copy both to `/share` with the Samba share App and paste this line into the terminal:
 
 ```sh
 cd /share && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config && chmod go-w /config/custom_components && chmod -R go-w /config/custom_components/agentic_discovery && ha core restart
@@ -218,7 +232,7 @@ A discovery that someone opened in Home Assistant is never added automatically. 
 
 ### Verification
 
-On Core 2026.12.4 the median check of one target among 512 simulated discoveries fell from 3.561 to 0.364 ms in 21 local samples per method. This excludes network and device time. Chromium exercises the sidebar lifecycle, a condition-blocked run, approval expiry and the native editor integration.
+On Core 2026.12.4 checking one target among 512 simulated discoveries took a median 3.308 ms with a full scan and 0.314 ms with a focused lookup in 21 local samples per method. This excludes network and device time. Chromium exercises the sidebar lifecycle, a condition-blocked run, approval expiry and the native editor integration.
 
 Every change merged to `main` and every release tag passes the same [release gate](https://github.com/TED-H-com/agentic-smart-home/actions/workflows/ci.yml) on Core 2026.12.2, 2026.12.3 and 2026.12.4: offline scenarios with four simulated device families, boundary tests for the limits of 16 and 128, a fresh-owner Chromium run with the one-line enable command, a virtual printer found over mDNS and added through the native IPP driver, restart persistence, status check and rollback, plus lint and type checks from [pyproject.toml](pyproject.toml).
 
