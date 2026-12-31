@@ -246,20 +246,31 @@ class AgenticGuide extends HTMLElement {
     const t = this.t;
     const rules = Object.keys(this.ha.states).filter(id => id.startsWith('automation.'));
     const box = this.card(t('Why did it run?', '為什麼沒照預期執行？'),
-      t('Inspect up to five recent events. Runs are separate from the actual device response.',
-        '查看最近五筆紀錄。流程結束仍需核對設備是否回應。'));
+      t('Inspect up to five events in the selected period. Check device responses separately.',
+        '查看時段內最近五筆紀錄。流程結束仍需核對設備是否回應。'));
     if (!rules.length) {
       this.el(box, 'p', t('No loaded automations yet.', '尚無已載入的自動化。'));
       return;
     }
     const select = this.select(box,t('Rule','規則'),rules.map(id => [id,this.label(id)]));
+    this.evidence(box,select);
+  }
+
+  evidence(box, select) {
+    const t = this.t;
+    const period = this.select(box,t('Time range','查詢時段'),[
+      ['recent',t('Most recent','最近紀錄')],['today',t('Today','今天')],
+      ['last_night',t('Last night · 18:00–06:00','昨晚 18:00 至今早 06:00')],['yesterday',t('Yesterday','昨天')]
+    ]);
     const output = this.el(box, 'div');
+    output.setAttribute('role','status');
     output.style.whiteSpace = 'pre-line';
-    select.onchange = () => output.replaceChildren();
+    period.onchange = select.onchange = () => output.replaceChildren();
     this.button(box,t('Explain runs','查看執行原因'), async () => {
       const rule = select.value;
-      const info = await this.call('explain', {rule, language:this.ha.language});
-      if (rule !== select.value) return;
+      const range = period.value;
+      const info = await this.call('explain', {rule, period:range, language:this.ha.language});
+      if (rule !== select.value || range !== period.value) return;
       output.textContent = info.message;
       if (info.id) this.el(output,'a',t('Open traces','原生執行紀錄')).href =
         '/config/automation/trace/' + encodeURIComponent(info.id);
@@ -290,6 +301,7 @@ class AgenticGuide extends HTMLElement {
     const box = this.card(this.label(plan.light), this.scheduleLabel(plan) + ' · ' + state.state);
     this.el(box, 'a', t('Open HA editor','開啟 HA 編輯器')).href = '/config/automation/edit/' + id;
     this.back(box);
+    this.evidence(this.card(t('Run history','執行紀錄')), {value: state.entity_id});
     const enabled = state.state === 'on';
     const change = async operation => {
       const current = this.findRule(id);
@@ -453,7 +465,15 @@ class AgenticGuide extends HTMLElement {
     if (plan.device) args.device = plan.device;
     if (prior) args.before = prior.config;
     const draft = await this.call('preview', args);
-    if (draft.status === 'duplicate') return t('Already saved. Open My light rules.', '規則已存在，請查看我的燈光規則。');
+    if (draft.status === 'duplicate') {
+      const state = this.ha.states[draft.entity];
+      if (state && /^agentic_[0-9a-f]{32}$/.test(state.attributes.id)) {
+        if (!prior || prior.entity !== draft.entity) await this.manage(state);
+        return t('Already saved. No duplicate created.', '已有相同規則，沒有重複建立。');
+      }
+      return t('Already saved. Check Automations.', '已有相同規則，請核對自動化。');
+    }
+    if (draft.status === 'changed') return t('Device changed. Choose the light again.', '裝置有變更，請重新選燈。');
     if (!draft.config) return t('Not eligible. Verify the light, date and automation setup.', '無法試算，請檢查燈具、日期與自動化設定。');
     const source = Array.from(this.body.childNodes);
     this.body.replaceChildren();
@@ -504,6 +524,8 @@ class AgenticGuide extends HTMLElement {
       const {ticket, ...fresh} = await this.call('reserve', args);
       const release = () => this.call('release', {ticket,light:plan.light});
       if (fresh.status === 'expired') return t('Pick a future time that occurs exactly once.', '請選擇未來且不會重複或跳過的當地時間。');
+      if (fresh.status === 'busy') return t('Another save is pending. Check the rule before retrying.',
+        '這盞燈有另一筆儲存正在處理，請先核對現有規則。');
       if (!ticket || !this.same(draft,fresh)) {
         if (ticket) await release();
         await this.home();
