@@ -400,6 +400,10 @@ def run():
         guide.get_by_label("Local time").fill("18:05")
         guide.get_by_role("button", name="Weekend", exact=True).click()
         guide.get_by_role("button", name="Preview only").click()
+        guide.get_by_text("Overlapping schedule.", exact=False).wait_for()
+        assert request("preview", when="18:05", week="67")["shared"] == [rule["entity_id"]]
+        assert request("preview", when="18:06", week="67")["shared"] == []
+        assert len(rules()) == 1
         save()
         assert len(rules()) == 2
         guide.get_by_role("button", name="Check light rules").click()

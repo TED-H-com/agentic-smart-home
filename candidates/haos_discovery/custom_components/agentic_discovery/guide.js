@@ -530,6 +530,9 @@ class AgenticGuide extends HTMLElement {
       (others.map(id => this.label(id)).join(', ') || '—'));
     for (const id of others) {
       const row = this.el(box,'p');
+      if (draft.shared.includes(id)) {
+        this.el(row,'strong',t('Overlapping schedule. Compare before saving. ', '觸發排程重疊，儲存前請比較。'));
+      }
       const nativeId = this.ha.states[id]?.attributes.id;
       this.el(row,'span',id + ' · ' + (draft.activity[id] || '—') + ' ');
       if (nativeId) this.el(row,'a',t('Compare in HA','在 HA 比較')).href =
