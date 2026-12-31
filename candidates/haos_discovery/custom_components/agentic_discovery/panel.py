@@ -65,6 +65,10 @@ async def chat(api: DiscoveryAPI, origin: Context, connection: websocket_api.Act
         api.chats.pop(next(iter(api.chats)))
     api.chats[key] = marker = object()
     try:
+        if proposal := agent.light_proposal(value, zh):
+            if thread:
+                agent.pending.pop((owner, thread), None)
+            return {"message": proposal[0], "plans": proposal[1]}
         answer = await conversation.async_converse(
             api.hass, value, thread, origin, language="zh-Hant" if zh else "en", agent_id=agent_id
         )

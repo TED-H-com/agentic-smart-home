@@ -63,6 +63,20 @@ class Recipes(unittest.TestCase):
         with self.assertRaises(ValueError):
             recipe("light.a", "05:00", on_date="2027-01-01", week="12")
 
+    def test_chat_drafts_have_no_implicit_write_or_assumed_time(self):
+        from datetime import date
+
+        today = date(2026, 12, 31)
+        parse = namespace["schedule"]
+        self.assertEqual(parse("平日 18：30 開玄關燈", today),
+                         {"query": "玄關燈", "week": "12345", "when": "18:30", "on_date": ""})
+        self.assertEqual(parse("Turn on Hall Light at sunset on weekends", today),
+                         {"query": "hall light", "week": "67", "when": "sunset", "on_date": ""})
+        self.assertEqual(parse("明天 7:05 打開 light.entry", today)["on_date"], "2027-01-01")
+        for phrase in ("turn on entry", "turn on lamp at 08:30", "不要每天 19:00 開燈", "明晚 6:30 開燈",
+                       "turn on entry at 24:00 daily", "今天日落開玄關燈", "明天 20:70 開燈"):
+            self.assertIsNone(parse(phrase, today))
+
     def test_scope(self):
         for bad in ("all", "switch.tv", "light.a,light.b", "light.{{states}}"):
             with self.assertRaises(ValueError):

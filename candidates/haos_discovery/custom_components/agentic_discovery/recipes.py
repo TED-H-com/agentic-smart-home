@@ -2,7 +2,7 @@
 import json
 import re
 from collections.abc import Iterable
-from datetime import UTC, date, datetime, tzinfo
+from datetime import UTC, date, datetime, timedelta, tzinfo
 from typing import Any
 
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
@@ -131,3 +131,41 @@ def utc_instant(day: date, clock: str, zone: tzinfo | None) -> datetime | None:
     if local.utcoffset() != local.replace(fold=1).utcoffset() or tick.astimezone(zone) != local:
         return None
     return tick
+
+
+def schedule(text: str, today: date) -> dict[str, str] | None:
+    """Match a single explicit request. A result is never authority to save or operate a light."""
+    if len(text) > 512:
+        return None
+    value = " ".join(text.casefold().strip(" 。.").replace("：", ":").split())
+    if zh := re.fullmatch(
+        r"(?:請|幫我|試算)?\s*(每天|每日|週末|周末|平日|工作日|今天|今晚|明天|明晚)\s*"
+        r"(?:在)?(日落(?:時)?|[0-9]{1,2}:[0-9]{2})\s*(?:打開|開啟|開)\s*(.{1,180})", value
+    ):
+        repeat, at, name = zh.groups()
+    elif en := re.fullmatch(
+        r"(?:please |preview )?(?:turn on|switch on) (.{1,180}?) at "
+        r"(sunset|[0-9]{1,2}:[0-9]{2})(?: (?:on )?(weekdays|weekends|daily|every day|today|tomorrow))?", value
+    ):
+        name, at, repeat = en.groups()
+        if not repeat:
+            return None
+    else:
+        return None
+    week = ""
+    on_date = ""
+    if repeat in {"平日", "工作日", "weekdays"}:
+        week = "12345"
+    elif repeat in {"週末", "周末", "weekends"}:
+        week = "67"
+    elif repeat in {"今天", "今晚", "today", "明天", "明晚", "tomorrow"}:
+        on_date = (today + timedelta(days=int(repeat in {"明天", "明晚", "tomorrow"}))).isoformat()
+    if at in {"日落", "日落時", "sunset"}:
+        if on_date:
+            return None
+        at = "sunset"
+    else:
+        at = at.zfill(5)
+        if not TIME.fullmatch(at) or (repeat in {"今晚", "明晚"} and int(at[:2]) < 12):
+            return None
+    return {"query": name, "when": at, "week": week, "on_date": on_date}
