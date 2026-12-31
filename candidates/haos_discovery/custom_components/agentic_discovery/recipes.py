@@ -292,3 +292,27 @@ def overlaps(active: dict[str, dict[str, str]]) -> set[str]:
         if weekly_id := weekly.get((light, when, date.fromisoformat(day).isoweekday())):
             matches.update((key, weekly_id))
     return matches
+
+
+def conflict_dates(plan: dict[str, str], candidates: dict[str, dict[str, str]]) -> tuple[dict[str, str], str]:
+    """Return the shared weekdays or exact date and a strictly smaller weekly alternative.
+
+    A one-off conflict never justifies dropping that weekday every week.
+    """
+    days = plan.get("week") or "1234567"
+    free = set(days)
+    shared: dict[str, str] = {}
+    for key, other in candidates.items():
+        if (other["light"] != plan["light"] or other["device"] != plan["device"]
+                or other["when"] != plan["when"]):
+            continue
+        if stamp := plan["on_date"] or other["on_date"]:
+            day = date.fromisoformat(stamp)
+            if (applies(day, plan["on_date"], plan.get("week", ""))
+                    and applies(day, other["on_date"], other.get("week", ""))):
+                shared[key] = stamp
+                free.clear()
+        elif common := set(days).intersection(other.get("week") or "1234567"):
+            shared[key] = "".join(sorted(common))
+            free.difference_update(common)
+    return shared, "".join(sorted(free)) if shared else ""

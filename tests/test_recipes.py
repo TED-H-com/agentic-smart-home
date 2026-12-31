@@ -196,3 +196,36 @@ class SpokenTime(unittest.TestCase):
                      "turn on lamp at 7pm on Monday", "turn on lamp at sunset every Friday and Friday",
                      "turn on lamp at 6pm on Tuesdays except holidays"):
             self.assertIsNone(namespace["schedule"](text, date(2026, 12, 31)), text)
+
+
+class SharedDates(unittest.TestCase):
+    def test_remaining_days_never_widen_a_request(self):
+        plan = recipe("light.porch", "sunset", week="12345")
+        other = {"first": recipe("light.porch", "sunset", week="126"),
+                 "second": recipe("light.porch", "sunset", week="357"),
+                 "changed": recipe("light.porch", "sunset", device="elsewhere")}
+        check = namespace["conflict_dates"]
+        self.assertEqual(check(plan, other), ({"first": "12", "second": "35"}, "4"))
+        other["all"] = recipe("light.porch", "sunset")
+        self.assertEqual(check(plan, other)[1], "")
+        self.assertEqual(check(plan, {}), ({}, ""))
+
+    def test_one_off_does_not_remove_every_monday(self):
+        check = namespace["conflict_dates"]
+        once = recipe("light.porch", "08:30", on_date="2027-01-04")
+        repeat = recipe("light.porch", "08:30", week="123")
+        self.assertEqual(check(once, {"rule": repeat}), ({"rule": "2027-01-04"}, ""))
+        self.assertEqual(check(repeat, {"rule": once}), ({"rule": "2027-01-04"}, ""))
+        self.assertEqual(check(once, {"rule": {**once, "on_date": "2027-01-11"}}), ({}, ""))
+
+    def test_overlap_index_and_preview_agree_for_every_weekly_pair(self):
+        from itertools import combinations
+
+        variants = [recipe("light.a", "18:00", week="" if mask == 127 else
+                           "".join(str(n + 1) for n in range(7) if mask & (1 << n))) for mask in range(1, 128)]
+        for first, second in combinations(variants, 2):
+            shared, free = namespace["conflict_dates"](first, {"b": second})
+            self.assertEqual(bool(shared), bool(namespace["overlaps"]({"a": first, "b": second})))
+            if shared:
+                self.assertFalse(set(free) & set(shared["b"]))
+                self.assertEqual(set(free + shared["b"]), set(first.get("week", "1234567")))

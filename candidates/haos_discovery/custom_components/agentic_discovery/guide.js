@@ -551,12 +551,19 @@ class AgenticGuide extends HTMLElement {
     for (const id of others) {
       const row = this.el(box,'p');
       if (draft.shared.includes(id)) {
-        this.el(row,'strong',t('Overlapping schedule. Compare before saving. ', '觸發排程重疊，儲存前請比較。'));
+        const conflict = draft.conflicts[id];
+        const days = conflict.includes('-') ? conflict : [...conflict].map(n=>this.weekNames()[Number(n)-1]).join(' ');
+        this.el(row,'strong',t('Overlapping schedule. Compare before saving. ', '觸發排程重疊，儲存前請比較。') + days + ' · ');
       }
       const nativeId = this.ha.states[id]?.attributes.id;
       this.el(row,'span',id + ' · ' + (draft.activity[id] || '—') + ' ');
       if (nativeId) this.el(row,'a',t('Compare in HA','在 HA 比較')).href =
         '/config/automation/edit/' + encodeURIComponent(nativeId);
+    }
+    if (draft.available) {
+      const alternate = {...plan,week:draft.available};
+      this.button(box,t('Review remaining days · ','核對未重疊的日期 · ') + this.scheduleLabel(alternate),
+        () => this.editDraft(alternate,prior,source));
     }
     const estimate = this.el(box, 'p');
     this.button(box, t('Replay 24 hours of selected devices locally','本機試算所選裝置過去 24 小時'), async () => {

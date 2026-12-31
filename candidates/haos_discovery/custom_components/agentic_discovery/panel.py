@@ -110,7 +110,7 @@ def preview(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     from homeassistant.helpers.sun import get_astral_event_date
 
     from .health import date_status, target_status
-    from .recipes import SENSOR, compile_rule, decode_rule, overlaps, recipe
+    from .recipes import SENSOR, compile_rule, conflict_dates, decode_rule, recipe
 
     try:
         light = msg["light"]
@@ -141,7 +141,7 @@ def preview(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
         return {"status": "invalid"}
     references = sorted(automation.automations_with_entity(hass, light))
     activity: dict[str, str] = {}
-    shared: list[str] = []
+    candidates: dict[str, dict[str, str]] = {}
     now = dt_util.utcnow()
     compare = msg["action"] != "replay" and date_status(plan, now) == "ok"
     editing = msg.get("before", {}).get("id")
@@ -156,10 +156,11 @@ def preview(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
         if other == plan:
             return {"status": "duplicate", "entity": entity_id}
         if (compare and activity.get(entity_id) == "on" and raw.get("id") != editing
-                and other["device"] == plan["device"] and other["when"] == when
-                and date_status(other, now) == "ok" and overlaps({"draft": plan, entity_id: other})):
-            shared.append(entity_id)
-    result: dict[str, Any] = {"config": config, "references": references, "activity": activity, "shared": shared}
+                and date_status(other, now) == "ok"):
+            candidates[entity_id] = other
+    conflicts, available = conflict_dates(plan, candidates)
+    result: dict[str, Any] = {"config": config, "references": references, "activity": activity,
+                              "shared": list(conflicts), "conflicts": conflicts, "available": available}
     if not SENSOR.fullmatch(when) and msg["action"] != "replay":
         end = now + timedelta(days=22)
         if plan["on_date"]:
