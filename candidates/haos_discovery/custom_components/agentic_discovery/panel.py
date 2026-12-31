@@ -1,4 +1,5 @@
 """Authenticated native sidebar. Static assets contain no household data."""
+import asyncio
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
@@ -110,7 +111,7 @@ def preview(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     from homeassistant.helpers.sun import get_astral_event_date
 
     from .health import date_status, target_status
-    from .recipes import SENSOR, compile_rule, decode_rule, overlaps, recipe
+    from .recipes import SENSOR, compile_rule, conflict_dates, decode_rule, recipe
 
     try:
         light = msg["light"]
@@ -141,7 +142,7 @@ def preview(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
         return {"status": "invalid"}
     references = sorted(automation.automations_with_entity(hass, light))
     activity: dict[str, str] = {}
-    shared: list[str] = []
+    candidates: dict[str, dict[str, str]] = {}
     now = dt_util.utcnow()
     compare = msg["action"] != "replay" and date_status(plan, now) == "ok"
     editing = msg.get("before", {}).get("id")
@@ -156,10 +157,11 @@ def preview(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
         if other == plan:
             return {"status": "duplicate", "entity": entity_id}
         if (compare and activity.get(entity_id) == "on" and raw.get("id") != editing
-                and other["device"] == plan["device"] and other["when"] == when
-                and date_status(other, now) == "ok" and overlaps({"draft": plan, entity_id: other})):
-            shared.append(entity_id)
-    result: dict[str, Any] = {"config": config, "references": references, "activity": activity, "shared": shared}
+                and date_status(other, now) == "ok"):
+            candidates[entity_id] = other
+    conflicts, available = conflict_dates(plan, candidates)
+    result: dict[str, Any] = {"config": config, "references": references, "activity": activity,
+                              "shared": list(conflicts), "conflicts": conflicts, "available": available}
     if not SENSOR.fullmatch(when) and msg["action"] != "replay":
         end = now + timedelta(days=22)
         if plan["on_date"]:
@@ -193,44 +195,114 @@ async def suggest(hass: HomeAssistant, light: str) -> dict[str, Any]:
     return await get_instance(hass).async_add_executor_job(read)
 
 
-async def backtest(hass: HomeAssistant, light: str, when: str, on_date: str, week: str) -> dict[str, Any]:
-    """Opt-in. Read only the selected light and optional sensor for one day."""
-    from functools import partial
+async def history_request(api: DiscoveryAPI, msg: dict[str, Any]) -> dict[str, Any]:
+    """Bound recorder load across tabs, even when the original connection is lost."""
+    from homeassistant.exceptions import HomeAssistantError
+    from sqlalchemy.exc import SQLAlchemyError
+
+    if api.reading_history:
+        return {"status": "busy"}
+
+    async def run() -> dict[str, Any]:
+        try:
+            if msg["action"] == "suggest":
+                return await suggest(api.hass, msg.get("light", ""))
+            return await backtest(api.hass, msg)
+        except (SQLAlchemyError, HomeAssistantError, TimeoutError):
+            return {"status": "unavailable"}
+        finally:
+            api.reading_history = False
+
+    api.reading_history = True
+    return await asyncio.shield(api.hass.async_create_task(run()))
+
+
+def saved_plan(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, str] | None:
+    """Replay only the unmodified rule the admin opened. Do not accept a replacement target."""
+    from homeassistant.components.automation.const import DATA_COMPONENT
+
+    from .health import target_status
+    from .recipes import decode_rule
+
+    component = hass.data.get(DATA_COMPONENT)
+    if not component or not supported():
+        return None
+    rule = component.get_entity(msg["rule"])
+    raw = getattr(rule, "raw_config", None)
+    if not isinstance(raw, dict) or raw != msg.get("before") or not (decoded := decode_rule(raw)):
+        return None
+    plan = decoded[0]
+    return plan if target_status(hass, plan) == "ok" else None
+
+
+async def backtest(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    """Opt-in read. Keep the history query, motion scan and merge on the recorder executor."""
+    from collections.abc import Iterator
 
     from homeassistant.components.recorder import get_instance, history
     from homeassistant.helpers.sun import get_astral_event_date
 
-    from .recipes import SENSOR, replay
+    from .recipes import SENSOR, replay_report
 
-    end = dt_util.utcnow()
-    start = end - timedelta(hours=24)
-    ids = [light, when] if SENSOR.fullmatch(when) else [light]
-    fetch = partial(history.get_significant_states, hass, start, end, ids, no_attributes=True)
-    data = await get_instance(hass).async_add_executor_job(fetch)
-    rows = [(s.last_changed.timestamp(), s.state) for s in data.get(light, ()) if not isinstance(s, dict)]
-    if not rows:
-        return {"status": "empty"}
-    times = []
-    if len(ids) == 2:
-        last = None
-        for state in data.get(when, ()):
-            if isinstance(state, dict):
-                continue
-            if (last == "off" and state.state == "on" and start <= state.last_changed < end
-                    and applies(dt_util.as_local(state.last_changed).date(), on_date, week)):
-                times.append(state.last_changed.timestamp())
-            last = state.state
-        if last is None:
-            return {"status": "empty"}
+    period = msg.get("period", "day")
+    if period not in {"day", "week"}:
+        return {"status": "invalid"}
+    saved = "rule" in msg
+    if saved:
+        plan = saved_plan(hass, msg)
+        if not plan:
+            return {"status": "changed"}
     else:
+        if "config" not in preview(hass, msg):
+            return {"status": "changed"}
+        plan = msg
+    light, when = plan["light"], plan["when"]
+    on_date, week = plan.get("on_date", ""), plan.get("week", "")
+    end = dt_util.utcnow()
+    start = end - timedelta(days=7 if period == "week" else 1)
+    zone = dt_util.DEFAULT_TIME_ZONE
+    motion = bool(SENSOR.fullmatch(when))
+    ids = [light, when] if motion else [light]
+    times: list[float] = []
+    if not motion:
         instants, ambiguous = occurrences(
-            start, end, dt_util.DEFAULT_TIME_ZONE, when, on_date, week,
-            lambda day: get_astral_event_date(hass, "sunset", day),
+            start, end, zone, when, on_date, week,
+            lambda day: get_astral_event_date(hass, "sunset", day), limit=10,
         )
         if ambiguous:
             return {"status": "ambiguous"}
+        if not instants:
+            return {"status": "no_events"}
         times = [t.timestamp() for t in instants]
-    return {"status": "estimate", **replay(rows, times)}
+    if "recorder" not in hass.config.components:
+        return {"status": "empty"}
+
+    def read() -> dict[str, Any]:
+        # Include a minute of context so a state synthesized at the left
+        # boundary can still satisfy the native 60-second off condition.
+        data = history.get_significant_states(hass, start - timedelta(seconds=60), end, ids, no_attributes=True)
+        if not data.get(light) or (motion and not data.get(when)):
+            return {"status": "empty"}
+        rows = ((s.last_changed.timestamp(), s.state) for s in data[light] if not isinstance(s, dict))
+
+        def transitions() -> Iterator[float]:
+            last = None
+            for state in data[when]:
+                if isinstance(state, dict):
+                    last = None
+                    continue
+                stamp = state.last_changed
+                if (last == "off" and state.state == "on" and start <= stamp < end
+                        and applies(stamp.astimezone(zone).date(), on_date, week)):
+                    yield stamp.timestamp()
+                last = state.state
+
+        return replay_report(rows, transitions() if motion else times, zone)
+
+    result = await get_instance(hass).async_add_executor_job(read)
+    if saved and saved_plan(hass, msg) != plan:
+        return {"status": "changed"}
+    return result
 
 
 @websocket_api.websocket_command({
@@ -296,15 +368,9 @@ async def guide(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
 
         decoded = decode_rule(msg.get("before", {}))
         result = {"plan": decoded[0], "previous": decoded[1]} if decoded else {"status": "changed"}
-    elif action == "suggest":
-        result = await suggest(hass, msg.get("light", ""))
+    elif action in {"suggest", "replay"}:
+        result = await history_request(api, msg)
         await api.check_access(context)
-    elif action == "replay":
-        if "recorder" not in hass.config.components or "config" not in preview(hass, msg):
-            result = {"status": "empty"}
-        else:
-            result = await backtest(hass, msg["light"], msg["when"], msg.get("on_date", ""), msg.get("week", ""))
-            await api.check_access(context)
     elif action in {"preview", "reserve"}:
         result = preview(hass, msg)
         if action == "reserve" and "config" in result:

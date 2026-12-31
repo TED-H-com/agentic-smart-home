@@ -300,6 +300,25 @@ def run():
         assert guide.locator("ol li").count() == 3
         assert not rules()
         guide.get_by_role("button", name="Back without saving").click()
+        for phrase in (f"每週一、三、五晚上六點半開{light}",
+                       f"turn on {light} at 6:30 pm every Monday, Wednesday and Friday"):
+            field.fill(phrase)
+            field.press("Enter")
+            guide.get_by_role("button", name="Mon Wed Fri · 18:30", exact=False).click()
+            guide.get_by_role("button", name="Edit draft").click()
+            assert guide.get_by_label("Local time").input_value() == "18:30"
+            assert guide.get_by_label("Wed", exact=True).is_checked()
+            assert not guide.get_by_label("Thu", exact=True).is_checked()
+            guide.get_by_label("Wed", exact=True).uncheck()
+            guide.get_by_label("Local time").fill("19:03")
+            guide.get_by_role("button", name="Preview only").click()
+            guide.get_by_text("Mon Fri · 19:03", exact=False).first.wait_for()
+            guide.get_by_role("button", name="Back without saving").click()
+            assert guide.get_by_label("Local time").input_value() == "19:03"
+            guide.get_by_role("button", name="Cancel edits").click()
+            assert phrase in guide.get_by_role("log").inner_text()
+            assert not rules()
+        print("PASS: bilingual spoken weekday draft, edit, re-preview and return to chat with no writes")
         field.fill("每天 18:05 開" + light)
         field.press("Enter")
         guide.get_by_role("button", name="Daily · 18:05", exact=False).click()
@@ -307,6 +326,10 @@ def run():
         guide.get_by_text("Simulation · no device calls", exact=True).wait_for()
         guide.get_by_role("button", name="Replay 24 hours", exact=False).click()
         guide.get_by_text("Estimated against recorded states", exact=False).wait_for()
+        assert guide.locator("li time").count() == 1
+        guide.get_by_role("button", name="Replay 7 days").click()
+        page.locator("agentic-home-guide[aria-busy=false]").wait_for()
+        assert 6 <= guide.locator("li time").count() <= 8
         assert not rules()
         guide.get_by_role("button", name="Save and enable in HA").click()
         page.locator("agentic-home-guide[aria-busy=false]").wait_for()
@@ -319,6 +342,9 @@ def run():
         def request(action, **args):
             return call({"type": "agentic_discovery/guide", "action": action, "light": light, **args})
 
+        assert request("replay", when="08:15", period="month") == {"status": "invalid"}
+        assert request("replay", when="08:15", on_date="2020-01-01", period="week") == {"status": "no_events"}
+        assert request("replay", rule=rule["entity_id"], before={}) == {"status": "changed"}
         assert request("preview", when="18:05").get("status") == "duplicate"
         assert request("reserve", when="18:06", on_date="2020-01-01")["status"] == "expired"
         lease = request("reserve", when="19:07")["ticket"]
@@ -357,6 +383,11 @@ def run():
             assert guide.locator("#message").inner_text() == "Saved and enabled."
 
         click_rule()
+        guide.get_by_role("button", name="Replay 7 days").click()
+        guide.get_by_text("Estimated against recorded states", exact=False).wait_for()
+        assert 6 <= guide.locator("li time").count() <= 8
+        assert len(rules()) == 1 and rules()[0]["state"] == "on"
+        print("PASS: draft and saved weekly replay, timestamps, invalid period and stale config")
         assert guide.get_by_label("Local time").input_value() == "18:05"
         guide.get_by_role("combobox", name="Turn on", exact=True).select_option("clock")
         guide.get_by_label("Local time").fill("20:10")
@@ -378,6 +409,21 @@ def run():
         assert "20:10 · sat, sun" in rules()[0]["attributes"]["friendly_name"]
         assert request("preview", when="20:10", week="67")["status"] == "duplicate"
         assert request("preview", when="20:10", week="12", device="replaced")["status"] == "changed"
+        guide.get_by_role("combobox", name="Light", exact=True).select_option(light)
+        guide.get_by_role("combobox", name="Turn on", exact=True).select_option("clock")
+        guide.get_by_label("Local time").fill("20:10")
+        guide.get_by_role("button", name="Preview only").click()
+        guide.get_by_role("button", name="Review remaining days · Mon Tue Wed Thu Fri", exact=False).click()
+        assert not guide.get_by_label("Sat", exact=True).is_checked()
+        assert guide.get_by_label("Thu", exact=True).is_checked()
+        assert guide.get_by_label("Local time").input_value() == "20:10"
+        guide.get_by_role("button", name="Preview only").click()
+        guide.get_by_text("Upcoming in HA local time").wait_for()
+        assert guide.get_by_text("Overlapping schedule.", exact=False).count() == 0
+        assert len(rules()) == 1
+        guide.get_by_role("button", name="Back without saving").click()
+        guide.get_by_role("button", name="Cancel edits").click()
+        print("PASS: narrowed a daily proposal around the existing weekend without modifying it")
         click_rule()
         assert guide.get_by_label("Sat", exact=True).is_checked()
         assert not guide.get_by_label("Mon", exact=True).is_checked()
@@ -438,12 +484,31 @@ def run():
         test_id = "agentic_" + "7" * 32
         path = "config/automation/config/" + test_id
         past = request("preview", when="12:00", on_date="2020-01-01")["config"]
+        def wait_loaded(expected):
+            # Native REST writes schedule reload as a background task.
+            deadline = time.monotonic() + 6
+            while True:
+                rows = request("health")["rules"]
+                statuses = [row["status"] for row in rows]
+                if statuses == expected:
+                    return rows
+                assert time.monotonic() < deadline, (statuses, expected)
+                time.sleep(0.1)
+
         post(path, past)
-        assert [row["status"] for row in request("health")["rules"]] == ["expired"]
+        [old] = wait_loaded(["expired"])
+        before = {**past, "id": test_id}
+        assert request("replay", rule=old["entity"], before=before) == {"status": "no_events"}
+        guide.get_by_role("button", name="Check status", exact=True).click()
+        click_rule()
         post(path, {**past, "alias": "Changed in HA"})
-        assert [row["status"] for row in request("health")["rules"]] == ["external"]
+        # The UI must reject the stale draft immediately, even before native reload finishes.
+        guide.get_by_role("button", name="Replay 7 days").click()
+        guide.get_by_text("Rule or devices changed. Review again.", exact=True).wait_for()
+        wait_loaded(["external"])
+        assert request("replay", rule=old["entity"], before=before) == {"status": "changed"}
         assert http.delete(base + "/api/" + path, headers=headers).ok
-        assert request("health")["rules"] == []
+        wait_loaded([])
         print("PASS: one-time and externally edited native rules distinguished")
         # Onboarding also installs an internet radio catalog. Finish its
         # pending setup on this offline bridge before restarting the lab.

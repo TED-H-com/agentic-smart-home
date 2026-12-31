@@ -144,3 +144,128 @@ class Overlap(unittest.TestCase):
         plans = {day: recipe("light.porch", "binary_sensor.pir", week=day) for day in ("1", "12", "3")}
         plans["other"] = recipe("light.porch", "binary_sensor.second")
         self.assertEqual(namespace["overlaps"](plans), {"1", "12"})
+
+
+class SpokenTime(unittest.TestCase):
+    def test_explicit_clocks(self):
+        from datetime import date
+
+        for text, expected in {
+            "平日晚上 18:30 開玄關燈": "18:30",
+            "平日晚上六點半開玄關燈": "18:30",
+            "週末下午兩點05分開玄關燈": "14:05",
+            "今天中午十二點開玄關燈": "12:00",
+            "明天凌晨十二點半開玄關燈": "00:30",
+            "每天早上七點開玄關燈": "07:00",
+            "Turn on hall at 6:30 PM on weekdays": "18:30",
+            "Turn on hall at 12 a.m. tomorrow": "00:00",
+            "Turn on hall at 12:05pm daily": "12:05",
+        }.items():
+            self.assertEqual(namespace["schedule"](text, date(2026, 12, 31))["when"], expected, text)
+
+    def test_inconsistent_or_ambiguous_clocks(self):
+        from datetime import date
+
+        for text in ("平日晚上十二點開燈", "每天下午七點開燈", "平日早上 18:30 開燈", "每天早上十十點開燈",
+                     "每天11點80分開燈", "每天晚上3:30開燈", "明天不開燈", "晚上七點開燈",
+                     "turn on lamp at 0pm daily", "turn on lamp at 13:00 PM daily", "turn on lamp at 7 daily"):
+            self.assertIsNone(namespace["schedule"](text, date(2026, 12, 31)), text)
+
+    def test_recurring_weekday_lists(self):
+        from datetime import date
+
+        for text, days in {
+            "每週一、三、五晚上六點半開玄關燈": "135",
+            "每周五和周一 19:05 開 light.entry": "15",
+            "每週六日早上八點開玄關燈": "67",
+            "每週一二三四五六日 17:00 開玄關燈": "",
+            "turn on entry at 6:30pm every Wednesday and Monday": "13",
+            "turn on entry at 18:00 on Mondays, Thursdays, and Saturdays": "146",
+            "Turn on study at sunset on Sundays": "7",
+        }.items():
+            result = namespace["schedule"](text, date(2027, 1, 1))
+            self.assertEqual(result["week"], days, text)
+            self.assertEqual(result["on_date"], "")
+        self.assertEqual(namespace["schedule"]("明晚六點半開玄關燈", date(2026, 12, 31)),
+                         {"query": "玄關燈", "when": "18:30", "on_date": "2027-01-01", "week": ""})
+
+    def test_incomplete_weekdays_do_not_become_daily(self):
+        from datetime import date
+
+        for text in ("週一六點開燈", "每週一、一日落開燈", "每週一、日落開燈", "明晚早上六點開燈",
+                     "turn on lamp at 7pm on Monday", "turn on lamp at sunset every Friday and Friday",
+                     "turn on lamp at 6pm on Tuesdays except holidays"):
+            self.assertIsNone(namespace["schedule"](text, date(2026, 12, 31)), text)
+
+
+class SharedDates(unittest.TestCase):
+    def test_remaining_days_never_widen_a_request(self):
+        plan = recipe("light.porch", "sunset", week="12345")
+        other = {"first": recipe("light.porch", "sunset", week="126"),
+                 "second": recipe("light.porch", "sunset", week="357"),
+                 "changed": recipe("light.porch", "sunset", device="elsewhere")}
+        check = namespace["conflict_dates"]
+        self.assertEqual(check(plan, other), ({"first": "12", "second": "35"}, "4"))
+        other["all"] = recipe("light.porch", "sunset")
+        self.assertEqual(check(plan, other)[1], "")
+        self.assertEqual(check(plan, {}), ({}, ""))
+
+    def test_one_off_does_not_remove_every_monday(self):
+        check = namespace["conflict_dates"]
+        once = recipe("light.porch", "08:30", on_date="2027-01-04")
+        repeat = recipe("light.porch", "08:30", week="123")
+        self.assertEqual(check(once, {"rule": repeat}), ({"rule": "2027-01-04"}, ""))
+        self.assertEqual(check(repeat, {"rule": once}), ({"rule": "2027-01-04"}, ""))
+        self.assertEqual(check(once, {"rule": {**once, "on_date": "2027-01-11"}}), ({}, ""))
+
+    def test_overlap_index_and_preview_agree_for_every_weekly_pair(self):
+        from itertools import combinations
+
+        variants = [recipe("light.a", "18:00", week="" if mask == 127 else
+                           "".join(str(n + 1) for n in range(7) if mask & (1 << n))) for mask in range(1, 128)]
+        for first, second in combinations(variants, 2):
+            shared, free = namespace["conflict_dates"](first, {"b": second})
+            self.assertEqual(bool(shared), bool(namespace["overlaps"]({"a": first, "b": second})))
+            if shared:
+                self.assertFalse(set(free) & set(shared["b"]))
+                self.assertEqual(set(free + shared["b"]), set(first.get("week", "1234567")))
+
+
+class ReplayDetail(unittest.TestCase):
+    def test_report_does_not_leak_raw_values(self):
+        from datetime import UTC
+
+        rows = [(100, "off"), (180, "on"), (190, "private"), (250, "off")]
+        report = namespace["replay_report"](rows, iter([5, 159.9, 160, 180, 215, 310]), UTC)
+        self.assertEqual([event["reason"] for event in report["events"]],
+                         ["eligible", "unknown", "already_on", "eligible", "recent_off", "unknown"])
+        self.assertEqual([report[key] for key in ("eligible", "skipped", "unknown")], [2, 2, 2])
+        self.assertNotIn("private", str(report))
+        self.assertEqual(namespace["replay_report"](rows, [], UTC)["status"], "no_events")
+
+    def test_rollup_keeps_counts_beyond_visible_rows(self):
+        from datetime import UTC
+
+        report = namespace["replay_report"]([(0, "off")], range(1000), UTC)
+        self.assertEqual(len(report["events"]), 12)
+        self.assertEqual(report["eligible"], 940)
+        self.assertEqual(report["skipped"], 60)
+        self.assertEqual(report["events"][0]["time"], "1970-01-01T00:16:39+00:00")
+
+    def test_fold_keeps_offsets(self):
+        from datetime import UTC, datetime
+        from zoneinfo import ZoneInfo
+
+        times = [datetime(2026, 11, 1, n, 30, tzinfo=UTC).timestamp() for n in (5, 6)]
+        report = namespace["replay_report"]([(0, "off")], times, ZoneInfo("America/New_York"))
+        self.assertEqual([item["time"] for item in report["events"]],
+                         ["2026-11-01T01:30:00-05:00", "2026-11-01T01:30:00-04:00"])
+
+    def test_single_pass_and_equal_time_updates(self):
+        from datetime import UTC
+
+        rows = iter([(10, "off"), (70, "on"), (70, "off"), (130, "unknown"), (140, "off")])
+        report = namespace["replay_report"](rows, iter([10, 70, 129, 130, 200]), UTC)
+        self.assertEqual([row["reason"] for row in report["events"]],
+                         ["eligible", "unknown", "recent_off", "recent_off", "recent_off"])
+        self.assertEqual(report["skipped"], 3)

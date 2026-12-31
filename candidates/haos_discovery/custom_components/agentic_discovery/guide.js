@@ -224,6 +224,7 @@ class AgenticGuide extends HTMLElement {
           for (const text of [
             t('Turn on ' + light.value + ' at sunset daily','每天日落開' + light.value),
             t('Turn on ' + light.value + ' at 18:30 on weekdays','平日 18:30 開' + light.value),
+            t('Turn on ' + light.value + ' at 6:30 pm every Monday and Friday','每週一、五晚上六點半開' + light.value),
             t('Turn on ' + light.value + ' at 09:00 tomorrow','明天 09:00 開' + light.value)
           ]) this.button(examples,text,() => { input.value = text; input.focus(); });
         };
@@ -331,16 +332,17 @@ class AgenticGuide extends HTMLElement {
     this.el(box, 'a', t('Open HA editor','開啟 HA 編輯器')).href = '/config/automation/edit/' + id;
     this.back(box);
     this.evidence(this.card(t('Run history','執行紀錄')), {value: state.entity_id});
+    this.replay(this.card(t('Simulate saved schedule','回測已存排程'),
+      t('Uses the saved schedule even if paused. This is separate from actual runs.',
+        '依已存排程試算，包含暫停的規則。實際執行請查閱執行紀錄。')), {rule:state.entity_id,before:config});
     const enabled = state.state === 'on';
     const change = async operation => {
-      const current = this.findRule(id);
-      if (!current || current.entity_id !== state.entity_id || current.state !== state.state ||
-          !this.same(await this.native('callApi', 'GET', path), config) || !(await this.call('list')).supported) {
+      if (operation === 'delete' && !window.confirm(t('Remove only this automation?','只移除這條自動化？'))) return;
+      if (!(await this.call('list')).supported || !await this.currentRule(prior,state.state)) {
         await this.home();
         return t('Changed elsewhere. Review again.', '狀態已變更，請重新核對。');
       }
       if (operation === 'delete') {
-        if (!window.confirm(t('Remove only this automation?','只移除這條自動化？'))) return;
         await this.native('callApi', 'DELETE',path);
       } else {
         await this.native('callService', 'automation', operation, {entity_id:state.entity_id});
@@ -411,9 +413,20 @@ class AgenticGuide extends HTMLElement {
     return days + ' · ' + (plan.when === 'sunset' ? t('Sunset','日落') : this.label(plan.when));
   }
 
-  edit(box, light, prior = null) {
+  editDraft(plan, prior, source) {
     const t = this.t;
-    const device = prior?.plan.device || this.ha.entities[light]?.device_id;
+    this.body.replaceChildren();
+    const form = this.card(t('Edit draft','修改草稿'),this.label(plan.light));
+    this.button(form,t('Cancel edits','取消修改'),() => {
+      this.body.replaceChildren(...source);
+      return t('Changes discarded.', '已取消修改。');
+    });
+    this.edit(form,plan.light,prior,plan);
+  }
+
+  edit(box, light, prior = null, initial = prior?.plan) {
+    const t = this.t;
+    const device = initial?.device || this.ha.entities[light]?.device_id;
     const area = this.area(light);
     const sensors = area ? Object.entries(this.ha.states).filter(([id, s]) =>
       id.startsWith('binary_sensor.') && area === this.area(id) &&
@@ -429,8 +442,8 @@ class AgenticGuide extends HTMLElement {
     const day = this.el(box,'input');
     day.type = 'date';
     day.setAttribute('aria-label', t('Local date','當地日期'));
-    if (prior) {
-      const old = prior.plan;
+    if (initial) {
+      const old = initial;
       if (old.when.includes(':')) {
         trigger.value = old.on_date ? 'once' : 'clock';
         clock.value = old.when;
@@ -449,7 +462,7 @@ class AgenticGuide extends HTMLElement {
       const checkbox = this.el(label,'input');
       checkbox.type = 'checkbox';
       checkbox.value = String(i+1);
-      checkbox.checked = !prior?.plan.week || prior.plan.week.includes(checkbox.value);
+      checkbox.checked = !initial?.week || initial.week.includes(checkbox.value);
       this.el(label,'span',name);
       return checkbox;
     });
@@ -469,6 +482,8 @@ class AgenticGuide extends HTMLElement {
       const r = await this.call('suggest',{light});
       if (!box.isConnected) return;
       pattern.replaceChildren();
+      if (r.status === 'busy') return this.historyBusy();
+      if (r.status === 'unavailable') return t('History unavailable. Try again later.', '目前無法讀取紀錄，請稍後再試。');
       if (r.status === 'empty') {
         pattern.textContent = t('No recorder or light. Use a preset.', '沒有紀錄器或燈具，仍可使用範本。');
         return;
@@ -478,8 +493,13 @@ class AgenticGuide extends HTMLElement {
         ' days. May include automations. A unique interval on 3 or more days is needed.',
         '有開燈紀錄的天數為 ' + r.days + ' 天。最常出現的 15 分鐘時段有 ' + r.matches +
         ' 天，可能包含自動化。需至少 3 天且無並列才建議時段。');
-      if (r.when) this.button(pattern,t('Preview daily at ','試算每天 ') + r.when, () =>
-        this.preview({light,device,when:r.when,on_date:''},prior));
+      if (r.when) this.button(pattern,t('Use suggested time ','套用建議時間 ') + r.when, () => {
+        if (trigger.value !== 'once') trigger.value = 'clock';
+        trigger.onchange();
+        clock.value = r.when;
+        return t('Time filled in. Check the selected date or days before previewing.',
+          '已填入建議時間。請核對日期或星期，再按試算。');
+      });
     });
     this.button(box, t('Preview only','先試算'), () => {
       if (!trigger.value || (!clock.hidden && !clock.value) || (!day.hidden && !day.value)) return t('Pick a date and time.', '請選擇日期與時間。');
@@ -487,6 +507,91 @@ class AgenticGuide extends HTMLElement {
       if (!selection) return t('Choose at least one day.', '請至少選一天。');
       return this.preview({light, device, week:selection === '1234567' ? '' : selection, when: clock.hidden ? trigger.value : clock.value, on_date: day.hidden ? '' : day.value}, prior);
     }, true);
+  }
+
+  async stored(config) {
+    const path = 'config/automation/config/' + config.id;
+    return this.same(await this.native('callApi','GET',path),config);
+  }
+
+  async loaded(state, config) {
+    if (state?.attributes.id !== config.id) return false;
+    try {
+      const active = await this.native('callWS',{type:'automation/config',entity_id:state.entity_id});
+      return this.same(active.config,config);
+    } catch (error) {
+      if (error?.code === 'not_found') return false;
+      throw error;
+    }
+  }
+
+  async currentRule(prior, expected) {
+    const current = this.findRule(prior.config.id);
+    const matches = state => state?.entity_id === prior.entity && state.state === expected;
+    return matches(current) && await this.loaded(current,prior.config) &&
+      await this.stored(prior.config) && matches(this.findRule(prior.config.id));
+  }
+
+  async verifySave(config) {
+    // The native editor acknowledges persistence before HA reloads the automation.
+    // An existing entity may still point at the previous configuration.
+    if (!await this.stored(config)) return false;
+    for (let i=0; i<25; i++) {
+      const state = this.findRule(config.id);
+      if (state?.state === 'on' && await this.loaded(state,config)) return this.stored(config);
+      if (i<24) await this.wait();
+    }
+    return false;
+  }
+
+  historyBusy() {
+    return this.t('A history check is running. Try again when it finishes.',
+      '本機紀錄正在查詢中，請等候完成再試。');
+  }
+
+  replay(box, args) {
+    const t = this.t;
+    const reason = {
+      eligible:t('Would turn on · off for at least 60 seconds','可能開燈 · 已關閉至少 60 秒'),
+      already_on:t('Skip · already on','略過 · 燈已亮'),
+      recent_off:t('Skip · off for less than 60 seconds','略過 · 關燈未滿 60 秒'),
+      unknown:t('Unknown · no reliable light state','未知 · 缺少可信燈具狀態')
+    };
+    const messages = {
+      busy:this.historyBusy(),
+      empty:t('Recorder or history unavailable.', '記錄器或歷史資料無法使用。'),
+      changed:t('Rule or devices changed. Review again.', '規則或裝置有變動，請重新核對。'),
+      no_events:t('No matching event in this period.', '此時段沒有符合排程的事件。'),
+      ambiguous:t('A clock change makes this period uncertain.', '此時段有時鐘調整，無法可靠試算。')
+    };
+    this.el(box,'p',t('Compare the selected light and trigger with local history. No actions will run.',
+      '用選定的燈具與觸發條件比對本機紀錄。回測不執行動作。'));
+    const controls = this.el(box,'div');
+    const result = this.el(box,'div');
+    result.setAttribute('role','status');
+    for (const [period,label] of [['day',t('Replay 24 hours','回測 24 小時')],['week',t('Replay 7 days','回測 7 天')]]) {
+      this.button(controls,label,async () => {
+        const current = async () => !args.rule || await this.stored(args.before);
+        const r = await current() ? await this.call('replay',{...args,period}) : {status:'changed'};
+        if (r.status !== 'changed' && !await current()) r.status = 'changed';
+        result.replaceChildren();
+        this.el(result,'strong',label);
+        if (r.status !== 'estimate') {
+          this.el(result,'p',messages[r.status] || messages.empty);
+          return;
+        }
+        this.el(result,'p',t('Estimated against recorded states only. Would turn on: ' + r.eligible +
+          ', skip: ' + r.skipped + ', unknown: ' + r.unknown,
+          '按記錄狀態估算，不推演後續連鎖反應。可能開燈 ' + r.eligible + ' 次、略過 ' + r.skipped + ' 次、未知 ' + r.unknown + ' 次。'));
+        this.el(result,'p',t('Latest events in HA local time, up to 12','最近 12 筆事件，依 HA 當地時間顯示'));
+        const list = this.el(result,'ol');
+        for (const event of r.events) {
+          const row = this.el(list,'li');
+          this.el(row,'time',event.time.replace('T',' ')).dateTime = event.time;
+          this.el(row,'div',reason[event.reason] || reason.unknown);
+        }
+      });
+    }
   }
 
   async preview(plan, prior = null) {
@@ -509,6 +614,9 @@ class AgenticGuide extends HTMLElement {
     this.body.replaceChildren();
     const box = this.card(t('Simulation · no device calls','試算 · 未操作任何裝置'),
       this.scheduleLabel(plan) + ' → ' + this.label(plan.light));
+    if (source.some(node => node.querySelector?.('[role=log]'))) {
+      this.button(box,t('Edit draft','修改草稿'),() => this.editDraft(plan,prior,source));
+    }
     if (draft.upcoming) {
       this.el(box,'strong',t('Upcoming in HA local time','接下來的時間（HA 當地時間）'));
       const list = this.el(box,'ol');
@@ -531,21 +639,21 @@ class AgenticGuide extends HTMLElement {
     for (const id of others) {
       const row = this.el(box,'p');
       if (draft.shared.includes(id)) {
-        this.el(row,'strong',t('Overlapping schedule. Compare before saving. ', '觸發排程重疊，儲存前請比較。'));
+        const conflict = draft.conflicts[id];
+        const days = conflict.includes('-') ? conflict : [...conflict].map(n=>this.weekNames()[Number(n)-1]).join(' ');
+        this.el(row,'strong',t('Overlapping schedule. Compare before saving. ', '觸發排程重疊，儲存前請比較。') + days + ' · ');
       }
       const nativeId = this.ha.states[id]?.attributes.id;
       this.el(row,'span',id + ' · ' + (draft.activity[id] || '—') + ' ');
       if (nativeId) this.el(row,'a',t('Compare in HA','在 HA 比較')).href =
         '/config/automation/edit/' + encodeURIComponent(nativeId);
     }
-    const estimate = this.el(box, 'p');
-    this.button(box, t('Replay 24 hours of selected devices locally','本機試算所選裝置過去 24 小時'), async () => {
-      const r = await this.call('replay', args);
-      estimate.textContent = r.status !== 'estimate' ?
-        t('Not enough reliable history. No changes.', '歷史資料不足或時間不確定，沒有變更。') :
-        t('Estimated against recorded states only. Would turn on: ' + r.eligible + ', skip: ' + r.skipped + ', unknown: ' + r.unknown,
-          '按記錄狀態估算，不推演後續連鎖反應。可能開燈 ' + r.eligible + ' 次、略過 ' + r.skipped + ' 次、未知 ' + r.unknown + ' 次。');
-    });
+    if (draft.available) {
+      const alternate = {...plan,week:draft.available};
+      this.button(box,t('Review remaining days · ','核對未重疊的日期 · ') + this.scheduleLabel(alternate),
+        () => this.editDraft(alternate,prior,source));
+    }
+    this.replay(box,args);
     const details = this.el(box,'details');
     this.el(details,'summary',t('Native configuration','原生設定'));
     this.el(details,'pre',JSON.stringify(draft.config, null, 2)).style.whiteSpace = 'pre-wrap';
@@ -570,24 +678,24 @@ class AgenticGuide extends HTMLElement {
       }
       const id = prior?.config.id || 'agentic_' + Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
       const path = 'config/automation/config/' + id;
-      if (prior && (!this.same(await this.native('callApi', 'GET',path), prior.config) || this.findRule(id)?.state !== 'on')) {
-        await this.home();
-        await release();
-        return t('Edited elsewhere. Nothing saved.', '設定已被修改，沒有儲存。');
-      }
-      if (Date.now() >= expires) {
-        await release();
-        return expired();
+      let ready = false;
+      try {
+        const current = !prior || await this.currentRule(prior,'on');
+        if (!current) {
+          await this.home();
+          return t('Edited elsewhere. Nothing saved.', '設定已被修改，沒有儲存。');
+        }
+        if (Date.now() >= expires) return expired();
+        ready = true;
+      } finally {
+        if (!ready) await release();
       }
       this.body.replaceChildren();
       await this.native('callApi', 'POST', path, draft.config);
-      const saved = await this.native('callApi', 'GET', path);
-      const verified = this.same(saved, {id, ...draft.config});
-      for (let i = 0; i < 24 && !this.findRule(id); i++) await this.wait();
-      const loaded = this.findRule(id);
-      if (verified && loaded) await release();
+      const verified = await this.verifySave({id,...draft.config});
+      if (verified) await release();
       await this.home();
-      return verified && loaded?.state === 'on' ? t('Saved and enabled.', '已儲存並啟用。') :
+      return verified ? t('Saved and enabled.', '已儲存並啟用。') :
         t('Check the saved rule under Automations before retrying.', '請先在自動化中核對儲存與啟用狀態，切勿重送。');
     }, true);
   }

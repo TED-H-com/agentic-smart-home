@@ -4,6 +4,22 @@
 
 Version numbers follow the discovery integration's `manifest.json` and the GitHub Release. The sidebar App is a separate Preview with its own version.
 
+## 0.16.0 — 2026-12-31
+
+### 從口語排程到七日回測
+
+- 修正 HA 非同步載入期間可能誤報編輯成功的問題。等到實際載入的規則和已存設定一致才回報成功。
+- 「每週一、三、五晚上六點半開玄關燈」可產生草稿。在對話中改時間、日期與星期，試算後再確認。套用用燈分析的建議時間會保留原先指定的日期。
+- 試算列出重疊星期或單次日期。若重疊只涉及每週重複規則，可以先核對剩餘的星期，再重新試算。
+- 草稿和已存規則可回測 24 小時或 7 天。查看全部事件統計和最近 12 筆原因，包含資料不足、已開燈和剛關燈。各分頁共用同一個歷史讀取限制。
+
+### Spoken schedules and seven-day replay
+
+- Verify the loaded and saved configuration before reporting success after an asynchronous HA automation reload.
+- Use explicit weekday lists, Chinese clock expressions or AM and PM in local chat. Edit drafts before saving. Time suggestions keep the selected dates.
+- Review specific overlapping days or dates. For recurring conflicts, try the remaining days without changing existing automations.
+- Replay drafts and saved rules over 24 hours or seven days. Inspect totals and the latest twelve estimates. Concurrent tabs share a single history reader.
+
 ## 0.15.0 — 2026-12-31
 
 ### 平日開燈，週末換個時間

@@ -1,17 +1,17 @@
 {
-  "version": "0.15.0",
+  "version": "0.16.0",
   "files": {
-    "__init__.py": "ef6a470a8b7d8539b98c88155640b6c00a53cc7b6cee76e93d826ab171e8cf30",
+    "__init__.py": "6677b24e4d6c80959c48fd76ef60005d3953144f69dae1f3dc024bcadd3cb9e1",
     "config_flow.py": "6aee2dd0183f8be7c742e7c5ff0acb20df93a3bbb76fb81ac52058e214d87549",
     "conversation.py": "af113f7e2fdef916574b4b311bb5e5e0b53b1176e920de9ed3fe6f972f50c3e7",
     "diagnostics.py": "b4e06a9a1ee1dc05f5a8d534b094ad192e0460081869085023232da331413bcd",
     "explain.py": "8d984b2273a80b442b424a37abe2033336b20e1fb101252788923a14ba9239b9",
-    "guide.js": "cb1b46d24ff239fd8b32c38dd9ae2004bd2c5c9ef7cf8ba22ec47b223b7c78b1",
+    "guide.js": "9fd273c3caa2bbbf25f994fd30713c30a7887fd108bacac529b638102205cfb9",
     "health.py": "592e99ff32728f3bf0d41288b462d95bbfee8c5735d647bcdc363580ca2fc386",
     "intents.py": "1072139da58c1de9b83e1c2e9cab58c7ccf29bb85ce4ed4b4623b518d8d69fa3",
-    "manifest.json": "f0cd18df648e193f5b318f20473a6080595f34f6297e0f8b736c9a14fcdb1cfd",
-    "panel.py": "5482c89f27203b6aced4919541275a1926f5b5285ec84bfda4e0a2934054706e",
-    "recipes.py": "d93f2901dbad13a18ae3b36487d4674e8477d560a5ea4eb6e918bb83be0da1e2",
+    "manifest.json": "aaea4200c0a3cf002185dc96c9002337164ae1c567330b38633727f6a5fbb37e",
+    "panel.py": "14ec6f8301399d303539271ec852cf5c387453b2846f85cb7aa7fdc5aa93e237",
+    "recipes.py": "07eb3f0444302ff515ed026b2aa67633420520523a6dc710f2ea64856c8fdd8b",
     "translations/en.json": "f98f6d481c2b20e6edab629b3662a27c448ac21238fcaaa5119e139c9d584081",
     "translations/zh-Hant.json": "788efe90f0d8170aaa12e50f51f71844d0e2a4734268fe36a8a816d5b56b6b2e"
   }

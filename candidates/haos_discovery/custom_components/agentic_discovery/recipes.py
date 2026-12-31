@@ -1,6 +1,7 @@
 """Small, deterministic light recipes. No services, templates or YAML from users."""
 import json
 import re
+from collections import deque
 from collections.abc import Callable, Iterable
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from typing import Any
@@ -88,20 +89,43 @@ def decode_rule(config: dict[str, Any]) -> tuple[dict[str, str], dict[str, str] 
     return current, previous
 
 
-def replay(states: list[tuple[float, str]], times: list[float]) -> dict[str, int]:
-    """Linear merge of recorded light changes and hypothetical triggers, both chronological."""
-    index = 0
-    counts = {"eligible": 0, "skipped": 0, "unknown": 0}
+def replay(states: Iterable[tuple[float, str]], times: Iterable[float],
+           details: deque[tuple[float, str]] | None = None) -> dict[str, int]:
+    """Merge sorted observations and triggers. Never project simulated actions into history."""
+    changes = iter(states)
+    change = next(changes, None)
+    state = ""
+    changed = 0.0
+    eligible = skipped = unknown = 0
     for instant in times:
-        while index < len(states) and states[index][0] <= instant:
-            index += 1
-        if not index or states[index - 1][1] not in {"on", "off"}:
-            counts["unknown"] += 1
-        elif states[index - 1][1] == "off" and instant - states[index - 1][0] >= 60:
-            counts["eligible"] += 1
+        while change is not None and change[0] <= instant:
+            changed, state = change
+            change = next(changes, None)
+        if state == "off":
+            if instant - changed >= 60:
+                reason = "eligible"
+                eligible += 1
+            else:
+                reason = "recent_off"
+                skipped += 1
+        elif state == "on":
+            reason = "already_on"
+            skipped += 1
         else:
-            counts["skipped"] += 1
-    return counts
+            reason = "unknown"
+            unknown += 1
+        if details is not None:
+            details.append((instant, reason))
+    return {"eligible": eligible, "skipped": skipped, "unknown": unknown}
+
+
+def replay_report(states: Iterable[tuple[float, str]], times: Iterable[float], zone: tzinfo) -> dict[str, Any]:
+    """Count every trigger but keep only the last twelve explanations, newest first."""
+    recent: deque[tuple[float, str]] = deque(maxlen=12)
+    counts = replay(states, times, recent)
+    events = [{"time": datetime.fromtimestamp(stamp, zone).isoformat(timespec="seconds"), "reason": reason}
+              for stamp, reason in reversed(recent)]
+    return {"status": "estimate" if events else "no_events", **counts, "events": events}
 
 
 def pattern(rows: Iterable[tuple[datetime, str]]) -> dict[str, int | str]:
@@ -133,23 +157,77 @@ def utc_instant(day: date, clock: str, zone: tzinfo | None) -> datetime | None:
     return tick
 
 
+# Keep a clock explicit. Bare numbers are not times and no request implies a recurrence.
+ZH_CLOCK = (r"(?:凌晨|早上|上午|中午|下午|晚上)?\s*(?:[0-9]{1,2}:[0-9]{2}|"
+            r"(?:[0-9]{1,2}|[一二兩三四五六七八九十]{1,3})點(?:半|[0-9]{1,2}分)?)")
+EN_CLOCK = r"(?:[0-9]{1,2}(?::[0-9]{2})?\s*[ap]\.?m\.?|[0-9]{1,2}:[0-9]{2})"
+HOURS = {name: i for i, name in enumerate(["一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "十二"], 1)}
+HOURS["兩"] = 2
+
+
+def clock_time(value: str) -> str | None:
+    """Normalize a complete local clock. Reject conflicting day parts rather than shifting days."""
+    if en := re.fullmatch(r"([0-9]{1,2})(?::([0-9]{2}))?\s*([ap])\.?m\.?", value):
+        hour = int(en[1])
+        if not 1 <= hour <= 12:
+            return None
+        hour = hour % 12 + (12 if en[3] == "p" else 0)
+        minute = int(en[2] or 0)
+    else:
+        zh = re.fullmatch(r"(凌晨|早上|上午|中午|下午|晚上)?\s*([0-9]{1,2}|[一二兩三四五六七八九十]{1,3})"
+                          r"(?::([0-9]{2})|點(?:(半)|([0-9]{1,2})分)?)", value)
+        if not zh:
+            return None
+        part = zh[1]
+        hour = int(zh[2]) if zh[2].isdigit() else HOURS.get(zh[2], -1)
+        minute = int(zh[3] or zh[5] or (30 if zh[4] else 0))
+        if part in {"下午", "晚上"} and 1 <= hour <= 11:
+            hour += 12
+        if part == "凌晨" and hour == 12:
+            hour = 0
+        bounds = {"凌晨": (0, 5), "早上": (5, 11), "上午": (0, 11), "中午": (12, 12),
+                  "下午": (12, 18), "晚上": (18, 23)}
+        low, high = bounds.get(part, (0, 23))
+        if not low <= hour <= high:
+            return None
+    return f"{hour:02}:{minute:02}" if minute < 60 else None
+
+
+ZH_DAY = r"[一二三四五六日天]"
+ZH_WEEK = r"每[週周]" + ZH_DAY + r"(?:\s*(?:[、，,和及]\s*[週周]?|[週周]?)" + ZH_DAY + r"){0,6}"
+EN_DAY = r"(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)s?"
+EN_WEEK = r"(?:every )?" + EN_DAY + r"(?:(?:, (?:and )?| and )" + EN_DAY + r"){0,6}"
+
+
+def named_days(value: str) -> str | None:
+    """A weekly recurrence must be explicit. A bare 'Monday' may mean one date."""
+    if value.startswith(("每週", "每周")):
+        days = [str("一二三四五六日".index(d) + 1) for d in re.findall(ZH_DAY, value.replace("天", "日"))]
+    else:
+        names = re.findall(EN_DAY, value)
+        if not value.startswith("every ") and any(not d.endswith("s") for d in names):
+            return None
+        days = [str(DAYS.index(d[:3]) + 1) for d in names]
+    if not days or len(set(days)) != len(days):
+        return None
+    return "".join(sorted(days)) if len(days) < 7 else ""
+
+
 def schedule(text: str, today: date) -> dict[str, str] | None:
     """Match a single explicit request. A result is never authority to save or operate a light."""
     if len(text) > 512:
         return None
     value = " ".join(text.casefold().strip(" 。.").replace("：", ":").split())
     if zh := re.fullmatch(
-        r"(?:請|幫我|試算)?\s*(每天|每日|週末|周末|平日|工作日|今天|今晚|明天|明晚)\s*"
-        r"(?:在)?(日落(?:時)?|[0-9]{1,2}:[0-9]{2})\s*(?:打開|開啟|開)\s*(.{1,180})", value
+        r"(?:請|幫我|試算)?\s*(每天|每日|週末|周末|平日|工作日|今天|今晚|明天|明晚|" + ZH_WEEK + r")\s*"
+        r"(?:在)?(日落(?:時)?|" + ZH_CLOCK + r")\s*(?:打開|開啟|開)\s*(.{1,180})", value
     ):
         repeat, at, name = zh.groups()
     elif en := re.fullmatch(
         r"(?:please |preview )?(?:turn on|switch on) (.{1,180}?) at "
-        r"(sunset|[0-9]{1,2}:[0-9]{2})(?: (?:on )?(weekdays|weekends|daily|every day|today|tomorrow))?", value
+        r"(sunset|" + EN_CLOCK + r") (?:on )?(weekdays|weekends|daily|every day|today|tomorrow|" + EN_WEEK + r")", value
     ):
         name, at, repeat = en.groups()
-        if not repeat:
-            return None
     else:
         return None
     week = ""
@@ -160,14 +238,22 @@ def schedule(text: str, today: date) -> dict[str, str] | None:
         week = "67"
     elif repeat in {"今天", "今晚", "today", "明天", "明晚", "tomorrow"}:
         on_date = (today + timedelta(days=int(repeat in {"明天", "明晚", "tomorrow"}))).isoformat()
+    elif repeat not in {"每天", "每日", "daily", "every day"}:
+        selected = named_days(repeat)
+        if selected is None:
+            return None
+        week = selected
     if at in {"日落", "日落時", "sunset"}:
         if on_date:
             return None
         at = "sunset"
     else:
-        at = at.zfill(5)
-        if not TIME.fullmatch(at) or (repeat in {"今晚", "明晚"} and int(at[:2]) < 12):
+        if repeat in {"今晚", "明晚"} and "點" in at and not at.startswith("晚上"):
+            at = "晚上" + at
+        clock = clock_time(at)
+        if clock is None or (repeat in {"今晚", "明晚"} and int(clock[:2]) < 12):
             return None
+        at = clock
     return {"query": name, "when": at, "week": week, "on_date": on_date}
 
 
@@ -230,3 +316,27 @@ def overlaps(active: dict[str, dict[str, str]]) -> set[str]:
         if weekly_id := weekly.get((light, when, date.fromisoformat(day).isoweekday())):
             matches.update((key, weekly_id))
     return matches
+
+
+def conflict_dates(plan: dict[str, str], candidates: dict[str, dict[str, str]]) -> tuple[dict[str, str], str]:
+    """Return the shared weekdays or exact date and a strictly smaller weekly alternative.
+
+    A one-off conflict never justifies dropping that weekday every week.
+    """
+    days = plan.get("week") or "1234567"
+    free = set(days)
+    shared: dict[str, str] = {}
+    for key, other in candidates.items():
+        if (other["light"] != plan["light"] or other["device"] != plan["device"]
+                or other["when"] != plan["when"]):
+            continue
+        if stamp := plan["on_date"] or other["on_date"]:
+            day = date.fromisoformat(stamp)
+            if (applies(day, plan["on_date"], plan.get("week", ""))
+                    and applies(day, other["on_date"], other.get("week", ""))):
+                shared[key] = stamp
+                free.clear()
+        elif common := set(days).intersection(other.get("week") or "1234567"):
+            shared[key] = "".join(sorted(common))
+            free.difference_update(common)
+    return shared, "".join(sorted(free)) if shared else ""

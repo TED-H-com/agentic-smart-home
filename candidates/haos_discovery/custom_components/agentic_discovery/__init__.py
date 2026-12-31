@@ -146,6 +146,7 @@ class DiscoveryAPI(llm.API):
     attempted: set[str] = field(default_factory=set)
     submitted_devices: set[tuple[str, str]] = field(default_factory=set)
     busy: bool = False
+    reading_history: bool = False
     next_refresh: float = 0
     stopped: asyncio.Event = field(default_factory=asyncio.Event)
     inflight: asyncio.Task[ConfigFlowResult] | None = None
