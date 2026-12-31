@@ -224,6 +224,7 @@ class AgenticGuide extends HTMLElement {
           for (const text of [
             t('Turn on ' + light.value + ' at sunset daily','每天日落開' + light.value),
             t('Turn on ' + light.value + ' at 18:30 on weekdays','平日 18:30 開' + light.value),
+            t('Turn on ' + light.value + ' at 6:30 pm every Monday and Friday','每週一、五晚上六點半開' + light.value),
             t('Turn on ' + light.value + ' at 09:00 tomorrow','明天 09:00 開' + light.value)
           ]) this.button(examples,text,() => { input.value = text; input.focus(); });
         };
@@ -411,9 +412,20 @@ class AgenticGuide extends HTMLElement {
     return days + ' · ' + (plan.when === 'sunset' ? t('Sunset','日落') : this.label(plan.when));
   }
 
-  edit(box, light, prior = null) {
+  editDraft(plan, prior, source) {
     const t = this.t;
-    const device = prior?.plan.device || this.ha.entities[light]?.device_id;
+    this.body.replaceChildren();
+    const form = this.card(t('Edit draft','修改草稿'),this.label(plan.light));
+    this.button(form,t('Cancel edits','取消修改'),() => {
+      this.body.replaceChildren(...source);
+      return t('Changes discarded.', '已取消修改。');
+    });
+    this.edit(form,plan.light,prior,plan);
+  }
+
+  edit(box, light, prior = null, initial = prior?.plan) {
+    const t = this.t;
+    const device = initial?.device || this.ha.entities[light]?.device_id;
     const area = this.area(light);
     const sensors = area ? Object.entries(this.ha.states).filter(([id, s]) =>
       id.startsWith('binary_sensor.') && area === this.area(id) &&
@@ -429,8 +441,8 @@ class AgenticGuide extends HTMLElement {
     const day = this.el(box,'input');
     day.type = 'date';
     day.setAttribute('aria-label', t('Local date','當地日期'));
-    if (prior) {
-      const old = prior.plan;
+    if (initial) {
+      const old = initial;
       if (old.when.includes(':')) {
         trigger.value = old.on_date ? 'once' : 'clock';
         clock.value = old.when;
@@ -449,7 +461,7 @@ class AgenticGuide extends HTMLElement {
       const checkbox = this.el(label,'input');
       checkbox.type = 'checkbox';
       checkbox.value = String(i+1);
-      checkbox.checked = !prior?.plan.week || prior.plan.week.includes(checkbox.value);
+      checkbox.checked = !initial?.week || initial.week.includes(checkbox.value);
       this.el(label,'span',name);
       return checkbox;
     });
@@ -478,8 +490,13 @@ class AgenticGuide extends HTMLElement {
         ' days. May include automations. A unique interval on 3 or more days is needed.',
         '有開燈紀錄的天數為 ' + r.days + ' 天。最常出現的 15 分鐘時段有 ' + r.matches +
         ' 天，可能包含自動化。需至少 3 天且無並列才建議時段。');
-      if (r.when) this.button(pattern,t('Preview daily at ','試算每天 ') + r.when, () =>
-        this.preview({light,device,when:r.when,on_date:''},prior));
+      if (r.when) this.button(pattern,t('Use suggested time ','套用建議時間 ') + r.when, () => {
+        if (trigger.value !== 'once') trigger.value = 'clock';
+        trigger.onchange();
+        clock.value = r.when;
+        return t('Time filled in. Check the selected date or days before previewing.',
+          '已填入建議時間。請核對日期或星期，再按試算。');
+      });
     });
     this.button(box, t('Preview only','先試算'), () => {
       if (!trigger.value || (!clock.hidden && !clock.value) || (!day.hidden && !day.value)) return t('Pick a date and time.', '請選擇日期與時間。');
@@ -509,6 +526,9 @@ class AgenticGuide extends HTMLElement {
     this.body.replaceChildren();
     const box = this.card(t('Simulation · no device calls','試算 · 未操作任何裝置'),
       this.scheduleLabel(plan) + ' → ' + this.label(plan.light));
+    if (source.some(node => node.querySelector?.('[role=log]'))) {
+      this.button(box,t('Edit draft','修改草稿'),() => this.editDraft(plan,prior,source));
+    }
     if (draft.upcoming) {
       this.el(box,'strong',t('Upcoming in HA local time','接下來的時間（HA 當地時間）'));
       const list = this.el(box,'ol');
