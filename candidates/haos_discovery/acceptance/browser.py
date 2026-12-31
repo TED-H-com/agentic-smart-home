@@ -287,9 +287,23 @@ def run():
 
         guide.get_by_role("button", name="Check 7 days", exact=False).click()
         guide.get_by_text("Days with recorded", exact=False).wait_for()
-        guide.get_by_role("combobox", name="Turn on", exact=True).select_option("clock")
-        guide.get_by_label("Local time").fill("18:05")
-        guide.get_by_role("button", name="Preview only").click()
+        light = guide.get_by_role("combobox", name="Light", exact=True).input_value()
+        _, suggestion = ask(f"Turn on {light} at 18:30 on weekdays")
+        assert "Nothing saved" in suggestion, suggestion
+        guide.get_by_role("button", name="Start local chat").click()
+        guide.get_by_role("button", name="Plan a light rule").click()
+        guide.get_by_role("button", name="at 18:30 on weekdays", exact=False).click()
+        assert light in field.input_value()
+        field.press("Enter")
+        guide.get_by_role("button", name="Mon Tue Wed Thu Fri", exact=False).click()
+        guide.get_by_text("Upcoming in HA local time").wait_for()
+        assert guide.locator("ol li").count() == 3
+        assert not rules()
+        guide.get_by_role("button", name="Back without saving").click()
+        field.fill("每天 18:05 開" + light)
+        field.press("Enter")
+        guide.get_by_role("button", name="Daily · 18:05", exact=False).click()
+        print("PASS: native agent draft, English weekday preview, return and Chinese daily request")
         guide.get_by_text("Simulation · no device calls", exact=True).wait_for()
         guide.get_by_role("button", name="Replay 24 hours", exact=False).click()
         guide.get_by_text("Estimated against recorded states", exact=False).wait_for()
@@ -336,10 +350,15 @@ def run():
         assert guide.get_by_label("Local time").input_value() == "18:05"
         guide.get_by_role("combobox", name="Turn on", exact=True).select_option("clock")
         guide.get_by_label("Local time").fill("20:10")
+        guide.get_by_role("button", name="Weekend", exact=True).click()
         guide.get_by_role("button", name="Preview only").click()
         save()
-        assert "20:10" in rules()[0]["attributes"]["friendly_name"]
+        assert "20:10 · sat, sun" in rules()[0]["attributes"]["friendly_name"]
+        assert request("preview", when="20:10", week="67")["status"] == "duplicate"
+        assert request("preview", when="20:10", week="12", device="replaced")["status"] == "changed"
         click_rule()
+        assert guide.get_by_label("Sat", exact=True).is_checked()
+        assert not guide.get_by_label("Mon", exact=True).is_checked()
         guide.get_by_role("button", name="Preview previous version").click()
         save()
         assert "18:05" in rules()[0]["attributes"]["friendly_name"]
