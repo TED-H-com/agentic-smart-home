@@ -31,6 +31,8 @@ jobs:
         run: scripts/check-installer.sh
       - name: Check sidebar syntax
         run: node --check candidates/haos_discovery/custom_components/agentic_discovery/guide.js
+      - name: Test delayed automation reload and external edits
+        run: node --test tests/guide.test.cjs
       - name: Build the HAOS preview container (amd64)
         run: docker build --tag agentic-smart-home:ci agentic_smart_home
       - name: Verify the preview container does not run as root
