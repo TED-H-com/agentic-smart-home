@@ -484,16 +484,31 @@ def run():
         test_id = "agentic_" + "7" * 32
         path = "config/automation/config/" + test_id
         past = request("preview", when="12:00", on_date="2020-01-01")["config"]
+        def wait_loaded(expected):
+            # Native REST writes schedule reload as a background task.
+            deadline = time.monotonic() + 6
+            while True:
+                rows = request("health")["rules"]
+                statuses = [row["status"] for row in rows]
+                if statuses == expected:
+                    return rows
+                assert time.monotonic() < deadline, (statuses, expected)
+                time.sleep(0.1)
+
         post(path, past)
-        assert [row["status"] for row in request("health")["rules"]] == ["expired"]
-        [old] = request("health")["rules"]
+        [old] = wait_loaded(["expired"])
         before = {**past, "id": test_id}
         assert request("replay", rule=old["entity"], before=before) == {"status": "no_events"}
+        guide.get_by_role("button", name="Check status", exact=True).click()
+        click_rule()
         post(path, {**past, "alias": "Changed in HA"})
+        # The UI must reject the stale draft immediately, even before native reload finishes.
+        guide.get_by_role("button", name="Replay 7 days").click()
+        guide.get_by_text("Rule or devices changed. Review again.", exact=True).wait_for()
+        wait_loaded(["external"])
         assert request("replay", rule=old["entity"], before=before) == {"status": "changed"}
-        assert [row["status"] for row in request("health")["rules"]] == ["external"]
         assert http.delete(base + "/api/" + path, headers=headers).ok
-        assert request("health")["rules"] == []
+        wait_loaded([])
         print("PASS: one-time and externally edited native rules distinguished")
         # Onboarding also installs an internet radio catalog. Finish its
         # pending setup on this offline bridge before restarting the lab.
