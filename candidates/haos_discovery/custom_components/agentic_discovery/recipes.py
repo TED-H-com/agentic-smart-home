@@ -1,6 +1,7 @@
 """Small, deterministic light recipes. No services, templates or YAML from users."""
 import json
 import re
+from collections import deque
 from collections.abc import Callable, Iterable
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from typing import Any
@@ -88,20 +89,35 @@ def decode_rule(config: dict[str, Any]) -> tuple[dict[str, str], dict[str, str] 
     return current, previous
 
 
-def replay(states: list[tuple[float, str]], times: list[float]) -> dict[str, int]:
-    """Linear merge of recorded light changes and hypothetical triggers, both chronological."""
+def replay(states: list[tuple[float, str]], times: Iterable[float],
+           details: deque[tuple[float, str]] | None = None) -> dict[str, int]:
+    """Merge sorted observations and triggers. Never project simulated actions into history."""
     index = 0
     counts = {"eligible": 0, "skipped": 0, "unknown": 0}
     for instant in times:
         while index < len(states) and states[index][0] <= instant:
             index += 1
         if not index or states[index - 1][1] not in {"on", "off"}:
-            counts["unknown"] += 1
-        elif states[index - 1][1] == "off" and instant - states[index - 1][0] >= 60:
-            counts["eligible"] += 1
+            reason = "unknown"
+        elif states[index - 1][1] == "on":
+            reason = "already_on"
+        elif instant - states[index - 1][0] < 60:
+            reason = "recent_off"
         else:
-            counts["skipped"] += 1
+            reason = "eligible"
+        counts[reason if reason in counts else "skipped"] += 1
+        if details is not None:
+            details.append((instant, reason))
     return counts
+
+
+def replay_report(states: list[tuple[float, str]], times: Iterable[float], zone: tzinfo) -> dict[str, Any]:
+    """Count every trigger but keep only the last twelve explanations, newest first."""
+    recent: deque[tuple[float, str]] = deque(maxlen=12)
+    counts = replay(states, times, recent)
+    events = [{"time": datetime.fromtimestamp(stamp, zone).isoformat(timespec="seconds"), "reason": reason}
+              for stamp, reason in reversed(recent)]
+    return {"status": "estimate" if events else "no_events", **counts, "events": events}
 
 
 def pattern(rows: Iterable[tuple[datetime, str]]) -> dict[str, int | str]:

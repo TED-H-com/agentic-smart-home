@@ -229,3 +229,34 @@ class SharedDates(unittest.TestCase):
             if shared:
                 self.assertFalse(set(free) & set(shared["b"]))
                 self.assertEqual(set(free + shared["b"]), set(first.get("week", "1234567")))
+
+
+class ReplayDetail(unittest.TestCase):
+    def test_report_does_not_leak_raw_values(self):
+        from datetime import UTC
+
+        rows = [(100, "off"), (180, "on"), (190, "private"), (250, "off")]
+        report = namespace["replay_report"](rows, iter([5, 159.9, 160, 180, 215, 310]), UTC)
+        self.assertEqual([event["reason"] for event in report["events"]],
+                         ["eligible", "unknown", "already_on", "eligible", "recent_off", "unknown"])
+        self.assertEqual([report[key] for key in ("eligible", "skipped", "unknown")], [2, 2, 2])
+        self.assertNotIn("private", str(report))
+        self.assertEqual(namespace["replay_report"](rows, [], UTC)["status"], "no_events")
+
+    def test_rollup_keeps_counts_beyond_visible_rows(self):
+        from datetime import UTC
+
+        report = namespace["replay_report"]([(0, "off")], range(1000), UTC)
+        self.assertEqual(len(report["events"]), 12)
+        self.assertEqual(report["eligible"], 940)
+        self.assertEqual(report["skipped"], 60)
+        self.assertEqual(report["events"][0]["time"], "1970-01-01T00:16:39+00:00")
+
+    def test_fold_keeps_offsets(self):
+        from datetime import UTC, datetime
+        from zoneinfo import ZoneInfo
+
+        times = [datetime(2026, 11, 1, n, 30, tzinfo=UTC).timestamp() for n in (5, 6)]
+        report = namespace["replay_report"]([(0, "off")], times, ZoneInfo("America/New_York"))
+        self.assertEqual([item["time"] for item in report["events"]],
+                         ["2026-11-01T01:30:00-05:00", "2026-11-01T01:30:00-04:00"])
