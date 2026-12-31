@@ -276,7 +276,7 @@ async def guide(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
     elif action == "health":
         from .health import review_rules
 
-        result = {"rules": review_rules(hass, msg.get("language", "").startswith("zh"))}
+        result = {"supported": supported(), "rules": review_rules(hass, msg.get("language", "").startswith("zh"))}
     elif action == "explain":
         result = await api.explain(msg.get("rule", ""), msg.get("language", "").startswith("zh"),
                                    msg.get("period", "recent"))

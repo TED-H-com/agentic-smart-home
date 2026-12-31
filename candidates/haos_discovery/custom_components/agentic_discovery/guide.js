@@ -212,6 +212,7 @@ class AgenticGuide extends HTMLElement {
       next.scrollIntoView({block:'nearest'});
     };
     const shortcuts = () => {
+      this.button(next,t('Check light rules','檢查燈光規則'), () => this.health());
       this.button(next,t('Plan a light rule','安排開燈'),() => {
         next.replaceChildren();
         const lights = this.lights();
@@ -284,8 +285,36 @@ class AgenticGuide extends HTMLElement {
     if (!managed.length) return;
     const card = this.card(t('My light rules','我的燈光規則'), t(
       'Pausing or removing a rule will not change the light now.', '暫停或移除規則不會改變燈具現在的狀態。'));
+    this.button(card,t('Check light rules','檢查燈光規則'), () => this.health(),true);
     for (const s of managed) {
       this.button(card, this.label(s.entity_id) + ' · ' + s.state, () => this.manage(s));
+    }
+  }
+
+  async health() {
+    const t = this.t;
+    const {rules,supported} = await this.call('health',{language:this.ha.language});
+    const issues = rules.filter(r => !['paused','ok'].includes(r.status));
+    const paused = rules.filter(r => r.status === 'paused');
+    const ready = rules.filter(r => r.status === 'ok');
+    this.body.replaceChildren();
+    const box = this.card(t('Light rule check','燈光規則健檢'), t(
+      'Loaded Agentic Home rules only. Checks shared triggers on the same light and days. No changes or device calls.',
+      '只檢查已載入的管家規則。重疊指同一盞燈在同一天有相同的觸發條件。不修改規則或操作裝置。'));
+    this.el(box,'strong',t('Review ' + issues.length + ' · Paused ' + paused.length + ' · Passed ' + ready.length,
+      '需核對 ' + issues.length + ' · 暫停 ' + paused.length + ' · 通過 ' + ready.length));
+    this.button(box,t('Check again','重新檢查'), () => this.health());
+    this.back(box);
+    for (const row of [...issues, ...paused, ...ready]) {
+      const card = this.card(this.label(row.entity), row.detail);
+      if (supported && !['external','unavailable'].includes(row.status)) {
+        this.button(card,t('Inspect rule','查看規則'), () => {
+          const current = this.ha.states[row.entity];
+          if (current?.attributes.id !== row.id) return this.health();
+          return this.manage(current);
+        },true);
+      }
+      this.el(card,'a',t('Open HA editor','開啟 HA 編輯器')).href = '/config/automation/edit/' + encodeURIComponent(row.id);
     }
   }
 
