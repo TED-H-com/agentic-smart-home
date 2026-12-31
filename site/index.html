@@ -38,13 +38,13 @@
 <figcaption><span class="lang-zh" lang="zh-Hant">本機對話可單選。批次示範假設已授權 IPP。本頁不連接住家。</span><span class="lang-en" lang="en">Local chat can select one device. The batch example assumes IPP permission. This page never connects to your home.</span></figcaption>
 </figure></div>
 <section id="guide"><h2><span class="lang-zh" lang="zh-Hant">玄關燈今晚會亮嗎？</span><span class="lang-en" lang="en">Will the entry light turn on tonight?</span></h2>
-<p><span class="lang-zh" lang="zh-Hant">切換平日或週末，套用後按「檢查燈光規則」。本機對話也能問「昨晚玄關燈怎麼沒亮？」，查昨天 18:00 到今天 06:00 前的紀錄。這是本頁的模擬住家，不連線、不存檔，也不操作任何燈具。</span><span class="lang-en" lang="en">Choose days, apply the rule and check for overlaps. Local chat also understands “Why didn’t light.entry turn on last night?” for runs from 18:00 to before 06:00. This demo uses a simulated home. No connection, saved data or device calls.</span></p>
+<p><span class="lang-zh" lang="zh-Hant">按「先試算」再回測 7 天，看看哪幾天會開燈。本機對話也能問「昨晚玄關燈怎麼沒亮？」，查昨天 18:00 到今天 06:00 前的紀錄。這是本頁的模擬住家，不連線、不存檔，也不操作任何燈具。</span><span class="lang-en" lang="en">Preview a rule and replay seven days to see when the light would turn on. Local chat also understands “Why didn’t light.entry turn on last night?” for runs from 18:00 to before 06:00. This demo uses a simulated home. No connection, saved data or device calls.</span></p>
 <div class="architecture">
 <div class="system"><h3><span class="lang-zh" lang="zh-Hant">01　選一盞燈</span><span class="lang-en" lang="en">01　Choose a light</span></h3>
 <div class="switcher" id="room"><button class="button" type="button" data-step="entry"><span class="lang-zh" lang="zh-Hant">玄關 · A014</span><span class="lang-en" lang="en">Entry · A014</span></button><button class="button" type="button" data-step="study"><span class="lang-zh" lang="zh-Hant">書房 · B327</span><span class="lang-en" lang="en">Study · B327</span></button></div>
 <p><span class="lang-zh" lang="zh-Hant">週六日落是 18:10。選擇每週哪幾天開燈。</span><span class="lang-en" lang="en">Sunset is at 18:10 this Saturday. Choose the days the rule should run.</span></p>
 <div class="switcher"><button class="button" type="button" data-step="daily"><span class="lang-zh" lang="zh-Hant">每天</span><span class="lang-en" lang="en">Daily</span></button><button class="button" type="button" data-step="weekdays"><span class="lang-zh" lang="zh-Hant">週一到五</span><span class="lang-en" lang="en">Mon–Fri</span></button><button class="button" type="button" data-step="weekend"><span class="lang-zh" lang="zh-Hant">週末</span><span class="lang-en" lang="en">Weekend</span></button></div>
-<p><span class="lang-zh" lang="zh-Hant">燈須連續關閉滿 60 秒。也能在本機對話輸入「平日日落開玄關燈」，先看試算再決定是否儲存。</span><span class="lang-en" lang="en">The light must be off for 60 seconds. Try “Turn on light.entry at sunset on weekdays” in local chat to preview before saving.</span></p>
+<p><span class="lang-zh" lang="zh-Hant">燈須連續關閉滿 60 秒。也能在本機對話輸入「每週一、三、五晚上六點半開玄關燈」，先看試算再決定是否儲存。</span><span class="lang-en" lang="en">The light must be off for 60 seconds. Try “Turn on light.entry at 6:30 pm every Monday and Friday” in local chat to preview before saving.</span></p>
 <div class="actions"><button class="button" type="button" data-step="preview"><span class="lang-zh" lang="zh-Hant">先試算</span><span class="lang-en" lang="en">Preview rule</span></button><button class="button" type="button" data-step="reset"><span class="lang-zh" lang="zh-Hant">重設示範</span><span class="lang-en" lang="en">Reset demo</span></button></div></div>
 <div class="system"><h3><span class="lang-zh" lang="zh-Hant">02　核對與管理</span><span class="lang-en" lang="en">02　Review and manage</span></h3>
 <div role="status">
@@ -55,6 +55,7 @@
 <p data-state="overlap" hidden><span class="lang-zh" lang="zh-Hant">健檢找到另一條週末日落開同一盞燈的範例規則。請比較兩條規則再決定是否暫停。</span><span class="lang-en" lang="en">The check found another sample rule for the same light at sunset on weekends. Compare both before pausing either.</span></p>
 <p data-state="clear" hidden><span class="lang-zh" lang="zh-Hant">健檢通過。既有的週末日落規則和這條平日規則沒有重疊。</span><span class="lang-en" lang="en">Checks passed. The existing weekend sunset rule has no days in common with this weekday rule.</span></p>
 <p data-state="sleeping" hidden><span class="lang-zh" lang="zh-Hant">健檢已略過暫停的規則。</span><span class="lang-en" lang="en">The check skipped this paused rule.</span></p>
+<p data-state="conflict" hidden><span class="lang-zh" lang="zh-Hant">已有規則涵蓋週末日落。可保留未重疊的週一至五，再試算一次。</span><span class="lang-en" lang="en">An existing rule covers weekend sunsets. Keep Monday to Friday to avoid that overlap.</span></p>
 <p data-state="ready" hidden><span class="lang-zh" lang="zh-Hant">先看條件與可能結果，再決定是否套用。</span><span class="lang-en" lang="en">Check the conditions and outcome before applying.</span></p>
 <p data-state="blocked" hidden><span class="lang-zh" lang="zh-Hant">試算會略過。剛關燈 20 秒，仍在保護期間。</span><span class="lang-en" lang="en">Would skip. Only 20 seconds have elapsed since switch-off.</span></p>
 <p data-state="pass" hidden><span class="lang-zh" lang="zh-Hant">試算會開燈。已關閉 20 分鐘，符合條件。</span><span class="lang-en" lang="en">Would turn on. The light has been off for 20 minutes.</span></p>
@@ -62,12 +63,20 @@
 <p data-state="paused" hidden><span class="lang-zh" lang="zh-Hant">已暫停。燈具狀態維持原樣。</span><span class="lang-en" lang="en">Paused. The light stays as it was.</span></p>
 <p data-state="condition" hidden><span class="lang-zh" lang="zh-Hant">18:10 · 日落已觸發，關閉滿 60 秒的條件未成立，沒有送出動作。</span><span class="lang-en" lang="en">18:10 · Sunset triggered. The 60-second condition failed. No action was sent.</span></p>
 <p data-state="finished" hidden><span class="lang-zh" lang="zh-Hant">18:10 · 範例流程已結束。實際住家仍需核對燈具回報。</span><span class="lang-en" lang="en">18:10 · Sample run finished. In a real home, check the light response separately.</span></p>
+<div data-state="history" hidden>
+<strong><span class="lang-zh" lang="zh-Hant">過去七天的日落 · 模擬紀錄</span><span class="lang-en" lang="en">Seven recent sunsets · Sample history</span></strong>
+<p data-totals></p>
+<ul data-events></ul>
+</div>
 </div><div class="actions">
+<button class="button" type="button" data-step="replay" hidden><span class="lang-zh" lang="zh-Hant">回測 7 天</span><span class="lang-en" lang="en">Replay 7 days</span></button>
+<button class="button" type="button" data-step="narrow" hidden><span class="lang-zh" lang="zh-Hant">只保留週一至五</span><span class="lang-en" lang="en">Keep Mon–Fri</span></button>
+
 <button class="button" type="button" data-step="save" hidden><span class="lang-zh" lang="zh-Hant">套用至示範</span><span class="lang-en" lang="en">Apply to demo</span></button><button class="button" type="button" data-step="why" hidden><span class="lang-zh" lang="zh-Hant">查看執行原因</span><span class="lang-en" lang="en">Explain run</span></button>
 <button class="button" type="button" data-step="check" hidden><span class="lang-zh" lang="zh-Hant">檢查燈光規則</span><span class="lang-en" lang="en">Check light rules</span></button>
 <button class="button" type="button" data-step="pause" hidden><span class="lang-zh" lang="zh-Hant">暫停</span><span class="lang-en" lang="en">Pause</span></button><button class="button" type="button" data-step="resume" hidden><span class="lang-zh" lang="zh-Hant">繼續</span><span class="lang-en" lang="en">Resume</span></button>
 <button class="button" type="button" data-step="remove" hidden><span class="lang-zh" lang="zh-Hant">移除範例規則</span><span class="lang-en" lang="en">Remove sample</span></button></div>
-<small><span class="lang-zh" lang="zh-Hant">在 HA 可選擇本機回測 24 小時、分析七天開燈時段，並還原上一版規則。</span><span class="lang-en" lang="en">In HA, opt into a 24-hour replay or seven-day time analysis, and restore the previous rule version.</span></small></div>
+<small><span class="lang-zh" lang="zh-Hant">在 HA 可回測草稿或已存規則，查看 24 小時或 7 天內最近 12 筆事件。</span><span class="lang-en" lang="en">In HA, replay drafts and saved rules over 24 hours or 7 days and review the latest 12 events.</span></small></div>
 </div></section>
 <section id="workflow"><h2><span class="lang-zh" lang="zh-Hant">從原生探索到載入結果</span><span class="lang-en" lang="en">From discovery to setup</span></h2><ol class="sequence">
 <li><strong><span class="lang-zh" lang="zh-Hant">探索</span><span class="lang-en" lang="en">Discover</span></strong><small><span class="lang-zh" lang="zh-Hant">讀取 HA 流程，或主動查詢 mDNS。</span><span class="lang-en" lang="en">Read HA flows or request an mDNS refresh.</span></small></li>
