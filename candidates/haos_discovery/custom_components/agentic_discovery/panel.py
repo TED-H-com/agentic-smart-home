@@ -281,9 +281,9 @@ async def backtest(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
         # Include a minute of context so a state synthesized at the left
         # boundary can still satisfy the native 60-second off condition.
         data = history.get_significant_states(hass, start - timedelta(seconds=60), end, ids, no_attributes=True)
-        rows = [(s.last_changed.timestamp(), s.state) for s in data.get(light, ()) if not isinstance(s, dict)]
-        if not rows or (motion and not data.get(when)):
+        if not data.get(light) or (motion and not data.get(when)):
             return {"status": "empty"}
+        rows = ((s.last_changed.timestamp(), s.state) for s in data[light] if not isinstance(s, dict))
 
         def transitions() -> Iterator[float]:
             last = None

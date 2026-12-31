@@ -89,29 +89,37 @@ def decode_rule(config: dict[str, Any]) -> tuple[dict[str, str], dict[str, str] 
     return current, previous
 
 
-def replay(states: list[tuple[float, str]], times: Iterable[float],
+def replay(states: Iterable[tuple[float, str]], times: Iterable[float],
            details: deque[tuple[float, str]] | None = None) -> dict[str, int]:
     """Merge sorted observations and triggers. Never project simulated actions into history."""
-    index = 0
-    counts = {"eligible": 0, "skipped": 0, "unknown": 0}
+    changes = iter(states)
+    change = next(changes, None)
+    state = ""
+    changed = 0.0
+    eligible = skipped = unknown = 0
     for instant in times:
-        while index < len(states) and states[index][0] <= instant:
-            index += 1
-        if not index or states[index - 1][1] not in {"on", "off"}:
-            reason = "unknown"
-        elif states[index - 1][1] == "on":
+        while change is not None and change[0] <= instant:
+            changed, state = change
+            change = next(changes, None)
+        if state == "off":
+            if instant - changed >= 60:
+                reason = "eligible"
+                eligible += 1
+            else:
+                reason = "recent_off"
+                skipped += 1
+        elif state == "on":
             reason = "already_on"
-        elif instant - states[index - 1][0] < 60:
-            reason = "recent_off"
+            skipped += 1
         else:
-            reason = "eligible"
-        counts[reason if reason in counts else "skipped"] += 1
+            reason = "unknown"
+            unknown += 1
         if details is not None:
             details.append((instant, reason))
-    return counts
+    return {"eligible": eligible, "skipped": skipped, "unknown": unknown}
 
 
-def replay_report(states: list[tuple[float, str]], times: Iterable[float], zone: tzinfo) -> dict[str, Any]:
+def replay_report(states: Iterable[tuple[float, str]], times: Iterable[float], zone: tzinfo) -> dict[str, Any]:
     """Count every trigger but keep only the last twelve explanations, newest first."""
     recent: deque[tuple[float, str]] = deque(maxlen=12)
     counts = replay(states, times, recent)

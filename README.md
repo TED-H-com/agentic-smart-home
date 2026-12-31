@@ -124,6 +124,7 @@ HA 原生探索與 mDNS → 待設定流程 → 管理員與類別授權
 
 | 本機量測 | 原始中位數 | 目前中位數 |
 | --- | ---: | ---: |
+| 回測運算，8,064 筆模擬狀態、9,915 次觸發，0.15.0 與 0.16.0 各 31 次，不含資料庫 | 2.736 ms | 1.706 ms |
 | 512 筆模擬探索，送出前單筆重查（全量比對與指定目標），Core 2026.12.4 各 21 次 | 3.067 ms | 0.300 ms |
 | 512 筆模擬探索流程產生設定表單，31 次 | 13.946 ms | 7.035 ms |
 | 側邊欄 App（Preview）：另一條連線停滯 250 ms 時，回環介面 GET /healthz，7 次 | 253.488 ms | 1.583 ms |
@@ -235,6 +236,8 @@ Preview: compatible agents can enable the tool API named “Agentic Home Discove
 A discovery that someone opened in Home Assistant is never added automatically. Core keeps an opened discovery pending, even after its device goes offline. The local agent, the settings dialog and the Preview tool do not submit it and count it as manual. The local agent says how many approved discoveries are in this state. Finish or ignore them in Settings → Devices & services.
 
 ### Verification
+
+With 8,064 simulated state rows and 9,915 triggers, the local replay calculation took a median 2.736 ms in 0.15.0 and 1.706 ms in 0.16.0 over 31 alternating runs each. Totals matched. These timings exclude database reads.
 
 On Core 2026.12.4 checking one target among 512 simulated discoveries took a median 3.067 ms with a full scan and 0.300 ms with a focused lookup in 21 local samples per method. This excludes network and device time. Chromium exercises the sidebar lifecycle, a condition-blocked run, approval expiry and the native editor integration.
 

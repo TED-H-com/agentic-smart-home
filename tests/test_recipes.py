@@ -260,3 +260,12 @@ class ReplayDetail(unittest.TestCase):
         report = namespace["replay_report"]([(0, "off")], times, ZoneInfo("America/New_York"))
         self.assertEqual([item["time"] for item in report["events"]],
                          ["2026-11-01T01:30:00-05:00", "2026-11-01T01:30:00-04:00"])
+
+    def test_single_pass_and_equal_time_updates(self):
+        from datetime import UTC
+
+        rows = iter([(10, "off"), (70, "on"), (70, "off"), (130, "unknown"), (140, "off")])
+        report = namespace["replay_report"](rows, iter([10, 70, 129, 130, 200]), UTC)
+        self.assertEqual([row["reason"] for row in report["events"]],
+                         ["eligible", "unknown", "recent_off", "recent_off", "recent_off"])
+        self.assertEqual(report["skipped"], 3)
