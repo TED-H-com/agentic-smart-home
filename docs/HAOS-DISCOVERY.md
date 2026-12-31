@@ -23,7 +23,7 @@
 ### 從一句話到每週排程
 
 1. 在 **開始本機對話 → 安排開燈** 選燈，輸入「每週一、三、五晚上六點半開玄關燈」「週末日落開玄關燈」或「明天 09:00 開 light.entry」。換成家中實際名稱或 ID。同名時請核對 ID。單次排程需固定時刻。獨立 Assist 會提示如何操作，試算和儲存請用側邊欄。
-2. 按 **修改草稿** 可調整時間、日期與星期，再次試算。取消修改可返回對話。平日為週一到五，含國定假日。試算依 HA 當地時間列出未來 22 天內最多三次預計時間，單次則顯示指定日期。感測器無法預報。超過 90 秒需重新試算。
+2. 按 **修改草稿** 可調整時間、日期與星期，再次試算。取消修改可返回對話。平日為週一到五，含國定假日。試算依 HA 當地時間列出未來 22 天內最多三次預計時間，單次則顯示指定日期。感測器無法預報。超過 90 秒需重新試算。存檔後會比對 HA 已儲存和實際載入的設定，兩者一致且規則已啟用才回報成功。若未能確認，請先到原生自動化頁查看，避免重送。
 3. 若相同燈具的觸發條件重疊，先看重疊的是星期幾或哪個單次日期。只有週期規則撞期且還有其他可用日期時，才會提供 **核對未重疊的日期**。核對新草稿並重新試算，原規則維持不變。
 4. 在草稿或已存規則按 **回測 24 小時** 或 **回測 7 天**。依選定燈具和觸發來源在 HA 的本機紀錄估算，包含暫停規則。會統計全部符合排程的事件，列出最近 12 筆時間和原因。燈已亮或關閉未滿 60 秒就略過，缺資料標為未知。日期在未來時沒有過去事件可比對。回測不會開燈。要看實際執行，請開啟執行紀錄。
 5. 點 **檢查燈光規則** 或在本機詢問同一句。健檢只讀取已載入的管家規則，將暫停項分開，標出排程重疊、燈具身分不符、感測器或房間異常與已過期的單次規則。點 **查看規則** 核對。外部修改過的規則請開啟 HA 編輯器。健檢不會自動修復或暫停規則。
@@ -143,7 +143,7 @@ In **Agentic Home → Start local chat**, click List devices, select a number an
 #### From a sentence to a weekly schedule
 
 1. Open **Start local chat → Plan a light rule**. Try “Turn on light.entry at 6:30 pm every Monday and Friday”, “Turn on light.entry at sunset on weekends” or “Turn on light.entry at 09:00 tomorrow”. Use an actual name or ID and check IDs for namesakes. One-off dates require a fixed time. Standalone Assist gives guidance. Use the sidebar to preview and save.
-2. Choose **Edit draft** to change the time, date or days. Cancel edits to return to the conversation. Weekdays include public holidays from Monday through Friday. Preview lists up to three times over 22 days in HA local time or the selected one-off date. Sensor activity cannot be forecast. Preview again after 90 seconds.
+2. Choose **Edit draft** to change the time, date or days. Cancel edits to return to the conversation. Weekdays include public holidays from Monday through Friday. Preview lists up to three times over 22 days in HA local time or the selected one-off date. Sensor activity cannot be forecast. Preview again after 90 seconds. After saving, the sidebar checks that the stored and loaded configurations match and the rule is enabled. If the result is uncertain, check Automations before retrying.
 3. Check warnings for the exact shared weekdays or one-off date. **Review remaining days** opens a smaller draft only when all conflicts repeat weekly and there are days left. Preview it before saving. Existing rules stay intact.
 4. Choose **Replay 24 hours** or **Replay 7 days** on a draft or saved rule, including paused rules. HA uses local history for the selected light and trigger. See totals for all matching events and reasons for the latest twelve. An already lit or recently switched off light would be skipped. Missing observations are unknown. Future one-time dates have no historical events. Replay never switches on a light. See run history for actual activity.
 5. Open **Check light rules** or ask the local agent the same question. This read-only check covers loaded Agentic Home rules. It separates paused rules and flags overlapping days for the same light and trigger, changed lights, sensor or area problems and expired dates. Choose **Inspect rule** to review. Use the HA editor for external changes. The check never pauses or repairs rules.
