@@ -326,6 +326,10 @@ def run():
         guide.get_by_text("Simulation · no device calls", exact=True).wait_for()
         guide.get_by_role("button", name="Replay 24 hours", exact=False).click()
         guide.get_by_text("Estimated against recorded states", exact=False).wait_for()
+        assert guide.locator("li time").count() == 1
+        guide.get_by_role("button", name="Replay 7 days").click()
+        page.locator("agentic-home-guide[aria-busy=false]").wait_for()
+        assert 6 <= guide.locator("li time").count() <= 8
         assert not rules()
         guide.get_by_role("button", name="Save and enable in HA").click()
         page.locator("agentic-home-guide[aria-busy=false]").wait_for()
@@ -338,6 +342,9 @@ def run():
         def request(action, **args):
             return call({"type": "agentic_discovery/guide", "action": action, "light": light, **args})
 
+        assert request("replay", when="08:15", period="month") == {"status": "invalid"}
+        assert request("replay", when="08:15", on_date="2020-01-01", period="week") == {"status": "no_events"}
+        assert request("replay", rule=rule["entity_id"], before={}) == {"status": "changed"}
         assert request("preview", when="18:05").get("status") == "duplicate"
         assert request("reserve", when="18:06", on_date="2020-01-01")["status"] == "expired"
         lease = request("reserve", when="19:07")["ticket"]
@@ -376,6 +383,11 @@ def run():
             assert guide.locator("#message").inner_text() == "Saved and enabled."
 
         click_rule()
+        guide.get_by_role("button", name="Replay 7 days").click()
+        guide.get_by_text("Estimated against recorded states", exact=False).wait_for()
+        assert 6 <= guide.locator("li time").count() <= 8
+        assert len(rules()) == 1 and rules()[0]["state"] == "on"
+        print("PASS: draft and saved weekly replay, timestamps, invalid period and stale config")
         assert guide.get_by_label("Local time").input_value() == "18:05"
         guide.get_by_role("combobox", name="Turn on", exact=True).select_option("clock")
         guide.get_by_label("Local time").fill("20:10")
@@ -474,7 +486,11 @@ def run():
         past = request("preview", when="12:00", on_date="2020-01-01")["config"]
         post(path, past)
         assert [row["status"] for row in request("health")["rules"]] == ["expired"]
+        [old] = request("health")["rules"]
+        before = {**past, "id": test_id}
+        assert request("replay", rule=old["entity"], before=before) == {"status": "no_events"}
         post(path, {**past, "alias": "Changed in HA"})
+        assert request("replay", rule=old["entity"], before=before) == {"status": "changed"}
         assert [row["status"] for row in request("health")["rules"]] == ["external"]
         assert http.delete(base + "/api/" + path, headers=headers).ok
         assert request("health")["rules"] == []
