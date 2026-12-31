@@ -392,6 +392,33 @@ def run():
         assert len(rules()) == 1
         guide.get_by_role("button", name="Check status").click()
         page.locator("agentic-home-guide[aria-busy=false]").wait_for()
+        [healthy] = request("health")["rules"]
+        assert healthy["status"] == "ok" and set(healthy) == {"entity", "id", "status", "detail"}, healthy
+        assert "檢查通過" in request("health", language="zh-Hant")["rules"][0]["detail"]
+        guide.get_by_role("combobox", name="Light", exact=True).select_option(light)
+        guide.get_by_role("combobox", name="Turn on", exact=True).select_option("clock")
+        guide.get_by_label("Local time").fill("18:05")
+        guide.get_by_role("button", name="Weekend", exact=True).click()
+        guide.get_by_role("button", name="Preview only").click()
+        save()
+        assert len(rules()) == 2
+        guide.get_by_role("button", name="Check light rules").click()
+        guide.get_by_text("Review 2 · Paused 0 · Passed 0").wait_for()
+        assert len(guide.get_by_role("link", name="Open HA editor").all()) == 2
+        for phrase in ("check light rules", "檢查燈光規則"):
+            _, report = ask(phrase)
+            assert "Review 2." in report and "Same trigger" in report, report
+        guide.get_by_role("button", name="Inspect rule").first.click()
+        guide.get_by_role("button", name="Pause", exact=True).click()
+        guide.get_by_text("Change verified.", exact=True).wait_for()
+        guide.get_by_role("button", name="Check light rules").click()
+        guide.get_by_text("Review 0 · Paused 1 · Passed 1").wait_for()
+        guide.get_by_role("button", name="Inspect rule").first.click()
+        page.once("dialog", lambda dialog: dialog.accept())
+        guide.get_by_role("button", name="Remove rule").click()
+        guide.get_by_text("Change verified.", exact=True).wait_for()
+        assert len(rules()) == 1 and rules()[0]["state"] == "on"
+        print("PASS: native rule overlap found in panel and Assist and cleared by pausing one")
         for label, expected in (("Pause", "off"), ("Resume", "on")):
             click_rule()
             guide.get_by_role("button", name=label, exact=True).click()
@@ -402,7 +429,18 @@ def run():
         guide.get_by_role("button", name="Remove rule").click()
         guide.get_by_text("Change verified.", exact=True).wait_for()
         assert not rules() and not errors, errors
+        assert request("health")["rules"] == []
         print("PASS: edited, restored, paused, resumed and removed the native rule")
+        test_id = "agentic_" + "7" * 32
+        path = "config/automation/config/" + test_id
+        past = request("preview", when="12:00", on_date="2020-01-01")["config"]
+        post(path, past)
+        assert [row["status"] for row in request("health")["rules"]] == ["expired"]
+        post(path, {**past, "alias": "Changed in HA"})
+        assert [row["status"] for row in request("health")["rules"]] == ["external"]
+        assert http.delete(base + "/api/" + path, headers=headers).ok
+        assert request("health")["rules"] == []
+        print("PASS: one-time and externally edited native rules distinguished")
         # Onboarding also installs an internet radio catalog. Finish its
         # pending setup on this offline bridge before restarting the lab.
         radio_url = base + "/api/config/config_entries/entry?domain=radio_browser"
