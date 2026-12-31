@@ -169,23 +169,41 @@ def clock_time(value: str) -> str | None:
     return f"{hour:02}:{minute:02}" if minute < 60 else None
 
 
+ZH_DAY = r"[一二三四五六日天]"
+ZH_WEEK = r"每[週周]" + ZH_DAY + r"(?:\s*(?:[、，,和及]\s*[週周]?|[週周]?)" + ZH_DAY + r"){0,6}"
+EN_DAY = r"(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)s?"
+EN_WEEK = r"(?:every )?" + EN_DAY + r"(?:(?:, (?:and )?| and )" + EN_DAY + r"){0,6}"
+
+
+def named_days(value: str) -> str | None:
+    """A weekly recurrence must be explicit. A bare 'Monday' may mean one date."""
+    if value.startswith(("每週", "每周")):
+        days = [str("一二三四五六日".index(d) + 1) for d in re.findall(ZH_DAY, value.replace("天", "日"))]
+    else:
+        names = re.findall(EN_DAY, value)
+        if not value.startswith("every ") and any(not d.endswith("s") for d in names):
+            return None
+        days = [str(DAYS.index(d[:3]) + 1) for d in names]
+    if not days or len(set(days)) != len(days):
+        return None
+    return "".join(sorted(days)) if len(days) < 7 else ""
+
+
 def schedule(text: str, today: date) -> dict[str, str] | None:
     """Match a single explicit request. A result is never authority to save or operate a light."""
     if len(text) > 512:
         return None
     value = " ".join(text.casefold().strip(" 。.").replace("：", ":").split())
     if zh := re.fullmatch(
-        r"(?:請|幫我|試算)?\s*(每天|每日|週末|周末|平日|工作日|今天|今晚|明天|明晚)\s*"
+        r"(?:請|幫我|試算)?\s*(每天|每日|週末|周末|平日|工作日|今天|今晚|明天|明晚|" + ZH_WEEK + r")\s*"
         r"(?:在)?(日落(?:時)?|" + ZH_CLOCK + r")\s*(?:打開|開啟|開)\s*(.{1,180})", value
     ):
         repeat, at, name = zh.groups()
     elif en := re.fullmatch(
         r"(?:please |preview )?(?:turn on|switch on) (.{1,180}?) at "
-        r"(sunset|" + EN_CLOCK + r")(?: (?:on )?(weekdays|weekends|daily|every day|today|tomorrow))?", value
+        r"(sunset|" + EN_CLOCK + r") (?:on )?(weekdays|weekends|daily|every day|today|tomorrow|" + EN_WEEK + r")", value
     ):
         name, at, repeat = en.groups()
-        if not repeat:
-            return None
     else:
         return None
     week = ""
@@ -196,11 +214,18 @@ def schedule(text: str, today: date) -> dict[str, str] | None:
         week = "67"
     elif repeat in {"今天", "今晚", "today", "明天", "明晚", "tomorrow"}:
         on_date = (today + timedelta(days=int(repeat in {"明天", "明晚", "tomorrow"}))).isoformat()
+    elif repeat not in {"每天", "每日", "daily", "every day"}:
+        selected = named_days(repeat)
+        if selected is None:
+            return None
+        week = selected
     if at in {"日落", "日落時", "sunset"}:
         if on_date:
             return None
         at = "sunset"
     else:
+        if repeat in {"今晚", "明晚"} and "點" in at and not at.startswith("晚上"):
+            at = "晚上" + at
         clock = clock_time(at)
         if clock is None or (repeat in {"今晚", "明晚"} and int(clock[:2]) < 12):
             return None

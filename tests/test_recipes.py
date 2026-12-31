@@ -170,3 +170,29 @@ class SpokenTime(unittest.TestCase):
                      "每天11點80分開燈", "每天晚上3:30開燈", "明天不開燈", "晚上七點開燈",
                      "turn on lamp at 0pm daily", "turn on lamp at 13:00 PM daily", "turn on lamp at 7 daily"):
             self.assertIsNone(namespace["schedule"](text, date(2026, 12, 31)), text)
+
+    def test_recurring_weekday_lists(self):
+        from datetime import date
+
+        for text, days in {
+            "每週一、三、五晚上六點半開玄關燈": "135",
+            "每周五和周一 19:05 開 light.entry": "15",
+            "每週六日早上八點開玄關燈": "67",
+            "每週一二三四五六日 17:00 開玄關燈": "",
+            "turn on entry at 6:30pm every Wednesday and Monday": "13",
+            "turn on entry at 18:00 on Mondays, Thursdays, and Saturdays": "146",
+            "Turn on study at sunset on Sundays": "7",
+        }.items():
+            result = namespace["schedule"](text, date(2027, 1, 1))
+            self.assertEqual(result["week"], days, text)
+            self.assertEqual(result["on_date"], "")
+        self.assertEqual(namespace["schedule"]("明晚六點半開玄關燈", date(2026, 12, 31)),
+                         {"query": "玄關燈", "when": "18:30", "on_date": "2027-01-01", "week": ""})
+
+    def test_incomplete_weekdays_do_not_become_daily(self):
+        from datetime import date
+
+        for text in ("週一六點開燈", "每週一、一日落開燈", "每週一、日落開燈", "明晚早上六點開燈",
+                     "turn on lamp at 7pm on Monday", "turn on lamp at sunset every Friday and Friday",
+                     "turn on lamp at 6pm on Tuesdays except holidays"):
+            self.assertIsNone(namespace["schedule"](text, date(2026, 12, 31)), text)
