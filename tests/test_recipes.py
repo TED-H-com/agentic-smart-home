@@ -120,3 +120,27 @@ class Recipes(unittest.TestCase):
         rows = [(100, "off"), (200, "on"), (210, "unavailable"), (225, "off")]
         self.assertEqual(namespace["replay"](rows, [10, 159, 160, 200, 220, 225, 285]),
                          {"eligible": 2, "skipped": 3, "unknown": 2})
+
+
+class Overlap(unittest.TestCase):
+    def test_weekday_intersection(self):
+        plans = {days: recipe("light.porch", "sunset", week=days) for days in ("12345", "145", "67", "4")}
+        plans["other"] = recipe("light.porch", "19:20")
+        plans["hall"] = recipe("light.hall", "sunset")
+        self.assertEqual(namespace["overlaps"](plans), {"12345", "145", "4"})
+        plans["every"] = recipe("light.porch", "sunset")
+        self.assertEqual(namespace["overlaps"](plans), {"12345", "145", "4", "67", "every"})
+
+    def test_dates_match_only_exact_day_or_weekly(self):
+        dates = {day: recipe("light.porch", "18:00", day)
+                 for day in ("2027-01-04", "2027-01-11", "2027-01-12")}
+        self.assertFalse(namespace["overlaps"](dates))
+        dates["copy"] = dates["2027-01-04"]
+        self.assertEqual(namespace["overlaps"](dates), {"copy", "2027-01-04"})
+        dates["mon"] = recipe("light.porch", "18:00", week="1")
+        self.assertEqual(namespace["overlaps"](dates), {"copy", "2027-01-04", "2027-01-11", "mon"})
+
+    def test_motion_must_share_sensor_and_day(self):
+        plans = {day: recipe("light.porch", "binary_sensor.pir", week=day) for day in ("1", "12", "3")}
+        plans["other"] = recipe("light.porch", "binary_sensor.second")
+        self.assertEqual(namespace["overlaps"](plans), {"1", "12"})

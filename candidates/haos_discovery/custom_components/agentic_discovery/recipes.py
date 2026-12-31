@@ -202,3 +202,31 @@ def occurrences(start: datetime, end: datetime, zone: tzinfo, when: str, on_date
             break
         day += timedelta(days=1)
     return sorted(instants), ambiguous
+
+
+def overlaps(active: dict[str, dict[str, str]]) -> set[str]:
+    """Find exact shared triggers without comparing every pair of automations.
+
+    Only pass enabled, usable plans with future dates. A weekday index matches
+    repeating plans to one-offs without equating two different Mondays.
+    """
+    weekly: dict[tuple[str, str, int], str] = {}
+    once: dict[tuple[str, str, str], str] = {}
+    matches: set[str] = set()
+    for key, plan in active.items():
+        if plan["on_date"]:
+            continue
+        for weekday in plan.get("week") or "1234567":
+            other = weekly.setdefault((plan["light"], plan["when"], int(weekday)), key)
+            if other != key:
+                matches.update((key, other))
+    for key, plan in active.items():
+        if not (day := plan["on_date"]):
+            continue
+        light, when = plan["light"], plan["when"]
+        other = once.setdefault((light, when, day), key)
+        if other != key:
+            matches.update((key, other))
+        if weekly_id := weekly.get((light, when, date.fromisoformat(day).isoweekday())):
+            matches.update((key, weekly_id))
+    return matches
