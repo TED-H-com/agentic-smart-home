@@ -144,3 +144,29 @@ class Overlap(unittest.TestCase):
         plans = {day: recipe("light.porch", "binary_sensor.pir", week=day) for day in ("1", "12", "3")}
         plans["other"] = recipe("light.porch", "binary_sensor.second")
         self.assertEqual(namespace["overlaps"](plans), {"1", "12"})
+
+
+class SpokenTime(unittest.TestCase):
+    def test_explicit_clocks(self):
+        from datetime import date
+
+        for text, expected in {
+            "平日晚上 18:30 開玄關燈": "18:30",
+            "平日晚上六點半開玄關燈": "18:30",
+            "週末下午兩點05分開玄關燈": "14:05",
+            "今天中午十二點開玄關燈": "12:00",
+            "明天凌晨十二點半開玄關燈": "00:30",
+            "每天早上七點開玄關燈": "07:00",
+            "Turn on hall at 6:30 PM on weekdays": "18:30",
+            "Turn on hall at 12 a.m. tomorrow": "00:00",
+            "Turn on hall at 12:05pm daily": "12:05",
+        }.items():
+            self.assertEqual(namespace["schedule"](text, date(2026, 12, 31))["when"], expected, text)
+
+    def test_inconsistent_or_ambiguous_clocks(self):
+        from datetime import date
+
+        for text in ("平日晚上十二點開燈", "每天下午七點開燈", "平日早上 18:30 開燈", "每天早上十十點開燈",
+                     "每天11點80分開燈", "每天晚上3:30開燈", "明天不開燈", "晚上七點開燈",
+                     "turn on lamp at 0pm daily", "turn on lamp at 13:00 PM daily", "turn on lamp at 7 daily"):
+            self.assertIsNone(namespace["schedule"](text, date(2026, 12, 31)), text)

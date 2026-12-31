@@ -133,6 +133,42 @@ def utc_instant(day: date, clock: str, zone: tzinfo | None) -> datetime | None:
     return tick
 
 
+# Keep a clock explicit. Bare numbers are not times and no request implies a recurrence.
+ZH_CLOCK = (r"(?:凌晨|早上|上午|中午|下午|晚上)?\s*(?:[0-9]{1,2}:[0-9]{2}|"
+            r"(?:[0-9]{1,2}|[一二兩三四五六七八九十]{1,3})點(?:半|[0-9]{1,2}分)?)")
+EN_CLOCK = r"(?:[0-9]{1,2}(?::[0-9]{2})?\s*[ap]\.?m\.?|[0-9]{1,2}:[0-9]{2})"
+HOURS = {name: i for i, name in enumerate(["一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "十二"], 1)}
+HOURS["兩"] = 2
+
+
+def clock_time(value: str) -> str | None:
+    """Normalize a complete local clock. Reject conflicting day parts rather than shifting days."""
+    if en := re.fullmatch(r"([0-9]{1,2})(?::([0-9]{2}))?\s*([ap])\.?m\.?", value):
+        hour = int(en[1])
+        if not 1 <= hour <= 12:
+            return None
+        hour = hour % 12 + (12 if en[3] == "p" else 0)
+        minute = int(en[2] or 0)
+    else:
+        zh = re.fullmatch(r"(凌晨|早上|上午|中午|下午|晚上)?\s*([0-9]{1,2}|[一二兩三四五六七八九十]{1,3})"
+                          r"(?::([0-9]{2})|點(?:(半)|([0-9]{1,2})分)?)", value)
+        if not zh:
+            return None
+        part = zh[1]
+        hour = int(zh[2]) if zh[2].isdigit() else HOURS.get(zh[2], -1)
+        minute = int(zh[3] or zh[5] or (30 if zh[4] else 0))
+        if part in {"下午", "晚上"} and 1 <= hour <= 11:
+            hour += 12
+        if part == "凌晨" and hour == 12:
+            hour = 0
+        bounds = {"凌晨": (0, 5), "早上": (5, 11), "上午": (0, 11), "中午": (12, 12),
+                  "下午": (12, 18), "晚上": (18, 23)}
+        low, high = bounds.get(part, (0, 23))
+        if not low <= hour <= high:
+            return None
+    return f"{hour:02}:{minute:02}" if minute < 60 else None
+
+
 def schedule(text: str, today: date) -> dict[str, str] | None:
     """Match a single explicit request. A result is never authority to save or operate a light."""
     if len(text) > 512:
@@ -140,12 +176,12 @@ def schedule(text: str, today: date) -> dict[str, str] | None:
     value = " ".join(text.casefold().strip(" 。.").replace("：", ":").split())
     if zh := re.fullmatch(
         r"(?:請|幫我|試算)?\s*(每天|每日|週末|周末|平日|工作日|今天|今晚|明天|明晚)\s*"
-        r"(?:在)?(日落(?:時)?|[0-9]{1,2}:[0-9]{2})\s*(?:打開|開啟|開)\s*(.{1,180})", value
+        r"(?:在)?(日落(?:時)?|" + ZH_CLOCK + r")\s*(?:打開|開啟|開)\s*(.{1,180})", value
     ):
         repeat, at, name = zh.groups()
     elif en := re.fullmatch(
         r"(?:please |preview )?(?:turn on|switch on) (.{1,180}?) at "
-        r"(sunset|[0-9]{1,2}:[0-9]{2})(?: (?:on )?(weekdays|weekends|daily|every day|today|tomorrow))?", value
+        r"(sunset|" + EN_CLOCK + r")(?: (?:on )?(weekdays|weekends|daily|every day|today|tomorrow))?", value
     ):
         name, at, repeat = en.groups()
         if not repeat:
@@ -165,9 +201,10 @@ def schedule(text: str, today: date) -> dict[str, str] | None:
             return None
         at = "sunset"
     else:
-        at = at.zfill(5)
-        if not TIME.fullmatch(at) or (repeat in {"今晚", "明晚"} and int(at[:2]) < 12):
+        clock = clock_time(at)
+        if clock is None or (repeat in {"今晚", "明晚"} and int(clock[:2]) < 12):
             return None
+        at = clock
     return {"query": name, "when": at, "week": week, "on_date": on_date}
 
 
