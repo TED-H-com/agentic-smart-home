@@ -5,15 +5,16 @@ from collections.abc import Iterable
 from datetime import UTC, date, datetime, tzinfo
 from typing import Any
 
+DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 HEADER = "Agentic Home v1 · "
 TIME = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
 ENTITY = re.compile(r"light\.[a-z0-9_]+")
 SENSOR = re.compile(r"binary_sensor\.[a-z0-9_]+")
 
 
-def recipe(light: str, when: str, on_date: str = "", device: str = "") -> dict[str, str]:
+def recipe(light: str, when: str, on_date: str = "", device: str = "", week: str = "") -> dict[str, str]:
     """The only supported action turns one specific light on."""
-    if not all(isinstance(x, str) and len(x) <= 255 for x in (light, when, on_date, device)):
+    if not all(isinstance(x, str) and len(x) <= 255 for x in (light, when, on_date, device, week)):
         raise ValueError("fields")
     if device and not re.fullmatch(r"[a-zA-Z0-9_-]+", device):
         raise ValueError("device")
@@ -23,7 +24,18 @@ def recipe(light: str, when: str, on_date: str = "", device: str = "") -> dict[s
         raise ValueError("date")
     if not (when == "sunset" or TIME.fullmatch(when) or SENSOR.fullmatch(when)):
         raise ValueError("trigger")
-    return {"light": light, "when": when, "on_date": on_date, "device": device}
+    if week and (on_date or not re.fullmatch(r"[1-7]{1,6}", week) or week != "".join(sorted(set(week)))):
+        raise ValueError("week")
+    # Daily rules keep the precise 0.13/0.14 representation for undo and equality.
+    plan = {"light": light, "when": when, "on_date": on_date, "device": device}
+    if week:
+        plan["week"] = week
+    return plan
+
+
+def applies(day: date, on_date: str = "", week: str = "") -> bool:
+    """Local date as evaluated by the native HA time condition."""
+    return (not week or str(day.isoweekday()) in week) and (not on_date or day.isoformat() == on_date)
 
 
 def compile_rule(plan: dict[str, str], previous: dict[str, str] | None = None) -> dict[str, Any]:
@@ -40,7 +52,7 @@ def compile_rule(plan: dict[str, str], previous: dict[str, str] | None = None) -
         trigger = {"trigger": "state", "entity_id": when, "from": "off", "to": "on"}
     else:
         trigger = {"trigger": "time", "at": when + ":00"}
-    conditions: list[dict[str, str]] = [
+    conditions: list[dict[str, Any]] = [
         {"condition": "state", "entity_id": light, "state": "off", "for": "00:01:00"}
     ]
     if device := plan["device"]:
@@ -49,8 +61,13 @@ def compile_rule(plan: dict[str, str], previous: dict[str, str] | None = None) -
     if day := plan["on_date"]:
         conditions.append({"condition": "template", "value_template":
                            "{{ now().date().isoformat() == '" + day + "' and (not this.attributes.get('last_triggered') or as_local(this.attributes.last_triggered).date() != now().date()) }}"})
+    alias = f"Agentic Home · {light} · {when}"
+    if week := plan.get("week"):
+        weekdays = [DAYS[int(n) - 1] for n in week]
+        conditions.append({"condition": "time", "weekday": weekdays})
+        alias += " · " + ", ".join(weekdays)
     return {
-        "alias": f"Agentic Home · {light} · {when}",
+        "alias": alias,
         "description": HEADER + json.dumps([plan, previous], separators=(",", ":")),
         "triggers": [trigger], "conditions": conditions, "mode": "single",
         "actions": [{"action": "light.turn_on", "target": {"entity_id": light}}],

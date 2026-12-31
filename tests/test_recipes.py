@@ -44,6 +44,25 @@ class Recipes(unittest.TestCase):
         self.assertIsNone(tick(date(2026, 11, 1), "01:30", zone))
         self.assertEqual(tick(date(2026, 3, 8), "03:30", zone), datetime(2026, 3, 8, 7, 30, tzinfo=UTC))
 
+    def test_week_matches_ha_days_and_old_descriptions_round_trip(self):
+        from datetime import date
+
+        old = recipe("light.desk", "18:30", device="desk")
+        self.assertNotIn("week", old)
+        new = recipe(**old, week="1357")
+        updated = compile_rule(new, old)
+        self.assertEqual(updated["conditions"][-1],
+                         {"condition": "time", "weekday": ["mon", "wed", "fri", "sun"]})
+        self.assertEqual(decode_rule(updated), (new, old))
+        self.assertEqual(decode_rule(compile_rule(old, new)), (old, new))
+        for day in range(1, 8):
+            self.assertEqual(namespace["applies"](date(2026, 6, day), week="1357"), day % 2 == 1)
+        for invalid in ("11", "8", "0", "1234567", "51", "15 ", None, [1]):
+            with self.assertRaises(ValueError):
+                recipe("light.a", "sunset", week=invalid)
+        with self.assertRaises(ValueError):
+            recipe("light.a", "05:00", on_date="2027-01-01", week="12")
+
     def test_scope(self):
         for bad in ("all", "switch.tv", "light.a,light.b", "light.{{states}}"):
             with self.assertRaises(ValueError):
