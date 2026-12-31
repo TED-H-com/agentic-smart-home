@@ -332,7 +332,17 @@ def run():
         guide.get_by_role("button", name="Explain runs").click()
         guide.get_by_text("a condition blocked", exact=False).wait_for()
         _, evidence = ask("explain " + rule["entity_id"])
-        assert "a condition blocked" in evidence, evidence
+        assert "a condition blocked" in evidence and "60 seconds" in evidence, evidence
+        guide.get_by_role("combobox", name="Time range").select_option("last_night")
+        guide.get_by_role("button", name="Explain runs").click()
+        guide.get_by_text("HA local time", exact=False).first.wait_for()
+        _, night = ask(f"why didn't {light} turn on last night?")
+        _, chinese = ask(f"昨晚{light}怎麼沒亮？")
+        assert "HA local time" in night and "HA local time" in chinese, (night, chinese)
+        assert "18:00" in night and "18:00" in chinese
+        for result in (night, chinese):
+            assert ("No saved run in this period" in result) or ("60 seconds" in result), result
+        print("PASS: saved guard identified and last-night window applied in two languages")
         _, detail = ask(f"why didn't {light} turn on?")
         assert rule["entity_id"] in detail and "a condition blocked" in detail, detail
         print("PASS: real condition trace on simulated light explained in panel and Assist")
@@ -362,6 +372,14 @@ def run():
         guide.get_by_role("button", name="Preview previous version").click()
         save()
         assert "18:05" in rules()[0]["attributes"]["friendly_name"]
+        guide.get_by_role("combobox", name="Light", exact=True).select_option(light)
+        guide.get_by_role("combobox", name="Turn on", exact=True).select_option("clock")
+        guide.get_by_label("Local time").fill("18:05")
+        guide.get_by_role("button", name="Preview only").click()
+        guide.get_by_text("Already saved. No duplicate created.", exact=True).wait_for()
+        assert len(rules()) == 1
+        guide.get_by_role("button", name="Check status").click()
+        page.locator("agentic-home-guide[aria-busy=false]").wait_for()
         for label, expected in (("Pause", "off"), ("Resume", "on")):
             click_rule()
             guide.get_by_role("button", name=label, exact=True).click()
