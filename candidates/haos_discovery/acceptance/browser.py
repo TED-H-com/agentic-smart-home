@@ -300,6 +300,25 @@ def run():
         assert guide.locator("ol li").count() == 3
         assert not rules()
         guide.get_by_role("button", name="Back without saving").click()
+        for phrase in (f"每週一、三、五晚上六點半開{light}",
+                       f"turn on {light} at 6:30 pm every Monday, Wednesday and Friday"):
+            field.fill(phrase)
+            field.press("Enter")
+            guide.get_by_role("button", name="Mon Wed Fri · 18:30", exact=False).click()
+            guide.get_by_role("button", name="Edit draft").click()
+            assert guide.get_by_label("Local time").input_value() == "18:30"
+            assert guide.get_by_label("Wed", exact=True).is_checked()
+            assert not guide.get_by_label("Thu", exact=True).is_checked()
+            guide.get_by_label("Wed", exact=True).uncheck()
+            guide.get_by_label("Local time").fill("19:03")
+            guide.get_by_role("button", name="Preview only").click()
+            guide.get_by_text("Mon Fri · 19:03", exact=False).first.wait_for()
+            guide.get_by_role("button", name="Back without saving").click()
+            assert guide.get_by_label("Local time").input_value() == "19:03"
+            guide.get_by_role("button", name="Cancel edits").click()
+            assert phrase in guide.get_by_role("log").inner_text()
+            assert not rules()
+        print("PASS: bilingual spoken weekday draft, edit, re-preview and return to chat with no writes")
         field.fill("每天 18:05 開" + light)
         field.press("Enter")
         guide.get_by_role("button", name="Daily · 18:05", exact=False).click()
@@ -378,6 +397,21 @@ def run():
         assert "20:10 · sat, sun" in rules()[0]["attributes"]["friendly_name"]
         assert request("preview", when="20:10", week="67")["status"] == "duplicate"
         assert request("preview", when="20:10", week="12", device="replaced")["status"] == "changed"
+        guide.get_by_role("combobox", name="Light", exact=True).select_option(light)
+        guide.get_by_role("combobox", name="Turn on", exact=True).select_option("clock")
+        guide.get_by_label("Local time").fill("20:10")
+        guide.get_by_role("button", name="Preview only").click()
+        guide.get_by_role("button", name="Review remaining days · Mon Tue Wed Thu Fri", exact=False).click()
+        assert not guide.get_by_label("Sat", exact=True).is_checked()
+        assert guide.get_by_label("Thu", exact=True).is_checked()
+        assert guide.get_by_label("Local time").input_value() == "20:10"
+        guide.get_by_role("button", name="Preview only").click()
+        guide.get_by_text("Upcoming in HA local time").wait_for()
+        assert guide.get_by_text("Overlapping schedule.", exact=False).count() == 0
+        assert len(rules()) == 1
+        guide.get_by_role("button", name="Back without saving").click()
+        guide.get_by_role("button", name="Cancel edits").click()
+        print("PASS: narrowed a daily proposal around the existing weekend without modifying it")
         click_rule()
         assert guide.get_by_label("Sat", exact=True).is_checked()
         assert not guide.get_by_label("Mon", exact=True).is_checked()
