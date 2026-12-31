@@ -44,22 +44,26 @@ document.querySelectorAll('[data-example]').forEach(function (button) {
   const guide = document.querySelector('#guide');
   if (!guide) return;
   let light = 'entry';
-  function render(stage, explain = false) {
+  let repeat = 'daily';
+  function render(stage, detail) {
     const enabled = stage === 'saved';
     const paused = stage === 'paused';
     const preview = stage === 'preview';
-    const states = [light, preview ? (light === 'entry' ? 'blocked' : 'pass') : stage];
-    if (explain && enabled) states.push(light === 'entry' ? 'condition' : 'finished');
+    const weekdays = repeat === 'weekdays';
+    const outcome = light === 'entry' ? 'blocked' : weekdays ? 'outside' : 'pass';
+    const states = [light, preview ? outcome : stage];
+    if (detail === 'why' && enabled) states.push(light === 'entry' ? 'condition' : weekdays ? 'weekday' : 'finished');
+    if (detail === 'check') states.push(paused ? 'sleeping' : weekdays ? 'clear' : 'overlap');
     guide.querySelectorAll('[data-state]').forEach(el => { el.hidden = !states.includes(el.dataset.state); });
     const actions = ['reset'];
-    if (enabled || paused) actions.push('remove', paused ? 'resume' : 'pause');
+    if (enabled || paused) actions.push('check', 'remove', paused ? 'resume' : 'pause');
     else actions.push('preview');
     if (enabled) actions.push('why');
     if (preview) actions.push('save');
     guide.querySelectorAll('[data-step]').forEach(el => {
       const action = el.dataset.step;
-      if (action === 'entry' || action === 'study') {
-        el.setAttribute('aria-pressed', String(action === light));
+      if (['entry','study','daily','weekdays','weekend'].includes(action)) {
+        el.setAttribute('aria-pressed', String(action === light || action === repeat));
         el.disabled = enabled || paused;
       } else el.hidden = !actions.includes(action);
     });
@@ -70,7 +74,10 @@ document.querySelectorAll('[data-example]').forEach(function (button) {
     const step = button.dataset.step;
     if (step === 'reset' || step === 'entry') light = 'entry';
     if (step === 'study') light = 'study';
-    render(({save:'saved', pause:'paused', resume:'saved', why:'saved', preview:'preview'})[step] || 'ready', step === 'why');
+    if (step === 'reset') repeat = 'daily';
+    if (['daily','weekdays','weekend'].includes(step)) repeat = step;
+    const check = guide.querySelector('[data-state="paused"]').hidden ? 'saved' : 'paused';
+    render(({save:'saved', pause:'paused', resume:'saved', why:'saved', preview:'preview', check})[step] || 'ready', step);
     if (button.hidden) guide.querySelector('.system:last-child button:not([hidden])')?.focus();
   });
   render('ready');
