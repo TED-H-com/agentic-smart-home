@@ -1,6 +1,6 @@
 # Agentic Home Discovery 安裝、授權與復原手冊
 
-適用 v0.15.0。這個 Core 自訂整合與內建的 **Agentic Home** 對話代理是正式功能。外部 AI 模型工具、配對引導與側邊欄 App 是 **Preview**：已通過模擬測試，尚未在實體設備驗證。下列步驟使用管理員帳號。
+適用 v0.16.0。這個 Core 自訂整合與內建的 **Agentic Home** 對話代理是正式功能。外部 AI 模型工具、配對引導與側邊欄 App 是 **Preview**：已通過模擬測試，尚未在實體設備驗證。下列步驟使用管理員帳號。
 
 加入裝置僅在 Home Assistant Core 2026.12.2、2026.12.3 與 2026.12.4 啟用。其他版本若能載入此整合，仍可盤點與核對，但不會提交裝置加入流程，對話回覆與整合設定頁會說明這一點。
 
@@ -16,31 +16,33 @@
 
 1. 在側邊欄核對名稱與末碼，或在本機 Assist 說「列出裝置」「列出印表機」或「列出 WLED」。對照標籤說「選第1台」，在同一對話 90 秒內「確認加入」或「取消」。清單最多唸八台。無法唯一辨認時，請到 HA 原生介面核對，不要猜。
 2. 查看已連結裝置與最新狀態，指定房間後看回讀結果。調整房間可能影響既有自動化。選一盞有裝置識別碼、在線的燈，設定日落、每日時間、單一日期或同房間動作感測器。HA 需啟用自動化並能在原生介面管理規則。
-3. 先試算。連續關閉至少 60 秒才會開燈，不自動關燈。可自願讀取所選設備的本機 24 小時紀錄或分析燈具七天的開燈時段。後者需在至少三個不同日期落於同一個 15 分鐘區間且沒有並列，可能含自動操作。回測不推演連鎖反應。查看直接引用這盞燈的規則，動態目標可能漏列。
+3. 先試算。連續關閉至少 60 秒才會開燈，不自動關燈。可自願讀取所選設備的本機 24 小時或 7 天紀錄或分析燈具七天的開燈時段。後者需在至少三個不同日期落於同一個 15 分鐘區間且沒有並列，可能含自動操作。回測不推演連鎖反應。查看直接引用這盞燈的規則，動態目標可能漏列。
 4. **儲存並在 HA 啟用**後，符合條件就會真的開燈。可暫停、繼續、編輯、試算上一版後還原，或移除本工具建立的規則。遇到外部編輯請使用原生編輯器。移除規則或還原檔案不會逆轉實體動作。
 5. 在側邊欄選規則，或問「昨晚玄關燈怎麼沒亮？」「檢查規則 automation.entry」。燈名需唯一。最多列出三條直接相關規則，每條列最近五筆可用紀錄，請核對時間。沒有保存的紀錄時不推斷原因。流程結束仍要檢查燈具回報。
 
 ### 從一句話到每週排程
 
-1. 在 **開始本機對話 → 安排開燈** 選燈，試說「平日 18:30 開玄關燈」「週末日落開玄關燈」或「明天 09:00 開 light.entry」。換成家中實際名稱或 ID。若有同名燈，請核對各自的 ID。單次排程需固定時刻。獨立 Assist 只提供指引，請用側邊欄試算和儲存。
-2. 想指定週二和週四，可在燈光表單勾選星期。平日固定為週一至五，不比對國定假日。試算依 HA 當地時間列出未來 22 天內最多三次預計時間，單次則顯示指定日期。感測器無法預報。試算會指出相同燈、相同觸發條件的日期重疊。超過 90 秒需重新試算，表單會保留。
-3. 點 **檢查燈光規則** 或在本機詢問同一句。健檢只讀取已載入的管家規則，將暫停項分開，標出排程重疊、燈具身分不符、感測器或房間異常與已過期的單次規則。點 **查看規則** 核對。外部修改過的規則請開啟 HA 編輯器。健檢不會自動修復或暫停規則。
-4. 在執行紀錄選「昨晚」，範圍是 HA 當地時間昨天 18:00 起到今天 06:00 前。先篩時段再取最近五筆。只有保留了當次管家設定和失敗步驟時，才會指出是哪個條件擋下動作。沒有紀錄不代表沒有執行。
+1. 在 **開始本機對話 → 安排開燈** 選燈，輸入「每週一、三、五晚上六點半開玄關燈」「週末日落開玄關燈」或「明天 09:00 開 light.entry」。換成家中實際名稱或 ID。同名時請核對 ID。單次排程需固定時刻。獨立 Assist 會提示如何操作，試算和儲存請用側邊欄。
+2. 按 **修改草稿** 可調整時間、日期與星期，再次試算。取消修改可返回對話。平日為週一到五，含國定假日。試算依 HA 當地時間列出未來 22 天內最多三次預計時間，單次則顯示指定日期。感測器無法預報。超過 90 秒需重新試算。
+3. 若相同燈具的觸發條件重疊，先看重疊的是星期幾或哪個單次日期。只有週期規則撞期且還有其他可用日期時，才會提供 **核對未重疊的日期**。核對新草稿並重新試算，原規則維持不變。
+4. 在草稿或已存規則按 **回測 24 小時** 或 **回測 7 天**。依選定燈具和觸發來源在 HA 的本機紀錄估算，包含暫停規則。會統計全部符合排程的事件，列出最近 12 筆時間和原因。燈已亮或關閉未滿 60 秒就略過，缺資料標為未知。日期在未來時沒有過去事件可比對。回測不會開燈。要看實際執行，請開啟執行紀錄。
+5. 點 **檢查燈光規則** 或在本機詢問同一句。健檢只讀取已載入的管家規則，將暫停項分開，標出排程重疊、燈具身分不符、感測器或房間異常與已過期的單次規則。點 **查看規則** 核對。外部修改過的規則請開啟 HA 編輯器。健檢不會自動修復或暫停規則。
+6. 在執行紀錄選「昨晚」，範圍是 HA 當地時間昨天 18:00 起到今天 06:00 前。先篩時段再取最近五筆。只有保留了當次管家設定和失敗步驟時，才會指出是哪個條件擋下動作。沒有紀錄不代表沒有執行。
 
 ### 終端機與離線安裝
 
-1. 在 Home Assistant 的終端機（Terminal & SSH App）執行下方指令，或手動下載 [agentic-discovery.zip](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.15.0/agentic-discovery.zip) 解壓到 HA 設定目錄。確認有 `/config/custom_components/agentic_discovery/manifest.json`，再重新啟動 Core。若在 HA 終端機用 `unzip` 解壓，重新啟動前請同樣執行下方指令中的兩個 `chmod`。升級時重跑同一行即可。
+1. 在 Home Assistant 的終端機（Terminal & SSH App）執行下方指令，或手動下載 [agentic-discovery.zip](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.16.0/agentic-discovery.zip) 解壓到 HA 設定目錄。確認有 `/config/custom_components/agentic_discovery/manifest.json`，再重新啟動 Core。若在 HA 終端機用 `unzip` 解壓，重新啟動前請同樣執行下方指令中的兩個 `chmod`。升級時重跑同一行即可。
 2. 在「設定 → 裝置與服務 → 新增整合」搜尋 **Agentic Home Discovery**。類別先留空。也可以改用下一節的一行啟用指令。
 3. 在語音助理設定中選擇 **Agentic Home** 作為對話代理。用 Assist 輸入「掃描家裡的設備」。內建中英文意圖分類在本機執行，文字操作無需外部模型或付費金鑰。
 4. 啟用 HA 的 Zeroconf 後，可要求「重新探索」。它用共用 mDNS 服務查詢 2 秒，每 30 秒可要求一次。回覆只反映當下已收到的結果。不同網段、睡眠中或尚未進入配對模式的裝置可能無法被發現。
 
 ```sh
-cd /tmp && curl -fsSL -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.15.0/agentic-discovery.zip -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.15.0/SHA256SUMS && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config && chmod go-w /config/custom_components && chmod -R go-w /config/custom_components/agentic_discovery && ha core restart
+cd /tmp && curl -fsSL -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.16.0/agentic-discovery.zip -O https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.16.0/SHA256SUMS && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config && chmod go-w /config/custom_components && chmod -R go-w /config/custom_components/agentic_discovery && ha core restart
 ```
 
 這一行會移除 `custom_components` 資料夾本身與 `agentic_discovery` 資料夾的群組與其他使用者寫入權限：HAOS 終端機的 BusyBox `unzip` 會把解出的資料夾設成所有人可寫。其他整合的資料夾不變。
 
-若 Home Assistant 無法從 GitHub 下載（例如網路只擋住 GitHub 的檔案下載伺服器），請在另一台電腦下載 [agentic-discovery.zip](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.15.0/agentic-discovery.zip) 與 [SHA256SUMS](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.15.0/SHA256SUMS)，用 Samba share App 放到 `/share`，再在終端機貼上這一行：
+若 Home Assistant 無法從 GitHub 下載（例如網路只擋住 GitHub 的檔案下載伺服器），請在另一台電腦下載 [agentic-discovery.zip](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.16.0/agentic-discovery.zip) 與 [SHA256SUMS](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.16.0/SHA256SUMS)，用 Samba share App 放到 `/share`，再在終端機貼上這一行：
 
 ```sh
 cd /share && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /config && chmod go-w /config/custom_components && chmod -R go-w /config/custom_components/agentic_discovery && ha core restart
@@ -49,8 +51,8 @@ cd /share && sha256sum -c SHA256SUMS && unzip -o agentic-discovery.zip -d /confi
 `SHA256SUMS` 與安裝檔來自同一個 Release，用來確認下載完整。安裝檔由標籤所在的 commit 產生，ZIP 註解就是那個 commit。封裝指令固定時區、換行轉換與大檔門檻，這些設定不同的電腦仍會從同一個 commit 重建出相同的位元組，可以自己重建比對：
 
 ```sh
-git checkout v0.15.0
-scripts/package-discovery.sh v0.15.0 | sha256sum
+git checkout v0.16.0
+scripts/package-discovery.sh v0.16.0 | sha256sum
 ```
 
 ## 用一行指令啟用
@@ -134,25 +136,27 @@ In **Agentic Home → Start local chat**, click List devices, select a number an
 
 1. Check the device label in the sidebar or say “list devices”, “list printers” or “list WLED” in local Assist. Of up to eight spoken options, “choose 1” selects one. Reply “confirm add” or “cancel” in the same conversation within 90 seconds. If ambiguous, check HA directly.
 2. Check the reported state and verify the assigned room. Changing a room can affect other rules. Choose a registered, online light. Preview sunset, daily time, one date or a motion sensor in that area. Native, editable Automations must be available.
-3. The rule turns on a light only after at least 60 seconds off and never turns it off. Check direct references. Dynamic targets may be missed. Opt into a local 24-hour replay for selected entities or a seven-day analysis for this light. Suggestions require a unique leading quarter-hour with off-to-on changes on at least three different dates. They may include automation activity.
+3. The rule turns on a light only after at least 60 seconds off and never turns it off. Check direct references. Dynamic targets may be missed. Opt into a local 24-hour or seven-day replay for selected entities or a seven-day analysis for this light. Suggestions require a unique leading quarter-hour with off-to-on changes on at least three different dates. They may include automation activity.
 4. **Save and enable in HA** allows real actions when conditions match. Pause, resume, edit, restore the previous version or remove a managed rule. Use the native editor for externally edited rules. Removing rules or restoring files cannot undo physical changes.
 5. Ask “why didn't light.entry turn on?” or “explain automation.entry”. An exact light name or ID returns up to three direct references and up to five recent runs per rule. Check timestamps and the device response. Missing traces cannot establish a cause.
 
 #### From a sentence to a weekly schedule
 
-1. Open **Start local chat → Plan a light rule**. Try “Turn on light.entry at 18:30 on weekdays”, “Turn on light.entry at sunset on weekends” or “Turn on light.entry at 09:00 tomorrow”. Use an actual name or ID and check IDs for namesakes. One-off dates require a fixed time. Standalone Assist gives guidance. Use the sidebar to preview and save.
-2. Pick individual days in the light form. Weekdays mean Monday through Friday, including public holidays. Preview shows up to three scheduled times over 22 days in HA local time, or the selected one-off date. Sensor activity cannot be forecast. Check warnings about shared triggers before saving. An expired 90-second preview returns to the form with edits intact.
-3. Open **Check light rules** or ask the local agent the same question. This read-only check covers loaded Agentic Home rules. It separates paused rules and flags overlapping days for the same light and trigger, changed lights, sensor or area problems and expired dates. Choose **Inspect rule** to review. Use the HA editor for external changes. The check never pauses or repairs rules.
-4. Ask “Why didn't light.entry turn on last night?” or select **Last night** in run history. HA local time covers yesterday at 18:00 up to, but excluding, 06:00 today. The newest five retained runs in that period are eligible. A specific guard is named only when the saved configuration and step support it. Missing history cannot prove that nothing ran.
+1. Open **Start local chat → Plan a light rule**. Try “Turn on light.entry at 6:30 pm every Monday and Friday”, “Turn on light.entry at sunset on weekends” or “Turn on light.entry at 09:00 tomorrow”. Use an actual name or ID and check IDs for namesakes. One-off dates require a fixed time. Standalone Assist gives guidance. Use the sidebar to preview and save.
+2. Choose **Edit draft** to change the time, date or days. Cancel edits to return to the conversation. Weekdays include public holidays from Monday through Friday. Preview lists up to three times over 22 days in HA local time or the selected one-off date. Sensor activity cannot be forecast. Preview again after 90 seconds.
+3. Check warnings for the exact shared weekdays or one-off date. **Review remaining days** opens a smaller draft only when all conflicts repeat weekly and there are days left. Preview it before saving. Existing rules stay intact.
+4. Choose **Replay 24 hours** or **Replay 7 days** on a draft or saved rule, including paused rules. HA uses local history for the selected light and trigger. See totals for all matching events and reasons for the latest twelve. An already lit or recently switched off light would be skipped. Missing observations are unknown. Future one-time dates have no historical events. Replay never switches on a light. See run history for actual activity.
+5. Open **Check light rules** or ask the local agent the same question. This read-only check covers loaded Agentic Home rules. It separates paused rules and flags overlapping days for the same light and trigger, changed lights, sensor or area problems and expired dates. Choose **Inspect rule** to review. Use the HA editor for external changes. The check never pauses or repairs rules.
+6. Ask “Why didn't light.entry turn on last night?” or select **Last night** in run history. HA local time covers yesterday at 18:00 up to, but excluding, 06:00 today. The newest five retained runs in that period are eligible. A specific guard is named only when the saved configuration and step support it. Missing history cannot prove that nothing ran.
 
 #### Terminal or offline installation
 
 Version 0.12.4 adds a browser check for Assist text subscription order. On a Home Assistant OS 18.4 test system running Core 2026.12.3, the 0.12.3 local agent added a physical IPP printer. We verified one linked device and 10 entities, removed the test entry and revoked the grant. Nothing was printed. WLED, Shelly and Yeelight were simulated. An external model called Core tools through an isolated MCP test adapter with synthetic discoveries.
 
 
-v0.15.0. The integration and its local **Agentic Home** agent are released. External AI model tools, pairing guidance and the sidebar App are **Preview**: they passed simulated tests and are not yet verified on physical devices. Adding devices is enabled only on Core 2026.12.2, 2026.12.3 and 2026.12.4. On other versions the replies and the integration settings say so.
+v0.16.0. The integration and its local **Agentic Home** agent are released. External AI model tools, pairing guidance and the sidebar App are **Preview**: they passed simulated tests and are not yet verified on physical devices. Adding devices is enabled only on Core 2026.12.2, 2026.12.3 and 2026.12.4. On other versions the replies and the integration settings say so.
 
-Paste the install line above into the Home Assistant terminal. Its two `chmod` commands remove the group and other write permission that BusyBox `unzip` on HAOS leaves on the extracted folders. Other integrations’ folders stay as they are. To install by hand, extract the ZIP into the HA configuration directory, run the same two `chmod` commands if you used `unzip` in the HA terminal, and restart Core. If Home Assistant cannot download from GitHub, download [agentic-discovery.zip](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.15.0/agentic-discovery.zip) and [SHA256SUMS](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.15.0/SHA256SUMS) on another computer, copy both to `/share` with the Samba share App and run the `cd /share` line above. Add **Agentic Home Discovery** in Settings → Devices & services with no families selected, or run `python3 scripts/enable-discovery.py` after filling in `.env`. It makes a backup, adds the integration with nothing approved, runs a read-only check and, if the check fails, tries to remove the entry it added and reports whether that worked. Choose **Agentic Home** as the conversation agent in your assistant. The local English and Chinese classifier needs no model key.
+Paste the install line above into the Home Assistant terminal. Its two `chmod` commands remove the group and other write permission that BusyBox `unzip` on HAOS leaves on the extracted folders. Other integrations’ folders stay as they are. To install by hand, extract the ZIP into the HA configuration directory, run the same two `chmod` commands if you used `unzip` in the HA terminal, and restart Core. If Home Assistant cannot download from GitHub, download [agentic-discovery.zip](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.16.0/agentic-discovery.zip) and [SHA256SUMS](https://github.com/TED-H-com/agentic-smart-home/releases/download/v0.16.0/SHA256SUMS) on another computer, copy both to `/share` with the Samba share App and run the `cd /share` line above. Add **Agentic Home Discovery** in Settings → Devices & services with no families selected, or run `python3 scripts/enable-discovery.py` after filling in `.env`. It makes a backup, adds the integration with nothing approved, runs a read-only check and, if the check fails, tries to remove the entry it added and reports whether that worked. Choose **Agentic Home** as the conversation agent in your assistant. The local English and Chinese classifier needs no model key.
 
 As an administrator, try “scan home” for current counts or “refresh discovery” for a two-second Zeroconf request. Refreshes share one 30-second cooldown, which also applies to “discover and add all”. Right after a refresh, say “add approved devices” instead. On a trusted network, enable IPP, WLED, Shelly or Yeelight. This grants access to matching future discoveries, including unknown devices.
 

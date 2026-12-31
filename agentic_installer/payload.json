@@ -1,5 +1,5 @@
 {
-  "version": "0.15.0",
+  "version": "0.16.0",
   "files": {
     "__init__.py": "6677b24e4d6c80959c48fd76ef60005d3953144f69dae1f3dc024bcadd3cb9e1",
     "config_flow.py": "6aee2dd0183f8be7c742e7c5ff0acb20df93a3bbb76fb81ac52058e214d87549",
@@ -9,7 +9,7 @@
     "guide.js": "f526edbbbeb956df5db6c64c25d5063601f5f01e789382b6aa7689965b80af2d",
     "health.py": "592e99ff32728f3bf0d41288b462d95bbfee8c5735d647bcdc363580ca2fc386",
     "intents.py": "1072139da58c1de9b83e1c2e9cab58c7ccf29bb85ce4ed4b4623b518d8d69fa3",
-    "manifest.json": "f0cd18df648e193f5b318f20473a6080595f34f6297e0f8b736c9a14fcdb1cfd",
+    "manifest.json": "aaea4200c0a3cf002185dc96c9002337164ae1c567330b38633727f6a5fbb37e",
     "panel.py": "34f8a2736371f29995ce8c71a06c343412099c42739f33335b569feb1c73ca1b",
     "recipes.py": "5cef829ec5a5c043c1606b86cbc2ea3c0c1f8a03f2d027fb4d0193e18f5322f5",
     "translations/en.json": "f98f6d481c2b20e6edab629b3662a27c448ac21238fcaaa5119e139c9d584081",
