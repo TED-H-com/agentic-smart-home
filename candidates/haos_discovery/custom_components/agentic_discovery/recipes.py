@@ -1,7 +1,7 @@
 """Small, deterministic light recipes. No services, templates or YAML from users."""
 import json
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from typing import Any
 
@@ -20,7 +20,7 @@ def recipe(light: str, when: str, on_date: str = "", device: str = "", week: str
         raise ValueError("device")
     if not ENTITY.fullmatch(light):
         raise ValueError("light")
-    if on_date and (not TIME.fullmatch(when) or date.fromisoformat(on_date).isoformat() != on_date):
+    if on_date and (not 1900 <= date.fromisoformat(on_date).year <= 9998 or not TIME.fullmatch(when) or date.fromisoformat(on_date).isoformat() != on_date):
         raise ValueError("date")
     if not (when == "sunset" or TIME.fullmatch(when) or SENSOR.fullmatch(when)):
         raise ValueError("trigger")
@@ -169,3 +169,36 @@ def schedule(text: str, today: date) -> dict[str, str] | None:
         if not TIME.fullmatch(at) or (repeat in {"今晚", "明晚"} and int(at[:2]) < 12):
             return None
     return {"query": name, "when": at, "week": week, "on_date": on_date}
+
+
+def occurrences(start: datetime, end: datetime, zone: tzinfo, when: str, on_date: str,
+                week: str, sunset: Callable[[date], datetime | None],
+                limit: int = 3) -> tuple[list[datetime], bool]:
+    """Enumerate instants in [start, end), applying days in HA time, including near the date line."""
+    instants: set[datetime] = set()
+    ambiguous = False
+    first, last = start.astimezone(zone).date(), end.astimezone(zone).date()
+    if on_date:
+        first = last = date.fromisoformat(on_date)
+    if when == "sunset":
+        # Astral uses UTC days. A local evening may be tomorrow in UTC.
+        first -= timedelta(days=1)
+        last += timedelta(days=1)
+    day = first
+    while day <= last and len(instants) < limit:
+        if when == "sunset":
+            instant = sunset(day)
+            if instant and not applies(instant.astimezone(zone).date(), on_date, week):
+                instant = None
+        elif applies(day, on_date, week):
+            instant = utc_instant(day, when, zone)
+            if instant is None:
+                ambiguous = True
+        else:
+            instant = None
+        if instant and start <= instant < end:
+            instants.add(instant)
+        if day == last:
+            break
+        day += timedelta(days=1)
+    return sorted(instants), ambiguous

@@ -77,6 +77,26 @@ class Recipes(unittest.TestCase):
                        "turn on entry at 24:00 daily", "今天日落開玄關燈", "明天 20:70 開燈"):
             self.assertIsNone(parse(phrase, today))
 
+    def test_forecasts_filter_in_local_time_and_bound_replay(self):
+        from datetime import UTC, datetime, timedelta
+        from zoneinfo import ZoneInfo
+
+        start = datetime(2026, 12, 31, 15, tzinfo=UTC)
+        zone = ZoneInfo("America/Los_Angeles")
+        end = start + timedelta(days=14)
+        events = namespace["occurrences"]
+
+        def sunset(day):
+            return datetime(day.year, day.month, day.day, 1, tzinfo=UTC)
+
+        found, _ = events(start, end, zone, "sunset", "", "5", sunset)
+        self.assertEqual([t.astimezone(zone).day for t in found], [1, 8])
+        found, _ = events(start, end, zone, "18:00", "", "12345", sunset)
+        self.assertEqual([t.astimezone(zone).day for t in found], [31, 1, 4])
+        found, _ = events(start, end, zone, "18:00", "2027-01-05", "", sunset)
+        self.assertEqual(len(found), 1)
+        self.assertEqual(events(start, found[0], zone, "18:00", "2027-01-05", "", sunset), ([], False))
+
     def test_scope(self):
         for bad in ("all", "switch.tv", "light.a,light.b", "light.{{states}}"):
             with self.assertRaises(ValueError):

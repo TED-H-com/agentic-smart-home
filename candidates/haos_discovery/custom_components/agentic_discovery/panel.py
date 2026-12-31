@@ -1,6 +1,6 @@
 """Authenticated native sidebar. Static assets contain no household data."""
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from secrets import token_urlsafe
 from time import monotonic
@@ -14,7 +14,7 @@ from homeassistant.helpers import llm
 from homeassistant.util import dt as dt_util
 
 from . import DOMAIN, Candidate, DiscoveryAPI, supported
-from .recipes import utc_instant
+from .recipes import applies, occurrences, utc_instant
 
 PATH = "agentic-home"
 ASSET = "/agentic-discovery/guide.js"
@@ -108,6 +108,7 @@ def preview(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     from homeassistant.components.automation.const import DATA_COMPONENT
     from homeassistant.helpers import device_registry as dr
     from homeassistant.helpers import entity_registry as er
+    from homeassistant.helpers.sun import get_astral_event_date
 
     from .recipes import SENSOR, compile_rule, decode_rule, recipe
 
@@ -127,7 +128,9 @@ def preview(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
         entity = er.async_get(hass).async_get(light)
         if not entity or not entity.device_id or entity.entity_id != light:
             return {"status": "missing"}
-        plan = recipe(light, when, msg.get("on_date", ""), entity.device_id)
+        plan = recipe(light, when, msg.get("on_date", ""), entity.device_id, msg.get("week", ""))
+        if msg.get("device", entity.device_id) != entity.device_id:
+            return {"status": "changed"}
         if plan["on_date"] and msg["action"] == "reserve":
             now = dt_util.utcnow()
             instant = utc_instant(date.fromisoformat(plan["on_date"]), when, dt_util.as_local(now).tzinfo)
@@ -161,12 +164,23 @@ def preview(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
         raw = getattr(entity_rule, "raw_config", None)
         if isinstance(raw, dict) and (existing := decode_rule(raw)) and existing[0] == plan:
             return {"status": "duplicate", "entity": entity_id}
-    return {"config": config, "references": references, "activity": activity}
+    result: dict[str, Any] = {"config": config, "references": references, "activity": activity}
+    if not SENSOR.fullmatch(when) and msg["action"] != "replay":
+        now = dt_util.utcnow()
+        end = now + timedelta(days=22)
+        if plan["on_date"]:
+            end = end.replace(year=9999, month=1, day=1)
+        upcoming, uncertain = occurrences(
+            now, end, dt_util.DEFAULT_TIME_ZONE, when, plan["on_date"], plan.get("week", ""),
+            lambda day: get_astral_event_date(hass, "sunset", day),
+        )
+        result["upcoming"] = [dt_util.as_local(t).isoformat(timespec="minutes") for t in upcoming]
+        result["ambiguous"] = uncertain
+    return result
 
 
 async def suggest(hass: HomeAssistant, light: str) -> dict[str, Any]:
     """Read only the selected light, on demand. Aggregate off the event loop."""
-    from datetime import timedelta
 
     from homeassistant.components.recorder import get_instance, history
 
@@ -185,9 +199,8 @@ async def suggest(hass: HomeAssistant, light: str) -> dict[str, Any]:
     return await get_instance(hass).async_add_executor_job(read)
 
 
-async def backtest(hass: HomeAssistant, light: str, when: str, on_date: str) -> dict[str, Any]:
+async def backtest(hass: HomeAssistant, light: str, when: str, on_date: str, week: str) -> dict[str, Any]:
     """Opt-in. Read only the selected light and optional sensor for one day."""
-    from datetime import timedelta
     from functools import partial
 
     from homeassistant.components.recorder import get_instance, history
@@ -209,23 +222,20 @@ async def backtest(hass: HomeAssistant, light: str, when: str, on_date: str) -> 
         for state in data.get(when, ()):
             if isinstance(state, dict):
                 continue
-            if last == "off" and state.state == "on" and state.last_changed >= start:
+            if (last == "off" and state.state == "on" and start <= state.last_changed < end
+                    and applies(dt_util.as_local(state.last_changed).date(), on_date, week)):
                 times.append(state.last_changed.timestamp())
             last = state.state
         if last is None:
             return {"status": "empty"}
     else:
-        day = dt_util.as_local(start).date()
-        while day <= dt_util.as_local(end).date():
-            if when == "sunset":
-                instant = get_astral_event_date(hass, "sunset", day)
-            else:
-                instant = utc_instant(day, when, dt_util.as_local(end).tzinfo)
-                if instant is None:
-                    return {"status": "ambiguous"}
-            if instant and start <= instant < end and (not on_date or on_date == day.isoformat()):
-                times.append(instant.timestamp())
-            day += timedelta(days=1)
+        instants, ambiguous = occurrences(
+            start, end, dt_util.DEFAULT_TIME_ZONE, when, on_date, week,
+            lambda day: get_astral_event_date(hass, "sunset", day),
+        )
+        if ambiguous:
+            return {"status": "ambiguous"}
+        times = [t.timestamp() for t in instants]
     return {"status": "estimate", **replay(rows, times)}
 
 
@@ -239,6 +249,8 @@ async def backtest(hass: HomeAssistant, light: str, when: str, on_date: str) -> 
     probatio.Optional("light"): str,
     probatio.Optional("when"): str,
     probatio.Optional("on_date"): str,
+    probatio.Optional("device"): str,
+    probatio.Optional("week"): str,
     probatio.Optional("before"): dict,
 })
 @websocket_api.require_admin
@@ -291,7 +303,7 @@ async def guide(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
         if "recorder" not in hass.config.components or "config" not in preview(hass, msg):
             result = {"status": "empty"}
         else:
-            result = await backtest(hass, msg["light"], msg["when"], msg.get("on_date", ""))
+            result = await backtest(hass, msg["light"], msg["when"], msg.get("on_date", ""), msg.get("week", ""))
             await api.check_access(context)
     elif action in {"preview", "reserve"}:
         result = preview(hass, msg)
